@@ -30,10 +30,10 @@ const TREE_SHARE := 0.25
 const PALM_SHARE := 0.0
 const BUSH_DENSITY_MIN := 0.024
 const BUSH_DENSITY_MAX := 0.060
-const GRASS_DENSITY_MIN := 0.19
-const GRASS_DENSITY_MAX := 0.80
-const GROUND_DECOR_CHANCE := 0.62
-const GRASS_SCALE := 1.50
+const GRASS_DENSITY_MIN := 0.07
+const GRASS_DENSITY_MAX := 0.93
+const GROUND_DECOR_CHANCE := 0.92
+const GRASS_SCALE := 1.85
 const ROCK_CHANCE_MULTIPLIER := 2.0
 const MIN_ROCK_EXPOSURE := 0.0
 const FALLEN_WOOD_CHANCE := 5
@@ -48,10 +48,11 @@ const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_savanna_4x4.svg"), 0.33, 0.49, 100, 1.0],
 ]
 const GROUND_DECOR := [
-	[preload("res://assets/vegetation/ground/savannah/veg_grass_savanna_bunchgrass_4x4.svg"), 0.35, 0.52, 100, 1.50],
+	[preload("res://assets/vegetation/ground/savannah/veg_grass_savanna_bunchgrass_4x4.svg"), 0.39, 0.56, 68, 1.50],
+	[preload("res://assets/vegetation/ground/savannah/veg_undergrowth_savanna_scrub_4x4.svg"), 0.34, 0.52, 32, 1.50],
 ]
 const GRASS := [
-	[preload("res://assets/vegetation/grass/savannah/veg_grass_savanna_sway_4x4.svg"), 0.25, 0.37, 50, 1.0],
-	[preload("res://assets/vegetation/grass/savannah/veg_grass_savanna_tall_4x4.svg"), 0.25, 0.37, 50, 1.25],
+	[preload("res://assets/vegetation/grass/savannah/veg_grass_savanna_sway_4x4.svg"), 0.25, 0.37, 45, 1.0],
+	[preload("res://assets/vegetation/grass/savannah/veg_grass_savanna_tall_4x4.svg"), 0.25, 0.37, 55, 1.25],
 ]
 const FORAGE := []

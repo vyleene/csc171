@@ -4,12 +4,12 @@ const ChunkLayout = preload("res://world/chunks/chunk_layout.gd")
 const PropCatalog = preload("res://world/regions/prop_catalog.gd")
 const DETAIL_SIZE_MULTIPLIER := 0.75
 const TREE_SIZE_MULTIPLIER := 1.75
-const GRASS_OPACITY := 0.65
+const GRASS_OPACITY := 0.86
 # Keep the packed record layout aligned with VegetationDrawPlan.cs.
 enum Field { CELL, KIND, PALETTE, PROP, FRAME, HEIGHT, PROGRESS, JITTER_X, JITTER_Y, STRIDE }
 const ANCHORS := [
-	Vector2(0.5, 0.24), Vector2(0.5, 0.61), Vector2(0.5, 0.625),
-	Vector2(0.68, 0.44), Vector2(0.55, 0.72), Vector2(0.24, 0.51), Vector2(0.5, 0.66),
+	Vector2(0.43, 0.35), Vector2(0.5, 0.61), Vector2(0.5, 0.625),
+	Vector2(0.57, 0.65), Vector2(0.55, 0.72), Vector2(0.24, 0.51), Vector2(0.5, 0.66),
 ]
 
 var _catalog: PropCatalog

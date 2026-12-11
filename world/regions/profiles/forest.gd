@@ -30,10 +30,10 @@ const TREE_SHARE := 0.25
 const PALM_SHARE := 0.0
 const BUSH_DENSITY_MIN := 0.024
 const BUSH_DENSITY_MAX := 0.060
-const GRASS_DENSITY_MIN := 0.22
-const GRASS_DENSITY_MAX := 0.88
-const GROUND_DECOR_CHANCE := 0.52
-const GRASS_SCALE := 2.00
+const GRASS_DENSITY_MIN := 0.16
+const GRASS_DENSITY_MAX := 0.98
+const GROUND_DECOR_CHANCE := 0.84
+const GRASS_SCALE := 2.35
 const ROCK_CHANCE_MULTIPLIER := 2.0
 const MIN_ROCK_EXPOSURE := 0.0
 const FALLEN_WOOD_CHANCE := 6
@@ -52,12 +52,12 @@ const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_fruit_blue_4x4.svg"), 0.37, 0.50, 16, 1.0],
 ]
 const GROUND_DECOR := [
-	[preload("res://assets/vegetation/ground/forest/veg_grass_forest_meadow_4x4.svg"), 0.29, 0.42, 67, 1.50],
-	[preload("res://assets/vegetation/ground/forest/veg_undergrowth_woodland_fern_4x4.svg"), 0.35, 0.50, 18, 1.50],
-	[preload("res://assets/vegetation/ground/forest/veg_flowers_forest_wildflower_4x4.svg"), 0.16, 0.22, 15, 1.50],
+	[preload("res://assets/vegetation/ground/forest/veg_grass_forest_meadow_4x4.svg"), 0.33, 0.48, 55, 1.50],
+	[preload("res://assets/vegetation/ground/forest/veg_undergrowth_woodland_fern_4x4.svg"), 0.42, 0.58, 28, 1.50],
+	[preload("res://assets/vegetation/ground/forest/veg_flowers_forest_wildflower_4x4.svg"), 0.23, 0.33, 17, 1.50],
 ]
 const GRASS := [
-	[preload("res://assets/vegetation/grass/forest/veg_grass_forest_sway_4x4.svg"), 0.24, 0.34, 50, 1.0],
-	[preload("res://assets/vegetation/grass/forest/veg_grass_forest_tall_4x4.svg"), 0.24, 0.34, 50, 1.25],
+	[preload("res://assets/vegetation/grass/forest/veg_grass_forest_sway_4x4.svg"), 0.24, 0.34, 60, 1.0],
+	[preload("res://assets/vegetation/grass/forest/veg_grass_forest_tall_4x4.svg"), 0.24, 0.34, 40, 1.25],
 ]
 const FORAGE := []

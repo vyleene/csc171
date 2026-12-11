@@ -1,7 +1,5 @@
 extends RefCounted
 
-const Forest = preload("res://world/regions/profiles/forest.gd")
-
 # Identity
 const DISPLAY_NAME := "Birch Woods"
 
@@ -32,10 +30,10 @@ const TREE_SHARE := 0.25
 const PALM_SHARE := 0.0
 const BUSH_DENSITY_MIN := 0.024
 const BUSH_DENSITY_MAX := 0.060
-const GRASS_DENSITY_MIN := 0.22
-const GRASS_DENSITY_MAX := 0.88
-const GROUND_DECOR_CHANCE := 0.52
-const GRASS_SCALE := 2.00
+const GRASS_DENSITY_MIN := 0.14
+const GRASS_DENSITY_MAX := 0.96
+const GROUND_DECOR_CHANCE := 0.90
+const GRASS_SCALE := 2.30
 const ROCK_CHANCE_MULTIPLIER := 2.0
 const MIN_ROCK_EXPOSURE := 0.0
 const FALLEN_WOOD_CHANCE := 6
@@ -50,6 +48,13 @@ const CANOPY := [
 const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_autumn_4x4.svg"), 0.37, 0.54, 100, 1.0],
 ]
-const GROUND_DECOR := Forest.GROUND_DECOR
-const GRASS := Forest.GRASS
+const GROUND_DECOR := [
+	[preload("res://assets/vegetation/ground/birch/veg_grass_birch_meadow_4x4.svg"), 0.32, 0.48, 49, 1.50],
+	[preload("res://assets/vegetation/ground/birch/veg_undergrowth_birch_fern_4x4.svg"), 0.40, 0.57, 21, 1.50],
+	[preload("res://assets/vegetation/ground/birch/veg_flowers_birch_wildflower_4x4.svg"), 0.24, 0.35, 30, 1.50],
+]
+const GRASS := [
+	[preload("res://assets/vegetation/grass/birch/veg_grass_birch_sway_4x4.svg"), 0.24, 0.34, 60, 1.0],
+	[preload("res://assets/vegetation/grass/birch/veg_grass_birch_tall_4x4.svg"), 0.24, 0.34, 40, 1.25],
+]
 const FORAGE := []

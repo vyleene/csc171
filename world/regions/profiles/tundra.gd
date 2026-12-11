@@ -30,10 +30,10 @@ const TREE_SHARE := 0.25
 const PALM_SHARE := 0.0
 const BUSH_DENSITY_MIN := 0.024
 const BUSH_DENSITY_MAX := 0.060
-const GRASS_DENSITY_MIN := 0.12
-const GRASS_DENSITY_MAX := 0.60
-const GROUND_DECOR_CHANCE := 0.28
-const GRASS_SCALE := 1.50
+const GRASS_DENSITY_MIN := 0.03
+const GRASS_DENSITY_MAX := 0.74
+const GROUND_DECOR_CHANCE := 0.65
+const GRASS_SCALE := 1.85
 const ROCK_CHANCE_MULTIPLIER := 2.0
 const MIN_ROCK_EXPOSURE := 0.0
 const FALLEN_WOOD_CHANCE := 4
@@ -46,10 +46,11 @@ const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_snow_4x4.svg"), 0.34, 0.50, 100, 1.0],
 ]
 const GROUND_DECOR := [
-	[preload("res://assets/vegetation/ground/tundra/veg_groundcover_tundra_tussock_4x4.svg"), 0.27, 0.40, 100, 1.50],
+	[preload("res://assets/vegetation/ground/tundra/veg_groundcover_tundra_tussock_4x4.svg"), 0.30, 0.44, 66, 1.50],
+	[preload("res://assets/vegetation/ground/tundra/veg_undergrowth_tundra_lichen_4x4.svg"), 0.23, 0.35, 34, 1.50],
 ]
 const GRASS := [
-	[preload("res://assets/vegetation/grass/tundra/veg_grass_tundra_sway_4x4.svg"), 0.19, 0.29, 50, 1.0],
-	[preload("res://assets/vegetation/grass/tundra/veg_grass_tundra_tall_4x4.svg"), 0.19, 0.29, 50, 1.25],
+	[preload("res://assets/vegetation/grass/tundra/veg_grass_tundra_sway_4x4.svg"), 0.19, 0.29, 73, 1.0],
+	[preload("res://assets/vegetation/grass/tundra/veg_grass_tundra_tall_4x4.svg"), 0.19, 0.29, 27, 1.25],
 ]
 const FORAGE := []

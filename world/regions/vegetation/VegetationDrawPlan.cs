@@ -41,6 +41,12 @@ internal sealed partial class VegetationKernel
         using var canopyRng = new Rng { Seed = TextSeed($"vegetation:{chunk.X},{chunk.Y}:{_seed}") };
         using var grassRng = fullDetail ? new Rng { Seed = SeedHash(new Vector3I(chunk.X, chunk.Y, _patchSeed)) } : null;
         using var detailRng = fullDetail ? new Rng() : null;
+        using var coverNoise = fullDetail ? new FastNoiseLite
+        {
+            Seed = _patchSeed,
+            Frequency = 0.11f,
+            FractalOctaves = 2,
+        } : null;
         List<float> plan = [];
         var origin = chunk * ChunkSize;
         var area = _grid.Bounds.Intersection(new Rect2I(origin, new Vector2I(ChunkSize, ChunkSize)));
@@ -62,12 +68,10 @@ internal sealed partial class VegetationKernel
                 }
 
                 var cell = new Vector2I(area.Position.X + x, y);
-                var settings = _placementSettings[regionType];
-                var grass = Palette(PropKind.Grass, regionType);
-                if (grass != null && RollGrass(cell, index, settings, grassRng))
-                    AddProp(plan, local, PropKind.Grass, regionType, grass, grassRng);
-
                 int forage = _forage[index];
+                if (forage == 0 && (flags & (Stone | Wood)) == 0)
+                    AddGroundCover(plan, local, cell, regionType, flags, coverNoise, grassRng, detailRng);
+
                 if (forage != 0)
                 {
                     detailRng.Seed = ForageSeed(cell);
@@ -79,16 +83,7 @@ internal sealed partial class VegetationKernel
                     detailRng.Seed = WoodSeed(cell);
                     AddProp(plan, local, PropKind.Wood, SharedPalette, Palette(PropKind.Wood, SharedPalette), detailRng);
                 }
-                else if (flags == 0)
-                {
-                    var decor = Palette(PropKind.Decor, regionType);
-                    if (decor == null || settings.DecorChance <= 0)
-                        continue;
-                    detailRng.Seed = SeedHash(new Vector3I(cell.X + 173, cell.Y - 347, _patchSeed));
-                    if (detailRng.Randf() < settings.DecorChance)
-                        AddProp(plan, local, PropKind.Decor, regionType, decor, detailRng);
-                }
-                else
+                else if (flags != 0)
                 {
                     AddLargeProps(plan, local, regionType, flags, canopyRng);
                 }
@@ -107,40 +102,34 @@ internal sealed partial class VegetationKernel
             AddProp(plan, local, PropKind.Stone, SharedPalette, Palette(PropKind.Stone, SharedPalette), rng);
     }
 
-    private bool RollGrass(Vector2I cell, int index, PlacementSettings settings, Rng rng)
+    private void AddGroundCover(List<float> plan, int local, Vector2I cell, int regionType, byte flags,
+        FastNoiseLite noise, Rng grassRng, Rng detailRng)
     {
-        double roll = rng.Randf();
-        double sparse = settings.GrassDensityMin;
-        double dense = settings.GrassDensityMax;
-        // The density is in [0, 1]. Only count trees if the result depends on their density.
-        if (roll < Math.Min(sparse, dense))
-            return true;
-        return roll < Math.Max(sparse, dense) && roll < Lerp(sparse, dense, NearbyTreeDensity(cell, index));
-    }
+        var grass = Palette(PropKind.Grass, regionType);
+        var decor = Palette(PropKind.Decor, regionType);
+        if (grass == null && decor == null)
+            return;
 
-    private double NearbyTreeDensity(Vector2I cell, int index)
-    {
-        const int radius = 2;
-        var bounds = _grid.Bounds;
-        int left = Math.Min(radius, cell.X - bounds.Position.X);
-        int right = Math.Min(radius, bounds.End.X - cell.X - 1);
-        int top = Math.Min(radius, cell.Y - bounds.Position.Y);
-        int bottom = Math.Min(radius, bounds.End.Y - cell.Y - 1);
-        int width = left + right + 1;
-        int height = top + bottom + 1;
-        int stride = _grid.Size.X;
-        int start = index - top * stride - left;
-        int trees = 0;
-        for (int row = start; row < start + height * stride; row += stride)
-        {
-            for (int neighbor = row; neighbor < row + width; neighbor++)
-                trees += _placements[neighbor] & Tree;
-        }
-        return (double)trees / (width * height);
+        // World-space samples carry the same patches across chunk boundaries.
+        double cover = SmoothStep(-0.32, 0.22, noise.GetNoise2D(cell.X, cell.Y));
+        var settings = _placementSettings[regionType];
+        double grassChance = Lerp(settings.GrassDensityMin, settings.GrassDensityMax, cover);
+        if (grass != null && grassRng.Randf() < grassChance * (flags == 0 ? 1.0 : 0.70))
+            AddProp(plan, local, PropKind.Grass, regionType, grass, grassRng, sizeScale: (float)Lerp(0.88, 1.12, cover));
+
+        if (flags != 0 || decor == null || settings.DecorChance <= 0)
+            return;
+
+        // Ferns, flowers, and other accents form smaller pockets, not a copy of the grass pattern.
+        double pocket = SmoothStep(-0.28, 0.28, noise.GetNoise2D(cell.X * 1.8f + 173, cell.Y * 1.8f - 347));
+        double decorChance = settings.DecorChance * Lerp(0.20, 1.0, 0.40 * cover + 0.60 * pocket);
+        detailRng.Seed = SeedHash(new Vector3I(cell.X + 173, cell.Y - 347, _patchSeed));
+        if (detailRng.Randf() < decorChance)
+            AddProp(plan, local, PropKind.Decor, regionType, decor, detailRng);
     }
 
     private static void AddProp(List<float> plan, int cell, PropKind kind, int palette, VisualProp[] props, Rng rng,
-        int choice = -1)
+        int choice = -1, float sizeScale = 1f)
     {
         if (choice < 0)
         {
@@ -154,10 +143,11 @@ internal sealed partial class VegetationKernel
         }
         var prop = props[choice];
         int frame = rng.RandiRange(0, prop.Frames - 1);
-        float height = rng.RandfRange(prop.Height.X, prop.Height.Y);
+        float height = rng.RandfRange(prop.Height.X, prop.Height.Y) * sizeScale;
         float progress = prop.Animated ? rng.Randf() : 0;
-        float jitterX = rng.RandfRange(-0.16f, 0.16f);
-        float jitterY = rng.RandfRange(-0.16f, 0.16f);
+        float spread = kind is PropKind.Grass or PropKind.Decor ? 0.27f : 0.16f;
+        float jitterX = rng.RandfRange(-spread, spread);
+        float jitterY = rng.RandfRange(-spread, spread);
         plan.Add(cell);
         plan.Add((int)kind);
         plan.Add(palette);
