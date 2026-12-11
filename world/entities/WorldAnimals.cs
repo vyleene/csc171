@@ -49,7 +49,7 @@ public sealed partial class WorldAnimals : RefCounted
     internal bool IsPreferredHabitat(AnimalSpecies species, Vector2I cell) =>
         EntityProfiles.Get(species).Prefers((RegionType)_terrain.RegionTypeAt(cell));
 
-    private void SeedGround()
+    internal void SeedGround(int rounds = 1)
     {
         List<(Vector2I Tile, RegionType Region)> walkable = [];
         var grid = _terrain.Grid;
@@ -62,12 +62,15 @@ public sealed partial class WorldAnimals : RefCounted
         }
 
         Dictionary<Habitat, GroundAnimalPopulation.HabitatMap> maps = [];
-        foreach (var profile in EntityProfiles.WorldProfiles)
+        for (int round = 0; round < rounds; round++)
         {
-            if (!profile.SeedsFounders || profile.Flight != null)
-                continue;
-            var mate = profile.MateSpecies is { } species ? EntityProfiles.Get(species) : profile;
-            Ground.SeedProfile(profile, HabitatFor(profile), HabitatFor(mate));
+            foreach (var profile in EntityProfiles.WorldProfiles)
+            {
+                if (!profile.SeedsFounders || profile.Flight != null)
+                    continue;
+                var mate = profile.MateSpecies is { } species ? EntityProfiles.Get(species) : profile;
+                Ground.SeedProfile(profile, HabitatFor(profile), HabitatFor(mate));
+            }
         }
 
         GroundAnimalPopulation.HabitatMap HabitatFor(EntityProfile profile)
@@ -87,7 +90,7 @@ public sealed partial class WorldAnimals : RefCounted
         }
     }
 
-    private void SeedFlying()
+    internal void SeedFlying(int rounds = 1)
     {
         var grid = _terrain.Grid;
         var regions = _terrain.RegionTypes;
@@ -106,7 +109,9 @@ public sealed partial class WorldAnimals : RefCounted
                     perches[chunk] = trees = [];
                 trees.Add(tile);
             }
-            Flying.Seed(profile, perches.Values.Select(trees => trees.ToArray()).ToArray());
+            var habitats = perches.Values.Select(trees => trees.ToArray()).ToArray();
+            for (int round = 0; round < rounds; round++)
+                Flying.Seed(profile, habitats);
         }
     }
 }

@@ -8,7 +8,7 @@ const CHUNK_PIXELS := GroundRenderer.CHUNK_PIXELS
 
 class RenderedChunk:
 	var ground: TileMapLayer
-	var foliage: Node2D
+	var foliage: PropRenderer.FoliageChunk
 	var full_detail: bool
 
 	func set_active(active: bool) -> void:
@@ -18,7 +18,11 @@ class RenderedChunk:
 			foliage.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 
 	func plant_count() -> int:
-		return 0 if foliage == null else foliage.get_child_count()
+		return 0 if foliage == null else foliage.plant_count()
+
+	func update_foliage_view(view: Rect2) -> void:
+		if foliage != null:
+			foliage.visible = not view.has_area() or view.intersects(foliage.global_transform * foliage.draw_bounds, true)
 
 	func release() -> void:
 		ground.get_parent().remove_child(ground)

@@ -1,7 +1,6 @@
 extends RefCounted
 
 const SHEET_COLUMNS := 4
-const SWAY_ANIMATION := &"sway"
 const SWAY_FPS := 0.5
 const SHARED_PALETTE := 0
 const MAX_ATLAS_SIZE := 2048
@@ -21,7 +20,7 @@ const FALLEN_WOOD := [
 
 class Prop:
 	var textures: Array[AtlasTexture] = []
-	var sway: SpriteFrames
+	var animated: bool
 	var height_range: Vector2
 	var reference_extent := 0.0
 	var weight: int
@@ -47,7 +46,7 @@ func configuration() -> Array[Dictionary]:
 	for key in _palettes:
 		var entries: Array = []
 		for prop: Prop in _palettes[key]:
-			entries.append([prop.height_range, prop.weight, prop.textures.size(), prop.sway != null])
+			entries.append([prop.height_range, prop.weight, prop.textures.size(), prop.animated])
 		palettes.append({"kind": key.x, "palette": key.y, "props": entries})
 	return palettes
 
@@ -69,19 +68,13 @@ func _load_props(entries: Array, animated: bool, preserve_relative_size: bool, p
 		var prop := Prop.new()
 		prop.height_range = Vector2(data[1], data[2]) * palette_scale * data[4]
 		prop.weight = data[3]
+		prop.animated = animated
 		prop.textures = _slice_sheet(sheet, animated)
 		if preserve_relative_size:
 			# Sparse frames must not be enlarged independently to fill a patch.
 			for texture in prop.textures:
 				var size := texture.get_size()
 				prop.reference_extent = maxf(prop.reference_extent, maxf(size.x, size.y))
-		if animated:
-			prop.sway = SpriteFrames.new()
-			prop.sway.add_animation(SWAY_ANIMATION)
-			prop.sway.set_animation_speed(SWAY_ANIMATION, SWAY_FPS)
-			prop.sway.set_animation_loop(SWAY_ANIMATION, true)
-			for texture in prop.textures:
-				prop.sway.add_frame(SWAY_ANIMATION, texture)
 		props.append(prop)
 	return props
 

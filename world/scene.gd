@@ -100,11 +100,12 @@ func _update_chunk_view() -> void:
 	var viewport := get_viewport()
 	var canvas := viewport.get_canvas_transform()
 	var inverse := canvas.affine_inverse()
-	_renderer.update_backdrop(inverse * get_viewport_rect())
+	var viewport_world := inverse * get_viewport_rect()
+	_renderer.update_backdrop(viewport_world)
 	var visible_map := (inverse * _map_viewport()).intersection(_map)
 	# LOD is based on displayed pixels, not the logical viewport used for culling.
 	var screen_canvas := viewport.get_stretch_transform() * canvas
-	_chunks.update(visible_map, TILE_SIZE * screen_canvas.x.length())
+	_chunks.update(visible_map, TILE_SIZE * screen_canvas.x.length(), viewport_world)
 
 
 func _map_viewport() -> Rect2:

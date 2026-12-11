@@ -16,6 +16,9 @@ public sealed partial class WorldHumans : RefCounted
     private readonly Batch _art = HumanEntityProfile.BuildArt();
     private readonly ConditionalWeakTable<GroundAnimalBehavior, WildlifeIdentity> _wildlifeIds = new();
     private readonly List<HumanSighting> _threats = [];
+    private readonly Dictionary<Vector2I, List<int>> _threatBuckets = [];
+    private readonly Stack<List<int>> _unusedThreatBuckets = [];
+    private readonly List<int> _nearbyThreats = [];
     private readonly List<HumanSighting> _prey = [];
     private readonly Dictionary<int, GroundAnimalBehavior> _preyById = [];
     private int _nextWildlifeId;
@@ -36,6 +39,7 @@ public sealed partial class WorldHumans : RefCounted
             TakeResource = (kind, tile) => kind == HumanResource.Food && animals.Ground.TryTakeForage(tile)
                 ? "food_forage_berries" : null,
             Threats = _ => _threats,
+            CollectThreats = FindThreats,
             Prey = _ => _prey,
             ResolvePrey = id => LivePrey(id) is { } prey ? WorldPosition(prey) : null,
             CapturePrey = Capture,
@@ -154,6 +158,12 @@ public sealed partial class WorldHumans : RefCounted
 
     private void UpdateWildlife()
     {
+        foreach (var bucket in _threatBuckets.Values)
+        {
+            bucket.Clear();
+            _unusedThreatBuckets.Push(bucket);
+        }
+        _threatBuckets.Clear();
         _threats.Clear();
         _prey.Clear();
         _preyById.Clear();
@@ -168,13 +178,47 @@ public sealed partial class WorldHumans : RefCounted
             int id = _wildlifeIds.GetValue(animal, _ => new WildlifeIdentity(++_nextWildlifeId)).Id;
             var sighting = new HumanSighting(id, WorldPosition(animal));
             if (threat)
+            {
+                var tile = ThreatBucket(sighting.Position);
+                if (!_threatBuckets.TryGetValue(tile, out var bucket))
+                {
+                    bucket = _unusedThreatBuckets.TryPop(out var reuse) ? reuse : [];
+                    _threatBuckets.Add(tile, bucket);
+                }
+                bucket.Add(_threats.Count);
                 _threats.Add(sighting);
+            }
             else
             {
                 _prey.Add(sighting);
                 _preyById.Add(id, animal);
             }
         }
+    }
+
+    private void FindThreats(Vector2 position, List<HumanSighting> results)
+    {
+        const float radius = HumanEnvironment.ThreatSightRadius;
+        var extent = Vector2.One * radius;
+        var first = ThreatBucket(position - extent);
+        var last = ThreatBucket(position + extent);
+        _nearbyThreats.Clear();
+        for (int y = first.Y; y <= last.Y; y++)
+            for (int x = first.X; x <= last.X; x++)
+                if (_threatBuckets.TryGetValue(new(x, y), out var bucket))
+                    foreach (int index in bucket)
+                        if (position.DistanceSquaredTo(_threats[index].Position) <= radius * radius)
+                            _nearbyThreats.Add(index);
+        // Preserve the tick's wildlife order, including when sightings span buckets.
+        _nearbyThreats.Sort();
+        foreach (int index in _nearbyThreats)
+            results.Add(_threats[index]);
+    }
+
+    private static Vector2I ThreatBucket(Vector2 position)
+    {
+        var tile = HumanMotion.Cell(position);
+        return new(tile.X >> 3, tile.Y >> 3);
     }
 
     private GroundAnimalBehavior LivePrey(int id) =>

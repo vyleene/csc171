@@ -1,15 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Godot;
 
 namespace Kinfield.People;
 
 internal readonly record struct HumanSighting(int Id, Vector2 Position);
+internal enum HumanTickPhase { Perception, Action, Social, Families }
 
 // A simulation fixture or future world adapter supplies terrain and live sites.
 // Claims are shared by all humans in the environment; read queries don't mutate sites.
 internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0)
 {
+    internal const float ThreatSightRadius = 4;
     private readonly Dictionary<Vector2I, HumanAgent> _sites = [];
     private readonly Dictionary<int, HumanAgent> _hunters = [];
     private readonly List<HumanAgent> _humans = [];
@@ -28,11 +31,15 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     // A successful take returns the food kind or a nonempty material marker.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
+    internal Action<Vector2, List<HumanSighting>> CollectThreats { get; init; }
     internal Func<Vector2, IEnumerable<HumanSighting>> Prey { get; init; } = _ => [];
     internal Func<int, Vector2?> ResolvePrey { get; init; } = _ => null;
     internal Func<int, bool> CapturePrey { get; init; } = _ => false;
     internal Func<Vector2I, bool> BirthSiteOpen { get; init; } = _ => true;
     internal Func<Vector2I, bool> StockpileSiteOpen { get; init; }
+    // Optional stress instrumentation; values are Stopwatch ticks.
+    internal Action<long> RecordDecisionTime { get; set; }
+    internal Action<HumanTickPhase, long> RecordTickTime { get; set; }
 
     internal int Register(HumanAgent human)
     {
@@ -51,9 +58,12 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
         _time += delta;
         foreach (var human in _humans)
             human.Advance(delta);
+        var record = RecordTickTime;
+        long started = record == null ? 0 : Stopwatch.GetTimestamp();
         if (StockpileSiteOpen != null)
             _groups.Advance(this, _families, _time);
         _families.Advance(this, _time);
+        record?.Invoke(HumanTickPhase.Families, Stopwatch.GetTimestamp() - started);
     }
 
     internal bool SiteOpen(Vector2I cell, HumanAgent actor) =>
@@ -113,7 +123,20 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
             ChangeTraffic(target, -1);
     }
 
-    internal void FindNearby(Vector2 position, float radius, List<HumanAgent> results)
+    internal void FindThreats(Vector2 position, List<HumanSighting> results)
+    {
+        results.Clear();
+        if (CollectThreats != null)
+        {
+            CollectThreats(position, results);
+            return;
+        }
+        foreach (var threat in Threats(position))
+            if (position.DistanceSquaredTo(threat.Position) <= ThreatSightRadius * ThreatSightRadius)
+                results.Add(threat);
+    }
+
+    internal void FindNearby(Vector2 position, float radius, List<HumanAgent> results, bool ordered = true)
     {
         results.Clear();
         // An agent remains indexed by its last anchor while taking a one-tile step.
@@ -127,8 +150,9 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
                     foreach (var human in neighbors)
                         if (position.DistanceSquaredTo(human.Motion.Position) <= limit)
                             results.Add(human);
-        // Keep encounter and utility tie order independent of bucket migration.
-        results.Sort(static (left, right) => left.Id.CompareTo(right.Id));
+        // Keep utility tie order independent of bucket migration.
+        if (ordered)
+            results.Sort(static (left, right) => left.Id.CompareTo(right.Id));
     }
 
     // Arithmetic shift implements floor division by four, including negative tiles.

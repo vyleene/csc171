@@ -22,6 +22,7 @@ var _warm_chunks: Dictionary[Vector3i, ChunkRenderer.RenderedChunk] = {}
 var _warm_plant_count := 0
 var _active_area := Rect2i()
 var _active_lod := Lod.NONE
+var _foliage_view := Rect2()
 var _pending: Array[Vector2i] = []
 var _retiring: Array[Vector2i] = []
 
@@ -41,13 +42,14 @@ func reset(bounds: Rect2i) -> void:
 	_warm_plant_count = 0
 	_active_area = Rect2i()
 	_active_lod = Lod.NONE
+	_foliage_view = Rect2()
 	_pending.clear()
 	_retiring.clear()
 	_renderer.set_overview(_source.BuildOverview(_renderer.overview_colors()), bounds.position)
 	_renderer.set_overview_active(true)
 
 
-func update(area: Rect2, tile_pixels: float) -> void:
+func update(area: Rect2, tile_pixels: float, foliage_view := Rect2()) -> void:
 	var lod := _choose_lod(tile_pixels)
 	if lod == Lod.OVERVIEW:
 		if _active_lod != lod:
@@ -57,6 +59,13 @@ func update(area: Rect2, tile_pixels: float) -> void:
 			# Keep the last detailed view ready if the scroll direction reverses.
 			_renderer.set_overview_active(true)
 		return
+
+	# Culling is independent of streaming and applies even if the camera
+	# moved within the same set of chunks. Keep their animation clocks running.
+	if foliage_view != _foliage_view:
+		_foliage_view = foliage_view
+		for rendered in _loaded.values():
+			rendered.update_foliage_view(_foliage_view)
 
 	var first := Vector2i((area.position / ChunkRenderer.CHUNK_PIXELS).floor())
 	var end := Vector2i((area.end / ChunkRenderer.CHUNK_PIXELS).ceil())
@@ -129,6 +138,7 @@ func _load_chunk(chunk: Vector2i) -> void:
 		_park_chunk(chunk)
 	_loaded[chunk] = cached
 	cached.set_active(true)
+	cached.update_foliage_view(_foliage_view)
 
 
 func _choose_lod(tile_pixels: float) -> Lod:

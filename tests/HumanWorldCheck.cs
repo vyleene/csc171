@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Kinfield.Chunks;
@@ -96,6 +97,7 @@ public partial class HumanWorldCheck : Node
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             Check(founder.Life.Age == previousAge && replacement.Environment.Humans[0].Life.Age > HumanLife.AdultAge,
                 "Physics ticks did not switch to the new human generation.");
+            CheckThreatLookup(replacement, chunks.GetAnimals());
 
             GD.Print("Human world rendering checks passed.");
             GetTree().Quit();
@@ -113,6 +115,35 @@ public partial class HumanWorldCheck : Node
         {
             GD.PushError(error.ToString());
             GetTree().Quit(1);
+        }
+    }
+
+    private static void CheckThreatLookup(WorldHumans world, WorldAnimals animals)
+    {
+        animals.SeedGround(10);
+        var environment = world.Environment;
+        var results = new List<HumanSighting>();
+        const float radius = HumanEnvironment.ThreatSightRadius;
+        for (int tick = 0; tick < 3; tick++)
+        {
+            world.Advance(1.0 / 60);
+            var all = environment.Threats(Vector2.Zero).ToArray();
+            Check(all.Length > 1, "The sighting check needs multiple predators.");
+            foreach (var threat in all)
+            {
+                Compare(threat.Position);
+                Compare(threat.Position + new Vector2(radius, 0));
+                Compare(threat.Position - new Vector2(0, radius));
+            }
+            Compare(new Vector2(-2048, -2048));
+            animals.Advance(1.0 / 60);
+
+            void Compare(Vector2 position)
+            {
+                environment.FindThreats(position, results);
+                Check(results.SequenceEqual(all.Where(threat => position.DistanceSquaredTo(threat.Position) <= radius * radius)),
+                    "Indexed sightings differed from exhaustive sightings or changed their order.");
+            }
         }
     }
 

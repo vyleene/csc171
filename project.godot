@@ -4,7 +4,8 @@ config_version=5
 
 config/name="Kinfield"
 run/main_scene="res://Main.tscn"
-config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+run/max_fps=60
+config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 
 [display]
 
@@ -20,5 +21,6 @@ project/assembly_name="Kinfield"
 
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
+rendering_device/driver.windows="vulkan"

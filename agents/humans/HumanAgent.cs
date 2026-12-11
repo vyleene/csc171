@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Godot;
 using Kinfield.AI.Utility;
@@ -75,8 +76,17 @@ internal sealed partial class HumanAgent
         if (stage != Life.Stage)
             Finish(HumanActionStatus.Cancelled);
 
+        var record = _world.RecordTickTime;
+        long started = record == null ? 0 : Stopwatch.GetTimestamp();
         Observe();
+        if (record != null)
+        {
+            long observed = Stopwatch.GetTimestamp();
+            record(HumanTickPhase.Perception, observed - started);
+            started = observed;
+        }
         ChooseAndAct(delta);
+        record?.Invoke(HumanTickPhase.Action, Stopwatch.GetTimestamp() - started);
         double distance = Motion.Advance(delta);
         if (_active != null)
             _active.Distance += distance;
@@ -84,7 +94,11 @@ internal sealed partial class HumanAgent
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else
+        {
+            started = record == null ? 0 : Stopwatch.GetTimestamp();
             ScanSocial();
+            record?.Invoke(HumanTickPhase.Social, Stopwatch.GetTimestamp() - started);
+        }
     }
 
     private void Die(HumanDeath cause)
@@ -115,15 +129,9 @@ internal sealed partial class HumanAgent
                 ObserveResource(HumanResource.Stone, Motion.Tile);
             }
         }
-        var position = Motion.Position;
-        _threats.Clear();
-        foreach (var threat in _world.Threats(position))
-        {
-            if (position.DistanceSquaredTo(threat.Position) > 16)
-                continue;
-            _threats.Add(threat);
+        _world.FindThreats(Motion.Position, _threats);
+        foreach (var threat in _threats)
             Memory.ObserveThreat(threat.Id, threat.Position);
-        }
         if (HasThreat || Motion.HasAvoidance)
         {
             Memory.UpdateActiveThreats(_avoidance);
@@ -163,6 +171,8 @@ internal sealed partial class HumanAgent
 
     private void ChooseAction()
     {
+        var record = _world.RecordDecisionTime;
+        long started = record == null ? 0 : Stopwatch.GetTimestamp();
         var search = _world.RentDecisionSearch(Motion, !HasThreat);
         try
         {
@@ -180,6 +190,7 @@ internal sealed partial class HumanAgent
         finally
         {
             _world.ReturnDecisionSearch(search);
+            record?.Invoke(Stopwatch.GetTimestamp() - started);
         }
     }
 

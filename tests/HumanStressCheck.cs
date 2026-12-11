@@ -110,6 +110,12 @@ public partial class HumanStressCheck : Node
                     AddState(BitConverter.DoubleToInt64Bits(human.Needs.Hunger));
                     AddState(BitConverter.DoubleToInt64Bits(human.Needs.Fatigue));
                     AddState(human.Inventory.Food);
+                    foreach (var other in humans)
+                    {
+                        AddState(human.GreetingsWith(other));
+                        AddState(BitConverter.DoubleToInt64Bits(human.AffinityWith(other)));
+                        AddState(human.ChildhoodFriend(other) ? 1 : 0);
+                    }
                 }
                 if (alive == 0 || moved < population / 2)
                     throw new InvalidOperationException("The stress run did not exercise the human population.");

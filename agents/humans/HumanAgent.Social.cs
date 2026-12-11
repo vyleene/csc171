@@ -14,14 +14,14 @@ internal sealed partial class HumanAgent
         internal int ChildhoodGreetings;
         internal int FoodGiven;
         internal int FoodReceived;
+        internal long EncounterScan;
         internal double EncounterStart;
         internal double LastGreeted = double.NegativeInfinity;
     }
 
     private readonly Dictionary<HumanAgent, Relationship> _relationships = [];
     private readonly List<HumanAgent> _neighbors = [];
-    private HashSet<HumanAgent> _nearby = [];
-    private HashSet<HumanAgent> _visible = [];
+    private long _socialScan = 1;
     private double _nextScan;
 
     private bool CanPause => !HasThreat && Death == HumanDeath.None && Needs.Fatigue < Urgent;
@@ -96,8 +96,11 @@ internal sealed partial class HumanAgent
     {
         if (!_relationships.TryGetValue(other, out var bond))
             _relationships.Add(other, bond = new Relationship());
-        if (_nearby.Add(other))
+        if (bond.EncounterScan != _socialScan)
+        {
+            bond.EncounterScan = _socialScan;
             bond.EncounterStart = Memory.Now;
+        }
         return bond;
     }
 
@@ -106,24 +109,30 @@ internal sealed partial class HumanAgent
         if (Memory.Now < _nextScan)
             return;
         _nextScan = Memory.Now + 0.5;
-        _visible.Clear();
-        _world.FindNearby(Motion.Position, 4, _neighbors);
+        // Each iteration only changes this pair's bond, so neighbor order is
+        // immaterial here. Utility choices still request ID order.
+        _world.FindNearby(Motion.Position, 4, _neighbors, ordered: false);
+        bool canGreet = CanGreet;
+        var stage = Life.Stage;
+        long nextScan = _socialScan + 1;
         foreach (var other in _neighbors)
         {
             if (other == this)
                 continue;
-            _visible.Add(other);
             var bond = RelationshipWith(other);
-            if (!CanGreet || !other.CanGreet)
+            // Directly visible neighbors stay in the encounter for the next
+            // scan. Reciprocal contacts between scans only mark the current one.
+            bond.EncounterScan = nextScan;
+            if (!canGreet || !other.CanGreet)
                 continue;
-            bool childhood = Life.Stage == HumanStage.Child && other.Life.Stage == HumanStage.Child;
+            bool childhood = stage == HumanStage.Child && other.Life.Stage == HumanStage.Child;
             var reciprocal = other.RelationshipWith(this);
             if (!GreetingDue(bond, Memory.Now, childhood) || !GreetingDue(reciprocal, other.Memory.Now, childhood))
                 continue;
             Greet(bond, Memory.Now, childhood);
             Greet(reciprocal, other.Memory.Now, childhood);
         }
-        (_nearby, _visible) = (_visible, _nearby);
+        _socialScan = nextScan;
     }
 
     private static bool GreetingDue(Relationship bond, double now, bool childhood) =>
