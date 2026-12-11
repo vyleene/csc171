@@ -16,6 +16,7 @@ internal sealed class TerrainKernel
     private const double DeepWaterLevel = -0.25;
     private const double ShallowDepth = 0.065;
     private const double MaxBeachHeight = 0.19;
+    private const int ReferenceShoreSize = 256;
     private const int MinShoreTiles = 1;
     private const int MaxShoreTiles = 3;
     private const int MaxExtraBeachTiles = 2;
@@ -25,6 +26,7 @@ internal sealed class TerrainKernel
 
     private readonly byte[] _regionTypes;
     private readonly TerrainLandforms _landforms;
+    private readonly Vector2 _shoreScale;
 
     internal TerrainGrid Grid { get; }
     internal TerrainTerraces Terraces { get; }
@@ -34,6 +36,7 @@ internal sealed class TerrainKernel
     {
         Grid = new TerrainGrid(size.Clamp(Vector2I.One * 32, Vector2I.One * 512));
         _regionTypes = new byte[Grid.CellCount];
+        _shoreScale = (Vector2)Grid.Size / ReferenceShoreSize;
 
         // Text and numeric seeds take the same UTF-8, little-endian path.
         byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(worldSeed));
@@ -64,7 +67,6 @@ internal sealed class TerrainKernel
         if (height >= MaxBeachHeight)
             return false;
 
-        // Measure in actual tiles so higher-resolution maps don't get a wider sand rim.
         double shelter = _landforms.BeachShelterAt(cell);
         int reach = Round(Lerp(MinShoreTiles, MaxShoreTiles, SmoothStep(0.30, 0.96, shelter)));
         if (height < 0.11 && shelter > 0.65)
@@ -72,10 +74,13 @@ internal sealed class TerrainKernel
             double pocket = _landforms.BeachPocketAt(cell);
             reach += Round(MaxExtraBeachTiles * SmoothStep(0.65, 0.88, shelter) * SmoothStep(0.12, 0.50, pocket));
         }
-        for (int y = -reach; y <= reach; y++)
+        // Scale the search on each axis so rectangular maps follow the same coastline proportions.
+        int horizontalReach = ScaleShoreReach(reach, _shoreScale.X);
+        int verticalReach = ScaleShoreReach(reach, _shoreScale.Y);
+        for (int y = -verticalReach; y <= verticalReach; y++)
         {
-            int horizontalReach = (int)MathF.Sqrt(reach * reach - y * y);
-            for (int x = -horizontalReach; x <= horizontalReach; x++)
+            int rowReach = (int)(Math.Sqrt(verticalReach * verticalReach - y * y) * horizontalReach / verticalReach);
+            for (int x = -rowReach; x <= rowReach; x++)
             {
                 if (_landforms.IsWater(cell + new Vector2I(x, y)))
                     return true;
@@ -91,13 +96,22 @@ internal sealed class TerrainKernel
         {
             var along = new Vector2I(-across.Y, across.X);
             // A low neck has water on both sides but continues as land in both directions.
-            if (_landforms.IsWater(cell + along * 2) || _landforms.IsWater(cell - along * 2))
+            int landReach = ScaleShoreReach(2, ShoreScaleAlong(along));
+            if (_landforms.IsWater(cell + along * landReach) || _landforms.IsWater(cell - along * landReach))
                 continue;
-            int reach = across.X == 0 || across.Y == 0 ? 4 : 3;
-            if (HasWaterAlong(cell, across, reach) && HasWaterAlong(cell, -across, reach))
+            int waterReach = ScaleShoreReach(across.X == 0 || across.Y == 0 ? 4 : 3, ShoreScaleAlong(across));
+            if (HasWaterAlong(cell, across, waterReach) && HasWaterAlong(cell, -across, waterReach))
                 return true;
         }
         return false;
+    }
+
+    private static int ScaleShoreReach(int tiles, double scale) => Math.Max(1, Round(tiles * scale));
+
+    private double ShoreScaleAlong(Vector2I direction)
+    {
+        var step = (Vector2)direction;
+        return step.Length() / (step / _shoreScale).Length();
     }
 
     private bool HasWaterAlong(Vector2I cell, Vector2I direction, int reach)

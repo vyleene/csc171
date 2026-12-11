@@ -64,7 +64,7 @@ public partial class AnimalWorldCheck : Node
             CheckLionAndGazelle();
             var matured = CheckBunniesAndFoxes(renderer);
             CheckFlyingAnimals(flyingRenderer, eggRenderer, regenerated.Ground);
-            matured.UnionWith(CheckGeneratedWorld(world, "kinfield", new(128, 96), renderer, eggRenderer));
+            matured.UnionWith(CheckGeneratedWorld(world, "kinfield", new(160, 112), renderer, eggRenderer));
             matured.UnionWith(CheckGeneratedWorld(world, "animals-small", new(32, 32), renderer, eggRenderer));
             matured.UnionWith(CheckGeneratedWorld(world, "animals-mainland", new(256, 256), renderer, eggRenderer));
             if (renderer != null)
