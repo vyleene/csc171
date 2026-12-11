@@ -3,8 +3,6 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Text;
 using Godot;
-using Rng = Godot.RandomNumberGenerator;
-using Region = Kinfield.Terrain.TerrainProvinces.Region;
 using SHA256 = System.Security.Cryptography.SHA256;
 using static Kinfield.Terrain.TerrainGrid;
 using static Kinfield.Terrain.TerrainMath;
@@ -13,8 +11,8 @@ namespace Kinfield.Terrain;
 
 internal sealed class TerrainKernel
 {
-    private const float RegionSpacing = 88;
-    private const float RegionEdgeWarp = 32;
+    private const float RegionSpacing = 100;
+    private const float RegionEdgeWarp = 39;
     private const double DeepWaterLevel = -0.25;
     private const double ShallowDepth = 0.065;
     private const double MaxBeachHeight = 0.19;
@@ -22,22 +20,11 @@ internal sealed class TerrainKernel
     private const int MaxShoreTiles = 3;
     private const int MaxExtraBeachTiles = 2;
     private const double MaxSandBridgeHeight = 0.085;
-    private const double PlainsLandShare = 0.50;
-    private const double SavannaWarmLandShare = 0.50;
-    private const double DesertRemainingWarmLandShare = 0.50;
-    private const double SnowLandShare = 1.0 / 6.0;
-    private const double MinSnowDistance = 122.0;
-    private const double SnowBoundaryWarp = 12.0;
     private static readonly Vector2 WarpOffset = new(703, -319);
     private static readonly Vector2I[] ChannelAxes = [Vector2I.Right, Vector2I.Down, new(1, 1), new(1, -1)];
 
-    private readonly Dictionary<Vector2I, Vector2> _regionCenters = [];
-    private readonly Dictionary<Vector2I, byte> _warmAssignments = [];
-    private readonly Dictionary<Vector2I, byte> _snowAssignments = [];
     private readonly byte[] _regionTypes;
     private readonly TerrainLandforms _landforms;
-    private readonly FastNoiseLite _regionWarp;
-    private readonly int _regionSeed;
 
     internal TerrainGrid Grid { get; }
     internal TerrainTerraces Terraces { get; }
@@ -51,34 +38,25 @@ internal sealed class TerrainKernel
         // Text and numeric seeds take the same UTF-8, little-endian path.
         byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(worldSeed));
         _landforms = new TerrainLandforms(Grid, digest);
-        _regionSeed = BinaryPrimitives.ReadInt32LittleEndian(digest.AsSpan(28));
-        _regionWarp = TerrainLandforms.MakeNoise(_regionSeed, 0.014f, 2);
-        PrepareRegionPlan();
-        TerrainRegionEdges.Refine(Grid, _regionTypes);
+        BuildRegions(BinaryPrimitives.ReadInt32LittleEndian(digest.AsSpan(28)));
         Terraces = new TerrainTerraces(this);
     }
 
-    internal double TileSurfaceHeight(Vector2I cell) => _landforms.TileSurfaceHeight(cell);
-
     internal double UplandHeight(Vector2I cell) => _landforms.UplandHeight(cell);
-    internal bool HasShoreBorder(Vector2I cell) => Terraces.HasShoreBorder(cell);
+    internal double MountainHeightAt(int index) => _landforms.MountainHeightAt(index);
 
     internal static bool IsInland(int regionType) => (RegionType)regionType is
-        RegionType.Plains or RegionType.Savanna or RegionType.Tundra or RegionType.Desert;
+        RegionType.Forest or RegionType.Savanna or RegionType.Tundra or RegionType.BirchWoods or RegionType.Mountain;
     internal int RegionTypeAt(Vector2I cell) =>
         Grid.Bounds.HasPoint(cell) ? _regionTypes[Grid.Index(cell)] : (int)RegionType.DeepOcean;
 
-    private byte ClassifyTerrain(Vector2I cell)
+    private byte ClassifyTerrain(Vector2I cell, double landHeight)
     {
-        double landHeight = _landforms.TileSurfaceHeight(cell);
         if (landHeight < DeepWaterLevel)
             return (byte)RegionType.DeepOcean;
         if (landHeight < 0)
             return landHeight >= -ShallowDepth ? (byte)RegionType.Coast : (byte)RegionType.Ocean;
-        if (IsBeach(cell, landHeight))
-            return (byte)RegionType.Beach;
-
-        return (byte)RegionType.Plains; // Inland ground is classified by the region plan below.
+        return IsBeach(cell, landHeight) ? (byte)RegionType.Beach : (byte)RegionType.Forest;
     }
 
     private bool IsBeach(Vector2I cell, double height)
@@ -99,7 +77,7 @@ internal sealed class TerrainKernel
             int horizontalReach = (int)MathF.Sqrt(reach * reach - y * y);
             for (int x = -horizontalReach; x <= horizontalReach; x++)
             {
-                if (TileSurfaceHeight(cell + new Vector2I(x, y)) < 0)
+                if (_landforms.IsWater(cell + new Vector2I(x, y)))
                     return true;
             }
         }
@@ -113,7 +91,7 @@ internal sealed class TerrainKernel
         {
             var along = new Vector2I(-across.Y, across.X);
             // A low neck has water on both sides but continues as land in both directions.
-            if (TileSurfaceHeight(cell + along * 2) < 0 || TileSurfaceHeight(cell - along * 2) < 0)
+            if (_landforms.IsWater(cell + along * 2) || _landforms.IsWater(cell - along * 2))
                 continue;
             int reach = across.X == 0 || across.Y == 0 ? 4 : 3;
             if (HasWaterAlong(cell, across, reach) && HasWaterAlong(cell, -across, reach))
@@ -126,198 +104,109 @@ internal sealed class TerrainKernel
     {
         for (int step = 1; step <= reach; step++)
         {
-            if (TileSurfaceHeight(cell + direction * step) < 0)
+            if (_landforms.IsWater(cell + direction * step))
                 return true;
         }
         return false;
     }
 
-    private void PrepareRegionPlan()
+    private void BuildRegions(int seed)
     {
-        Dictionary<Vector2I, Vector2I> land = [];
-        Dictionary<Vector2I, Vector2I> north = [];
-        Dictionary<Vector2I, Vector2I> south = [];
-        int northCount = 0;
-        int southCount = 0;
-        var reach = _landforms.LandSampleReach;
-        int step = Math.Clamp(Math.Min(Grid.Size.X, Grid.Size.Y) / 64, 1, 4);
-        for (int y = -reach.Y; y <= reach.Y; y += step)
-        {
-            for (int x = -reach.X; x <= reach.X; x += step)
-            {
-                var cell = new Vector2I(x, y);
-                double height = TileSurfaceHeight(cell);
-                if (height < 0)
-                    continue;
-                var point = Grid.Sample(cell);
-                if (IsBeach(cell, height))
-                    continue;
-                var key = RegionSiteAt(point);
-                land.Add(cell, key);
-                if (y < 0)
-                    northCount++;
-                else
-                    southCount++;
-                if (IsSnowEligible(point))
-                    (y < 0 ? north : south).Add(cell, key);
-            }
-        }
-
-        using var rng = new Rng { Seed = unchecked((ulong)(long)_regionSeed) };
-        double plainsTarget = land.Count * PlainsLandShare;
-        Vector2I[] offsets = [new(-step, 0), new(0, -step)];
-        TerrainProvinces.Allocate(BuildRegionGraph(north, offsets), _snowAssignments, (byte)RegionType.Tundra, northCount * SnowLandShare, rng);
-        TerrainProvinces.Allocate(BuildRegionGraph(south, offsets), _snowAssignments, (byte)RegionType.Tundra, southCount * SnowLandShare, rng);
-        // Only remove here; enumeration order of the remaining cells controls graph ties.
-        foreach (var (cell, region) in land)
-        {
-            if (_snowAssignments.ContainsKey(region) && (north.ContainsKey(cell) || south.ContainsKey(cell)))
-                land.Remove(cell);
-        }
-
-        double remaining = land.Count - plainsTarget;
-        var sites = ClassifySnowAndCoasts();
-        var plainsSites = FindPlainsTransitionSites(sites);
-        foreach (var (cell, site) in land)
-        {
-            if (plainsSites.Contains(site))
-                land.Remove(cell);
-        }
-
-        var regions = BuildRegionGraph(land, offsets);
-        remaining -= TerrainProvinces.Allocate(regions, _warmAssignments, (byte)RegionType.Savanna,
-            remaining * SavannaWarmLandShare, rng, true);
-        TerrainProvinces.Allocate(regions, _warmAssignments, (byte)RegionType.Desert,
-            remaining * DesertRemainingWarmLandShare, rng, true, (int)RegionType.Savanna);
-
-        for (int index = 0; index < sites.Length; index++)
-        {
-            if (_regionTypes[index] == (byte)RegionType.Plains && _warmAssignments.TryGetValue(sites[index], out byte warm))
-                _regionTypes[index] = warm;
-        }
-    }
-
-    private Vector2I[] ClassifySnowAndCoasts()
-    {
-        var sites = new Vector2I[_regionTypes.Length];
+        using var warp = TerrainLandforms.MakeNoise(seed, 0.014f, 2);
+        Dictionary<Vector2I, Vector2[]> neighborhoods = [];
+        var sites = new Vector2I[Grid.CellCount];
+        var rock = new bool[Grid.CellCount];
+        var heights = _landforms.SurfaceSamples;
         for (int index = 0; index < sites.Length; index++)
         {
             var cell = Grid.CellAt(index);
-            _regionTypes[index] = ClassifyTerrain(cell);
-            if (_regionTypes[index] != (byte)RegionType.Plains)
+            double height = heights[index];
+            _regionTypes[index] = ClassifyTerrain(cell, height);
+            if (_regionTypes[index] != (byte)RegionType.Forest)
                 continue;
-            var point = Grid.Sample(cell);
-            var site = RegionSiteAt(point);
-            sites[index] = site;
-            if (_snowAssignments.ContainsKey(site) && IsSnowEligible(point))
-                _regionTypes[index] = (byte)RegionType.Tundra;
+            sites[index] = RegionSiteAt(Grid.Sample(cell));
+            rock[index] = height >= 0.17 && MountainHeightAt(index) >= TerrainTerraces.MountainBaseHeight;
         }
-        return sites;
-    }
+        TerrainProvinces.Paint(Grid, _regionTypes, sites, seed);
+        PaintMountainPatches(rock);
 
-    private HashSet<Vector2I> FindPlainsTransitionSites(Vector2I[] sites)
-    {
-        HashSet<Vector2I> plainsSites = [];
-        for (int index = 0; index < sites.Length; index++)
+        Vector2I RegionSiteAt(Vector2 point)
         {
-            if (_regionTypes[index] != (byte)RegionType.Tundra)
-                continue;
-            var cell = Grid.CellAt(index);
-            foreach (var offset in Neighbors)
+            var sample = point + new Vector2(warp.GetNoise2Dv(point), warp.GetNoise2Dv(point + WarpOffset)) * RegionEdgeWarp;
+            var first = FloorCell(sample / RegionSpacing) - Vector2I.One;
+            if (!neighborhoods.TryGetValue(first, out var centers))
             {
-                var neighbor = cell + offset;
-                if (!Grid.Bounds.HasPoint(neighbor))
-                    continue;
-                int adjacent = Grid.Index(neighbor);
-                // Reserve whole sites bordering tundra, rather than painting a constant-width strip.
-                if (_regionTypes[adjacent] == (byte)RegionType.Plains)
-                    plainsSites.Add(sites[adjacent]);
+                centers = new Vector2[9];
+                for (int index = 0; index < centers.Length; index++)
+                {
+                    var site = first + new Vector2I(index % 3, index / 3);
+                    uint key = SeedHash(new Vector3I(site.X, site.Y, seed));
+                    var jitter = new Vector2(key & 255, (key >> 8) & 255) / 255f;
+                    centers[index] = ((Vector2)site + new Vector2(0.24f, 0.24f) + jitter * 0.52f) * RegionSpacing;
+                }
+                neighborhoods.Add(first, centers);
             }
-        }
-        return plainsSites;
-    }
 
-    private Dictionary<Vector2I, Region> BuildRegionGraph(Dictionary<Vector2I, Vector2I> samples, Vector2I[] offsets)
-    {
-        Dictionary<Vector2I, Region> regions = [];
-        foreach (var key in samples.Values)
-        {
-            if (!regions.TryGetValue(key, out var region))
+            int nearest = 0;
+            float nearestDistance = sample.DistanceSquaredTo(centers[0]);
+            for (int index = 1; index < centers.Length; index++)
             {
-                region = new Region();
-                regions.Add(key, region);
-            }
-            region.Area++;
-        }
-        foreach (var (cell, key) in samples)
-        {
-            foreach (var offset in offsets)
-            {
-                var adjacent = cell + offset;
-                if (!samples.TryGetValue(adjacent, out var neighbor) || neighbor == key || !HasLandBetween(cell, adjacent))
-                    continue;
-                regions[key].Edges.TryGetValue(neighbor, out int edge);
-                regions[key].Edges[neighbor] = edge + 1;
-                regions[neighbor].Edges[key] = edge + 1;
-            }
-        }
-        return regions;
-    }
-
-    private bool HasLandBetween(Vector2I cell, Vector2I adjacent)
-    {
-        var difference = adjacent - cell;
-        var step = new Vector2I(Math.Sign(difference.X), Math.Sign(difference.Y));
-        while (cell != adjacent)
-        {
-            cell += step;
-            if (TileSurfaceHeight(cell) < 0)
-                return false;
-        }
-        return true;
-    }
-
-    private bool IsSnowEligible(Vector2 point)
-    {
-        double distance = Math.Abs(point.Y);
-        if (distance < MinSnowDistance)
-            return false;
-        double warp = _regionWarp.GetNoise2Dv(point + WarpOffset);
-        return distance >= MinSnowDistance + (warp + 1) * SnowBoundaryWarp;
-    }
-
-    private Vector2I RegionSiteAt(Vector2 point)
-    {
-        var warp = new Vector2(_regionWarp.GetNoise2Dv(point), _regionWarp.GetNoise2Dv(point + WarpOffset)) * RegionEdgeWarp;
-        var sample = point + warp;
-        var block = FloorCell(sample / RegionSpacing);
-        var nearest = block;
-        float nearestDistance = float.PositiveInfinity;
-        for (int y = block.Y - 1; y <= block.Y + 1; y++)
-        {
-            for (int x = block.X - 1; x <= block.X + 1; x++)
-            {
-                var region = new Vector2I(x, y);
-                float distance = sample.DistanceSquaredTo(RegionCenter(region));
+                float distance = sample.DistanceSquaredTo(centers[index]);
                 if (distance < nearestDistance)
                 {
+                    nearest = index;
                     nearestDistance = distance;
-                    nearest = region;
                 }
             }
+            return first + new Vector2I(nearest % 3, nearest / 3);
         }
-        return nearest;
     }
 
-    private Vector2 RegionCenter(Vector2I region)
+    private void PaintMountainPatches(bool[] rock)
     {
-        if (!_regionCenters.TryGetValue(region, out var center))
+        // Paint solid patches, not one-tile ridges or isolated rocky pixels.
+        int width = Grid.Size.X;
+        bool painted = false;
+        for (int y = 0; y < Grid.Size.Y - 1; y++)
         {
-            uint key = SeedHash(new Vector3I(region.X, region.Y, _regionSeed));
-            var jitter = new Vector2(key & 255, (key >> 8) & 255) / 255f;
-            center = ((Vector2)region + new Vector2(0.24f, 0.24f) + jitter * 0.52f) * RegionSpacing;
-            _regionCenters.Add(region, center);
+            for (int x = 0; x < width - 1; x++)
+            {
+                int index = y * width + x;
+                if (!rock[index] || !rock[index + 1] || !rock[index + width] || !rock[index + width + 1])
+                    continue;
+                PaintPatch(index);
+                painted = true;
+            }
         }
-        return center;
+        if (painted)
+            return;
+
+        // Coarse maps can miss every crest. Use the highest supported inland patch instead.
+        int bestPatch = -1;
+        double bestHeight = double.NegativeInfinity;
+        for (int y = 0; y < Grid.Size.Y - 1; y++)
+        {
+            for (int x = 0; x < width - 1; x++)
+            {
+                int top = y * width + x;
+                int bottom = top + width;
+                if (!IsInland(_regionTypes[top]) || !IsInland(_regionTypes[top + 1]) ||
+                    !IsInland(_regionTypes[bottom]) || !IsInland(_regionTypes[bottom + 1]))
+                    continue;
+                double height = Math.Min(
+                    Math.Min(MountainHeightAt(top), MountainHeightAt(top + 1)),
+                    Math.Min(MountainHeightAt(bottom), MountainHeightAt(bottom + 1)));
+                if (height <= bestHeight)
+                    continue;
+                bestHeight = height;
+                bestPatch = top;
+            }
+        }
+        if (bestPatch >= 0)
+            PaintPatch(bestPatch);
+
+        void PaintPatch(int index) =>
+            _regionTypes[index] = _regionTypes[index + 1] =
+                _regionTypes[index + width] = _regionTypes[index + width + 1] = (byte)RegionType.Mountain;
     }
 }

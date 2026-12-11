@@ -1,7 +1,6 @@
 extends RefCounted
 
 # Identity
-const REGION_NAME := "savanna"
 const DISPLAY_NAME := "Savanna"
 
 # Terrain
@@ -29,18 +28,15 @@ const RIPPLE_FRAME_SECONDS := 0.15
 const VEGETATION_PLAN := &"woodland"
 const TREE_SHARE := 0.25
 const PALM_SHARE := 0.0
-const DESERT_PLANT_SHARE := 0.0
 const BUSH_DENSITY_MIN := 0.024
 const BUSH_DENSITY_MAX := 0.060
 const GRASS_DENSITY_MIN := 0.19
 const GRASS_DENSITY_MAX := 0.80
 const GROUND_DECOR_CHANCE := 0.62
 const GRASS_SCALE := 1.50
-const AUTUMN_PATCH_THRESHOLD := 0.0
 const ROCK_CHANCE_MULTIPLIER := 2.0
 const MIN_ROCK_EXPOSURE := 0.0
 const FALLEN_WOOD_CHANCE := 5
-const FORAGE_REGROWTH_SECONDS := 55.0
 
 # Prop palettes: [sheet, min height (tiles), max height (tiles), weight, scale].
 const CANOPY := [
@@ -48,11 +44,9 @@ const CANOPY := [
 	[preload("res://assets/vegetation/trees/savannah/veg_trees_savanna_baobab_4x4.svg"), 1.55, 1.75, 12, 1.0],
 	[preload("res://assets/vegetation/trees/savannah/veg_trees_savanna_thorn_4x4.svg"), 0.73, 1.02, 27, 1.0],
 ]
-const AUTUMN_CANOPY := []
 const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_savanna_4x4.svg"), 0.33, 0.49, 100, 1.0],
 ]
-const AUTUMN_UNDERSTORY := []
 const GROUND_DECOR := [
 	[preload("res://assets/vegetation/ground/savannah/veg_grass_savanna_bunchgrass_4x4.svg"), 0.35, 0.52, 100, 1.50],
 ]

@@ -6,7 +6,7 @@ const DETAIL_SIZE_MULTIPLIER := 0.75
 const TREE_SIZE_MULTIPLIER := 1.75
 const GRASS_OPACITY := 0.65
 # Keep the packed record layout aligned with VegetationDrawPlan.cs.
-enum Field { CELL, KIND, PALETTE, PROP, FRAME, HEIGHT, PROGRESS, JITTER_X, JITTER_Y, VISIBLE, STRIDE }
+enum Field { CELL, KIND, PALETTE, PROP, FRAME, HEIGHT, PROGRESS, JITTER_X, JITTER_Y, STRIDE }
 const ANCHORS := [
 	Vector2(0.5, 0.24), Vector2(0.5, 0.61), Vector2(0.5, 0.625),
 	Vector2(0.68, 0.44), Vector2(0.55, 0.72), Vector2(0.24, 0.51), Vector2(0.5, 0.66),
@@ -26,8 +26,6 @@ func build_chunk(plan: PackedFloat32Array, tile_size: float, animate: bool) -> N
 	foliage.name = "Vegetation"
 	foliage.y_sort_enabled = true
 	for index in range(0, plan.size(), Field.STRIDE):
-		if plan[index + Field.VISIBLE] == 0.0:
-			continue
 		var cell := ChunkLayout.cell_at(int(plan[index + Field.CELL]))
 		var kind := int(plan[index + Field.KIND])
 		var palette := int(plan[index + Field.PALETTE])

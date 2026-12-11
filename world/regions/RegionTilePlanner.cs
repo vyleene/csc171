@@ -83,8 +83,7 @@ internal sealed class RegionTilePlanner
         var backingLevels = new byte[cells.Length];
         var backingFrames = new byte[cells.Length];
         var levels = new byte[cells.Length];
-        var normalMasks = new byte[cells.Length];
-        var highMasks = new byte[cells.Length];
+        List<byte[]> terraceMasks = [];
         Array.Fill(backingRegionTypes, NoBacking);
         var terraces = hasLand ? _terraces.ChunkAt(chunk) : null;
         string chunkSeed = string.Create(CultureInfo.InvariantCulture, $"{chunk.X},{chunk.Y}:{_seed}");
@@ -138,10 +137,10 @@ internal sealed class RegionTilePlanner
                     continue;
                 int level = terraces.LevelAt(local);
                 levels[index] = (byte)level;
-                if (level >= 1)
-                    normalMasks[index] = ElevationEdgeFrame(terraces, local, 1, boundary);
-                if (level == 2)
-                    highMasks[index] = ElevationEdgeFrame(terraces, local, 2, boundary);
+                while (terraceMasks.Count < level)
+                    terraceMasks.Add(new byte[cells.Length]);
+                for (int layer = 1; layer <= level; layer++)
+                    terraceMasks[layer - 1][index] = ElevationEdgeFrame(terraces, local, layer, boundary);
             }
         }
 
@@ -153,8 +152,7 @@ internal sealed class RegionTilePlanner
         result["backing_frames"] = backingFrames;
         result["levels"] = levels;
         result["coastal_faces"] = terraces?.CoastalFaces ?? Array.Empty<byte>();
-        result["normal_masks"] = normalMasks;
-        result["high_masks"] = highMasks;
+        result["terrace_masks"] = new Godot.Collections.Array<byte[]>(terraceMasks);
         return result;
     }
 
@@ -170,7 +168,9 @@ internal sealed class RegionTilePlanner
                 continue;
             if (inlandSource && TerrainKernel.IsInland(adjacent))
             {
-                if (regionType > adjacent)
+                // Rock draws over its foothills. Keep the established order for other inland pairs.
+                if (adjacent == (int)RegionType.Mountain ||
+                    (regionType != (int)RegionType.Mountain && regionType > adjacent))
                     continue;
             }
             else if (_tileProfiles[adjacent].Rank >= _tileProfiles[regionType].Rank)
@@ -199,7 +199,7 @@ internal sealed class RegionTilePlanner
             return 0;
         int ownLevel = terraces.LevelAt(local);
         byte level = 0;
-        int bestDifference = 3;
+        int bestDifference = int.MaxValue;
         // Where a corner touches two elevations, use the closest ground palette.
         for (int direction = 0; direction < Cardinal.Length; direction++)
         {

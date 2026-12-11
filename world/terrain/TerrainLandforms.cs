@@ -24,7 +24,7 @@ internal sealed class TerrainLandforms
     private readonly FastNoiseLite _shelfWidth;
     private readonly FastNoiseLite _seafloorRelief;
     private readonly FastNoiseLite _ridgeNoise;
-    private readonly float _ridgeAngle;
+    private readonly Vector2 _ridgeRotation;
     private readonly FastNoiseLite _continents;
     private readonly FastNoiseLite _coves;
     private readonly FastNoiseLite _coastalRelief;
@@ -37,8 +37,43 @@ internal sealed class TerrainLandforms
     private readonly TerrainGrid _grid;
     private readonly double[] _surfaceSamples;
     private readonly double[] _uplandSamples;
+    private readonly Vector2I _mountainSampleStep;
+    internal ReadOnlySpan<double> SurfaceSamples => _surfaceSamples;
 
     private enum CoastLayout { Gulf, Forked, Scalloped }
+
+    // An oval whose centerline bends along its long axis and whose width can taper.
+    private readonly struct CurvedFootprint(Transform2D ellipse, float bend = 0, float taper = 0)
+    {
+        internal Vector2 Origin => ellipse.Origin;
+        private Transform2D Inverse { get; } = ellipse.AffineInverse();
+
+        internal CurvedFootprint At(Vector2 origin) => new(new Transform2D(ellipse.X, ellipse.Y, origin), bend, taper);
+
+        internal Vector2 PointAt(float angle, float contour)
+        {
+            var local = Vector2.FromAngle(angle) * contour;
+            float along = Math.Clamp(local.X, -1f, 1f);
+            local.Y = local.Y * (1 + taper * along) + bend * along * along;
+            return ellipse * local;
+        }
+
+        internal float DistanceSquared(Vector2 point)
+        {
+            var local = Inverse * point;
+            float along = Math.Clamp(local.X, -1f, 1f);
+            float across = (local.Y - bend * along * along) / (1 + taper * along);
+            return local.X * local.X + across * across;
+        }
+
+        internal float ExtentAlong(Vector2 axis)
+        {
+            float across = axis.Dot(ellipse.Y);
+            // Include the displaced centerline as well as the widest cross-section.
+            return new Vector2(axis.Dot(ellipse.X), across * (1 + Math.Abs(taper))).Length()
+                + Math.Abs(across * bend);
+        }
+    }
 
     private readonly struct CoastalArc(float heading, float sweep, float outerRadius, float halfWidth)
     {
@@ -70,12 +105,11 @@ internal sealed class TerrainLandforms
         }
     }
 
-    internal Vector2I LandSampleReach { get; }
-
     internal TerrainLandforms(TerrainGrid grid, byte[] digest)
     {
         _grid = grid;
-        LandSampleReach = (Vector2I)(Vector2.One * LandEnvelopeRadius / grid.SampleScale).Ceil();
+        // Sample across a fixed world distance without flattening peaks on coarse grids.
+        _mountainSampleStep = new Vector2I(Round(7 / grid.SampleScale.X), Round(7 / grid.SampleScale.Y));
         _surfaceSamples = new double[grid.CellCount];
         _uplandSamples = new double[grid.CellCount];
         Array.Fill(_uplandSamples, double.PositiveInfinity);
@@ -88,7 +122,7 @@ internal sealed class TerrainLandforms
         _shelfWidth = MakeNoise(Seed(0) ^ Seed(12), 0.006f, 2);
         _seafloorRelief = MakeNoise(Seed(4) ^ Seed(24), 0.012f, 2);
         _ridgeNoise = MakeNoise(Seed(8) ^ Seed(16), 0.012f, 2);
-        _ridgeAngle = (float)(BinaryPrimitives.ReadUInt16LittleEndian(digest.AsSpan(30)) * Math.Tau / 65535.0);
+        _ridgeRotation = Vector2.FromAngle((float)(BinaryPrimitives.ReadUInt16LittleEndian(digest.AsSpan(30)) * Math.Tau / 65535.0));
         _continents = MakeNoise(Seed(12), 0.0075f, 2);
         _coves = MakeNoise(Seed(12) ^ Seed(20), 0.0095f, 1);
         _coastalRelief = MakeNoise(Seed(20) ^ Seed(28), 0.019f, 2);
@@ -240,13 +274,6 @@ internal sealed class TerrainLandforms
         _inlets.Add(new CurvedFootprint(new Transform2D(heading, radii, 0, center), bend, taper));
     }
 
-    private static float MaxOriginDistance(CurvedFootprint footprint, Vector2 radial)
-    {
-        // Fit the footprint's radial bounding rectangle inside the circular envelope.
-        float tangent = footprint.ExtentAlong(radial.Orthogonal());
-        return MathF.Sqrt(FootprintRadius * FootprintRadius - tangent * tangent) - footprint.ExtentAlong(radial);
-    }
-
     private CurvedFootprint? PlaceOffshorePatch(float preferredHeading, RandomNumberGenerator rng)
     {
         float coarseTile = Math.Max(_grid.SampleScale.X, _grid.SampleScale.Y);
@@ -265,7 +292,9 @@ internal sealed class TerrainLandforms
             float gap = Math.Max(rng.RandfRange(22, 34), coarseTile);
             float reach = lobe.ExtentAlong(radial);
             float distance = shore + reach + gap;
-            if (distance > MaxOriginDistance(lobe, radial))
+            // Fit the footprint's radial bounding rectangle inside the circular envelope.
+            float tangent = lobe.ExtentAlong(radial.Orthogonal());
+            if (distance > MathF.Sqrt(FootprintRadius * FootprintRadius - tangent * tangent) - reach)
                 continue;
             lobe = lobe.At(radial * distance);
             if (HasShallowChannel(lobe))
@@ -323,13 +352,11 @@ internal sealed class TerrainLandforms
                 // Only remove tips. A tile connecting two dry cells may be an isthmus.
                 if (connected > 1)
                     continue;
-                int nearbyLand = 0;
-                foreach (var offset in TerrainGrid.Neighbors)
-                {
-                    if (_surfaceSamples[index + offset.Y * width + offset.X] >= 0)
-                        nearbyLand++;
-                }
-                if (nearbyLand <= 3)
+                int diagonals = (_surfaceSamples[index - width - 1] >= 0 ? 1 : 0)
+                    + (_surfaceSamples[index - width + 1] >= 0 ? 1 : 0)
+                    + (_surfaceSamples[index + width - 1] >= 0 ? 1 : 0)
+                    + (_surfaceSamples[index + width + 1] >= 0 ? 1 : 0);
+                if (connected + diagonals <= 3)
                     spurs.Add(index);
             }
         }
@@ -389,15 +416,12 @@ internal sealed class TerrainLandforms
             frontier.Clear();
             frontier.Add(start);
             labels[start] = label;
+            Span<int> neighbors = stackalloc int[4];
             for (int cursor = 0; cursor < frontier.Count; cursor++)
             {
-                var cell = _grid.CellAt(frontier[cursor]);
-                foreach (var direction in TerrainGrid.Cardinal)
+                int count = _grid.CardinalNeighbors(frontier[cursor], neighbors);
+                foreach (int adjacent in neighbors[..count])
                 {
-                    var neighbor = cell + direction;
-                    if (!_grid.Bounds.HasPoint(neighbor))
-                        continue;
-                    int adjacent = _grid.Index(neighbor);
                     if (labels[adjacent] != 0 || (_surfaceSamples[adjacent] >= 0) != land)
                         continue;
                     frontier.Add(adjacent);
@@ -436,54 +460,36 @@ internal sealed class TerrainLandforms
         float horizontal = _grid.SampleScale.X;
         float vertical = _grid.SampleScale.Y;
         float diagonal = _grid.SampleScale.Length();
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                int index = y * width + x;
-                if (x > 0)
-                    Relax(index, index - 1, horizontal);
-                if (y == 0)
-                    continue;
-                Relax(index, index - width, vertical);
-                if (x > 0)
-                    Relax(index, index - width - 1, diagonal);
-                if (x + 1 < width)
-                    Relax(index, index - width + 1, diagonal);
-            }
-        }
-        for (int y = height - 1; y >= 0; y--)
-        {
-            for (int x = width - 1; x >= 0; x--)
-            {
-                int index = y * width + x;
-                if (x + 1 < width)
-                    Relax(index, index + 1, horizontal);
-                if (y + 1 == height)
-                    continue;
-                Relax(index, index + width, vertical);
-                if (x > 0)
-                    Relax(index, index + width - 1, diagonal);
-                if (x + 1 < width)
-                    Relax(index, index + width + 1, diagonal);
-            }
-        }
+        Sweep(0, height, 0, width, 1);
+        Sweep(height - 1, -1, width - 1, -1, -1);
+
+        const double maxShelfWidth = 52;
+        const double depthPerUnit = 0.10;
+        double shelfLimit = Math.Ceiling(-EdgeSeafloorHeight * maxShelfWidth / depthPerUnit);
+        float halfTile = Math.Min(horizontal, vertical) * 0.5f;
         for (int index = 0; index < distances.Length; index++)
         {
             if (distances[index] == 0)
                 continue;
+            float shoreDistance = Math.Max(1, distances[index] - halfTile);
+            // Past the shelf, relief and rim blending are already zero and depth is clamped.
+            if (shoreDistance >= shelfLimit)
+            {
+                _surfaceSamples[index] = EdgeSeafloorHeight;
+                continue;
+            }
             var point = _grid.Sample(_grid.CellAt(index));
             float radius = point.Length();
             if (radius >= DeepOceanRadius)
                 continue;
-            double shelf = Lerp(10, 52, ShelfWidth(point));
-            float shoreDistance = Math.Max(1, distances[index] - Math.Min(horizontal, vertical) * 0.5f);
+            double shelf = Lerp(10, maxShelfWidth, ShelfWidth(point));
             // Underwater terrain cuts through the bands in deeper channels and raises broad shoals.
-            var currentPoint = point.Rotated(_ridgeAngle) * new Vector2(0.68f, 1.15f);
+            var currentPoint = RotateWithRidge(point) * new Vector2(0.68f, 1.15f);
             double bankRelief = _seafloorRelief.GetNoise2Dv(currentPoint);
-            double bedDetail = _shoreDetail.GetNoise2Dv(point) * 0.019;
             double reliefWeight = SmoothStep(4, 24, shoreDistance) * (1 - SmoothStep(88, 140, shoreDistance));
-            double depth = 0.10 * shoreDistance / shelf + (bankRelief * 0.19 + bedDetail) * reliefWeight;
+            double depth = depthPerUnit * shoreDistance / shelf;
+            if (reliefWeight > 0)
+                depth += (bankRelief * 0.19 + _shoreDetail.GetNoise2Dv(point) * 0.019) * reliefWeight;
             depth = Math.Clamp(depth, 0.008, -EdgeSeafloorHeight);
 
             // Round the middle band between nearby headlands, but don't draw a ring across open sea.
@@ -499,6 +505,30 @@ internal sealed class TerrainLandforms
             double outerFalloff = SmoothStep(442 + bankRelief * 12, DeepOceanRadius, radius);
             depth = Math.Max(depth, -EdgeSeafloorHeight * outerFalloff);
             _surfaceSamples[index] = -depth;
+        }
+
+        void Sweep(int firstRow, int endRow, int firstColumn, int endColumn, int step)
+        {
+            int rowOffset = width * step;
+            for (int y = firstRow; y != endRow; y += step)
+            {
+                for (int x = firstColumn; x != endColumn; x += step)
+                {
+                    int index = y * width + x;
+                    if (distances[index] == 0)
+                        continue;
+                    if (x != firstColumn)
+                        Relax(index, index - step, horizontal);
+                    if (y == firstRow)
+                        continue;
+                    int adjacent = index - rowOffset;
+                    Relax(index, adjacent, vertical);
+                    if (x > 0)
+                        Relax(index, adjacent - 1, diagonal);
+                    if (x + 1 < width)
+                        Relax(index, adjacent + 1, diagonal);
+                }
+            }
         }
 
         void Relax(int index, int adjacent, float step) =>
@@ -571,34 +601,58 @@ internal sealed class TerrainLandforms
         return Math.Clamp(height, EdgeSeafloorHeight, 0.60);
     }
 
-    internal double TileSurfaceHeight(Vector2I cell) =>
-        _grid.Bounds.HasPoint(cell) ? _surfaceSamples[_grid.Index(cell)] : EdgeSeafloorHeight;
+    internal bool IsWater(Vector2I cell) =>
+        !_grid.Bounds.HasPoint(cell) || _surfaceSamples[_grid.Index(cell)] < 0;
 
-    internal double UplandHeight(Vector2I cell)
+    internal double UplandHeight(Vector2I cell) =>
+        _grid.Bounds.HasPoint(cell) ? UplandHeightAt(_grid.Index(cell)) : EdgeSeafloorHeight * 0.34;
+
+    internal double UplandHeightAt(int index)
     {
-        if (!_grid.Bounds.HasPoint(cell))
-            return EdgeSeafloorHeight * 0.34;
-        int index = _grid.Index(cell);
-        if (double.IsPositiveInfinity(_uplandSamples[index]))
-            _uplandSamples[index] = SampleUpland(cell);
-        return _uplandSamples[index];
+        ref double height = ref _uplandSamples[index];
+        if (double.IsPositiveInfinity(height))
+            height = SampleUpland(index);
+        return height;
     }
 
-    private double SampleUpland(Vector2I cell)
+    internal double MountainHeightAt(int index)
     {
-        double coastHeight = TileSurfaceHeight(cell);
+        if (_mountainSampleStep == Vector2I.Zero)
+            return UplandHeightAt(index);
+
+        int width = _grid.Size.X;
+        int column = index % width;
+        int west = Math.Min(column, _mountainSampleStep.X);
+        int east = Math.Min(width - 1 - column, _mountainSampleStep.X);
+        int north = Math.Max(0, index / width - _mountainSampleStep.Y) * width + column;
+        int south = Math.Min(_grid.Size.Y - 1, index / width + _mountainSampleStep.Y) * width + column;
+        // A weighted neighborhood keeps the broad ridge while softening tile-sized notches.
+        double smoothed = (Row(north) + 2 * Row(index) + Row(south)) / 16;
+        return Lerp(UplandHeightAt(index), smoothed, 0.7);
+
+        double Row(int center) =>
+            UplandHeightAt(center - west) + 2 * UplandHeightAt(center) + UplandHeightAt(center + east);
+    }
+
+    private double SampleUpland(int index)
+    {
+        double coastHeight = _surfaceSamples[index];
         if (coastHeight <= 0.025)
             return coastHeight * 0.34;
-        var point = _grid.Sample(cell);
+        var point = _grid.Sample(_grid.CellAt(index));
         float relief = _elevation.GetNoise2Dv(point);
         double inland = SmoothStep(0.025, 0.17, coastHeight);
         float detail = _hillDetail.GetNoise2Dv(point);
         double hills = _uplands.GetNoise2Dv(point + _landOffset + new Vector2(detail, relief) * 18);
-        var ridgePoint = point.Rotated(_ridgeAngle) * new Vector2(0.53f, 1.45f) + new Vector2(detail, (float)hills) * 18;
+        var ridgePoint = RotateWithRidge(point) * new Vector2(0.53f, 1.45f) + new Vector2(detail, (float)hills) * 18;
         double ridge = 1.0 - Math.Abs(_ridgeNoise.GetNoise2Dv(ridgePoint));
         double crest = SmoothStep(0.58, 0.96, ridge) * SmoothStep(-0.13, 0.31, hills) * 0.18;
         return coastHeight * 0.32 + inland * (0.15 + hills * 0.32 + detail * 0.11 + crest);
     }
+
+    private Vector2 RotateWithRidge(Vector2 point) =>
+        new(point.X * _ridgeRotation.X - point.Y * _ridgeRotation.Y,
+            point.X * _ridgeRotation.Y + point.Y * _ridgeRotation.X);
 
     internal static FastNoiseLite MakeNoise(int seed, float frequency, int octaves = 3) => new()
     {

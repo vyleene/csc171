@@ -1,7 +1,6 @@
 extends RefCounted
 
 # Identity
-const REGION_NAME := "snow"
 const DISPLAY_NAME := "Snow / Tundra"
 
 # Terrain
@@ -29,28 +28,23 @@ const RIPPLE_FRAME_SECONDS := 0.15
 const VEGETATION_PLAN := &"woodland"
 const TREE_SHARE := 0.25
 const PALM_SHARE := 0.0
-const DESERT_PLANT_SHARE := 0.0
 const BUSH_DENSITY_MIN := 0.024
 const BUSH_DENSITY_MAX := 0.060
 const GRASS_DENSITY_MIN := 0.12
 const GRASS_DENSITY_MAX := 0.60
 const GROUND_DECOR_CHANCE := 0.28
 const GRASS_SCALE := 1.50
-const AUTUMN_PATCH_THRESHOLD := 0.0
 const ROCK_CHANCE_MULTIPLIER := 2.0
 const MIN_ROCK_EXPOSURE := 0.0
 const FALLEN_WOOD_CHANCE := 4
-const FORAGE_REGROWTH_SECONDS := INF
 
 # Prop palettes: [sheet, min height (tiles), max height (tiles), weight, scale].
 const CANOPY := [
 	[preload("res://assets/vegetation/trees/pine/veg_trees_pine_snow_4x4.svg"), 1.18, 1.69, 100, 1.0],
 ]
-const AUTUMN_CANOPY := []
 const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_snow_4x4.svg"), 0.34, 0.50, 100, 1.0],
 ]
-const AUTUMN_UNDERSTORY := []
 const GROUND_DECOR := [
 	[preload("res://assets/vegetation/ground/tundra/veg_groundcover_tundra_tussock_4x4.svg"), 0.27, 0.40, 100, 1.50],
 ]

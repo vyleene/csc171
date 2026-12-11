@@ -1,26 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" shape-rendering="crispEdges">
-<!-- Add variation class(es) to <svg class="..."> or override CSS variables in :root. Available classes: elev-low, elev-normal, elev-high, biome-plains, biome-savanna, biome-desert, biome-beach, biome-snow, biome-mountain -->
-  <style>
-    :root {
-      --c-1: #707680;
-      --c-2: #7d848f;
-      --c-3: #4e535c;
-      --c-4: #646a73;
-      --c-5: #8f97a3;
-      --c-6: #4d6142;
-      --c-7: #3b3f47;
-    }
-    svg.elev-low { --c-1: #707680; --c-4: #646a73; --c-2: #7d848f; --c-5: #8f97a3; --c-3: #4e535c; --c-7: #3b3f47; }
-    svg.elev-normal { --c-1: #5e646e; --c-4: #525861; --c-2: #6b727d; --c-5: #7d8591; --c-3: #3d424a; --c-7: #2b2e35; }
-    svg.elev-high { --c-1: #4a4f57; --c-4: #3f444c; --c-2: #555b64; --c-5: #666d78; --c-3: #2f333a; --c-7: #202328; }
-    svg.biome-plains { --c-1: #7bc950; --c-4: #71bd48; --c-2: #87d65b; --c-5: #9be66c; --c-3: #5ba336; --c-7: #478528; }
-    svg.biome-savanna { --c-1: #cbce5c; --c-4: #bfc252; --c-2: #d8da68; --c-5: #e8ea7a; --c-3: #a1a43c; --c-7: #80822a; }
-    svg.biome-desert { --c-1: #f7e2a3; --c-4: #edd692; --c-2: #fcf0bf; --c-5: #fff7d6; --c-3: #d9bc74; --c-7: #b89752; }
-    svg.biome-beach { --c-1: #faf0d7; --c-4: #f0e3c2; --c-2: #fff7e6; --c-5: #fffcf2; --c-3: #dccaa2; --c-7: #bfa97e; }
-    svg.biome-snow { --c-1: #edf6ff; --c-4: #dcebfb; --c-2: #f7fbff; --c-5: #fcfdff; --c-3: #c3dcf0; --c-7: #9abdd9; }
-    svg.biome-mountain { --c-1: #707680; --c-4: #646a73; --c-2: #7d848f; --c-5: #8f97a3; --c-3: #4e535c; --c-7: #3b3f47; }
-  </style>
-  <g fill="var(--c-1)">
+  <g fill="#707680">
     <rect x="0" y="0" width="64" height="1"/>
     <rect x="0" y="1" width="3" height="1"/>
     <rect x="4" y="1" width="20" height="1"/>
@@ -359,7 +338,7 @@
     <rect x="26" y="62" width="38" height="1"/>
     <rect x="0" y="63" width="64" height="1"/>
   </g>
-  <g fill="var(--c-2)">
+  <g fill="#7d848f">
     <rect x="3" y="1" width="1" height="1"/>
     <rect x="41" y="1" width="1" height="1"/>
     <rect x="61" y="1" width="2" height="1"/>
@@ -520,7 +499,7 @@
     <rect x="24" y="61" width="1" height="1"/>
     <rect x="37" y="61" width="1" height="1"/>
   </g>
-  <g fill="var(--c-3)">
+  <g fill="#4e535c">
     <rect x="26" y="1" width="1" height="1"/>
     <rect x="59" y="1" width="1" height="1"/>
     <rect x="35" y="2" width="1" height="1"/>
@@ -661,7 +640,7 @@
     <rect x="54" y="61" width="1" height="1"/>
     <rect x="56" y="61" width="1" height="1"/>
   </g>
-  <g fill="var(--c-4)">
+  <g fill="#646a73">
     <rect x="54" y="1" width="2" height="1"/>
     <rect x="1" y="3" width="1" height="1"/>
     <rect x="24" y="1" width="2" height="3"/>
@@ -808,7 +787,7 @@
     <rect x="6" y="61" width="1" height="2"/>
     <rect x="25" y="61" width="1" height="2"/>
   </g>
-  <g fill="var(--c-5)">
+  <g fill="#8f97a3">
     <rect x="37" y="3" width="2" height="1"/>
     <rect x="37" y="4" width="5" height="1"/>
     <rect x="52" y="4" width="4" height="1"/>
@@ -845,13 +824,13 @@
     <rect x="4" y="59" width="3" height="1"/>
     <rect x="53" y="59" width="5" height="1"/>
   </g>
-  <g fill="var(--c-6)">
+  <g fill="#4d6142">
     <rect x="26" y="6" width="1" height="1"/>
     <rect x="2" y="24" width="1" height="1"/>
     <rect x="54" y="24" width="1" height="1"/>
     <rect x="40" y="38" width="1" height="1"/>
   </g>
-  <g fill="var(--c-7)">
+  <g fill="#3b3f47">
     <rect x="37" y="6" width="1" height="1"/>
     <rect x="39" y="6" width="1" height="1"/>
     <rect x="41" y="6" width="1" height="1"/>

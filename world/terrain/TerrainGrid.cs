@@ -27,6 +27,22 @@ internal sealed class TerrainGrid(Vector2I size)
     internal Vector2I CellAt(int index) => Bounds.Position + new Vector2I(index % Size.X, index / Size.X);
     internal static Vector2I FloorCell(Vector2 point) => (Vector2I)point.Floor();
     internal Vector2 Sample(Vector2I cell) => (Vector2)cell * SampleScale;
+
+    internal int CardinalNeighbors(int index, Span<int> neighbors)
+    {
+        int width = Size.X;
+        int column = index % width;
+        int count = 0;
+        if (index >= width)
+            neighbors[count++] = index - width;
+        if (column < width - 1)
+            neighbors[count++] = index + 1;
+        if (index < CellCount - width)
+            neighbors[count++] = index + width;
+        if (column > 0)
+            neighbors[count++] = index - 1;
+        return count;
+    }
 }
 
 internal static class TerrainMath

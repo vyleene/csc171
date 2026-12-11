@@ -1,9 +1,9 @@
 extends RefCounted
 
-const Plains = preload("res://world/regions/profiles/plains.gd")
+const Forest = preload("res://world/regions/profiles/forest.gd")
 const ChunkLayout = preload("res://world/chunks/chunk_layout.gd")
 const BOUNDARY_SHADER := preload("res://world/rendering/terrain_boundary.gdshader")
-const ROUNDED_EDGE_SHEET := Plains.EDGE
+const ROUNDED_EDGE_SHEET := Forest.EDGE
 const TILE_SIZE := 64
 const SHEET_COLUMNS := 4
 const SHEET_FRAME_COUNT := SHEET_COLUMNS * SHEET_COLUMNS
@@ -14,15 +14,14 @@ const CHUNK_PIXELS := ChunkLayout.SIDE * TILE_SIZE
 # Decode the C# draw plan's boundary and backing data.
 const INLAND_EDGE_FLAG := 32
 const NO_BACKING := 255
+const TERRACE_LAYERS := ["NormalGround", "HighGround", "SnowLowGround", "SnowNormalGround", "SnowHighGround"]
 
 
 var _tiles := TileSet.new()
 var _profiles: Array[Dictionary] = []
 var _edge_sources: Dictionary[int, int] = {}
-var _low_ground_sources: Dictionary[int, int] = {}
-var _low_edge_sources: Dictionary[int, int] = {}
-var _high_ground_sources: Dictionary[int, int] = {}
-var _high_edge_sources: Dictionary[int, int] = {}
+var _terrace_ground_sources: Dictionary[int, Array] = {}
+var _terrace_edge_sources: Dictionary[int, Array] = {}
 var _shore_border_sources: Dictionary[int, int] = {}
 var _deep_ocean_pattern: TileMapPattern
 var _ripple_sources: Dictionary[int, int] = {}
@@ -54,10 +53,16 @@ func _init(definitions: Array[Dictionary]) -> void:
 		if settings.LOW_GROUND == null:
 			continue
 		var tint: Color = settings.TINT
-		_low_ground_sources[region_type] = _add_ground_sheet(settings.LOW_GROUND, tint)
-		_low_edge_sources[region_type] = _add_ground_sheet(settings.LOW_EDGE, tint)
-		_high_ground_sources[region_type] = _add_ground_sheet(settings.HIGH_GROUND, tint)
-		_high_edge_sources[region_type] = _add_ground_sheet(settings.HIGH_EDGE, tint)
+		var ground := [_add_ground_sheet(settings.LOW_GROUND, tint), region_type]
+		var edges := [_add_ground_sheet(settings.LOW_EDGE, tint), _edge_sources[region_type]]
+		ground.append(_add_ground_sheet(settings.HIGH_GROUND, tint))
+		edges.append(_add_ground_sheet(settings.HIGH_EDGE, tint))
+		for texture: Texture2D in settings.get("SNOW_GROUND", []):
+			ground.append(_add_ground_sheet(texture, tint))
+		for texture: Texture2D in settings.get("SNOW_EDGE", []):
+			edges.append(_add_ground_sheet(texture, tint))
+		_terrace_ground_sources[region_type] = ground
+		_terrace_edge_sources[region_type] = edges
 		if settings.LOW_TERRACE != null:
 			_shore_border_sources[region_type] = _add_ground_sheet(settings.LOW_TERRACE, tint, 3)
 	var ripples: Array[int] = []
@@ -185,8 +190,10 @@ func build(chunk: Vector2i, cells: PackedByteArray, plan: Dictionary, world_tran
 		return layer
 
 	var shore_borders := _overlay("ShoreBorders", 0)
-	var normal_ground := _overlay("NormalGround", 1)
-	var high_ground := _overlay("HighGround", 2)
+	var terrace_masks: Array = plan.terrace_masks
+	var terraces: Array[TileMapLayer] = []
+	for band in terrace_masks.size():
+		terraces.append(_overlay(TERRACE_LAYERS[band], band + 1))
 	for index in cells.size():
 		var region_type := cells[index]
 		var local := ChunkLayout.cell_at(index)
@@ -199,20 +206,34 @@ func build(chunk: Vector2i, cells: PackedByteArray, plan: Dictionary, world_tran
 			if at_shore:
 				source_id = _edge_sources[region_type]
 			if _profiles[region_type].LAYERED_GROUND:
-				source_id = _low_edge_sources[region_type] if at_shore else _low_ground_sources[region_type]
-				if level >= 1:
-					normal_ground.set_cell(local, _edge_sources[region_type] if at_shore else region_type, atlas)
-				if level == 2:
-					high_ground.set_cell(local, _high_edge_sources[region_type] if at_shore else _high_ground_sources[region_type], atlas)
+				var uses_edge_art: bool = _profiles[region_type].get("LAYERED_EDGE_ART", false)
+				var ground: Array = _terrace_ground_sources[region_type]
+				var edges: Array = _terrace_edge_sources[region_type]
+				var base_edge := at_shore or (uses_edge_art and boundary != 0)
+				source_id = edges[0] if base_edge else ground[0]
+				for band in level:
+					_set_terrace_cell(terraces[band], local, atlas, terrace_masks[band][index], uses_edge_art,
+						edges[band + 1], ground[band + 1], at_shore)
+				if base_edge:
+					atlas = _atlas_frame((boundary % INLAND_EDGE_FLAG) - 1)
 			var shore_frame: int = plan.coastal_faces[index] - 1
-			if shore_frame >= 0:
+			if shore_frame >= 0 and _shore_border_sources.has(region_type):
 				shore_borders.set_cell(local, _shore_border_sources[region_type], _atlas_frame(shore_frame))
 		layer.set_cell(local, source_id, atlas)
 	_draw_ripples(layer, cells, plan.ripples)
 	_add_masked_layer(layer, shore_borders, plan.boundary_frames)
-	_add_masked_layer(layer, normal_ground, plan.normal_masks)
-	_add_masked_layer(layer, high_ground, plan.high_masks)
+	for band in terraces.size():
+		_add_masked_layer(layer, terraces[band], terrace_masks[band])
 	return layer
+
+
+func _set_terrace_cell(layer: TileMapLayer, cell: Vector2i, atlas: Vector2i, mask: int, uses_edge_art: bool,
+		edge_source: int, ground_source: int, at_shore: bool) -> void:
+	var frame := (mask % INLAND_EDGE_FLAG) - 1
+	if uses_edge_art and frame >= 0:
+		layer.set_cell(cell, edge_source, _atlas_frame(frame))
+	else:
+		layer.set_cell(cell, edge_source if at_shore else ground_source, atlas)
 
 
 func _overlay(layer_name: String, depth: int) -> TileMapLayer:
@@ -250,12 +271,8 @@ func _draw_boundaries(layer: TileMapLayer, plan: Dictionary) -> void:
 		if region_type == NO_BACKING:
 			continue
 		var source := int(region_type)
-		if _low_ground_sources.has(region_type):
-			match plan.backing_levels[index]:
-				0:
-					source = _low_ground_sources[region_type]
-				2:
-					source = _high_ground_sources[region_type]
+		if _terrace_ground_sources.has(region_type):
+			source = _terrace_ground_sources[region_type][plan.backing_levels[index]]
 		underlay.set_cell(ChunkLayout.cell_at(index), source, _atlas_frame(plan.backing_frames[index]))
 	if underlay.get_used_cells().is_empty():
 		underlay.free()

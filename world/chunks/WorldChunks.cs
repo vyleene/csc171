@@ -19,7 +19,7 @@ public sealed partial class WorldChunks : RefCounted
     public void ConfigureRegions(Godot.Collections.Array<Profile> profiles, Godot.Collections.Array<Profile> palettes)
     {
         _profiles = profiles;
-        _vegetation.ConfigurePalettes(palettes);
+        _vegetation.ConfigurePalettes(palettes, profiles.Count);
     }
 
     public Rect2I Generate(string seed, Vector2I size)
@@ -37,25 +37,34 @@ public sealed partial class WorldChunks : RefCounted
     public Image BuildOverview(Color[] regionColors)
     {
         const int neutral = 1;
-        const int shadeCount = 5;
-        var rock = new Color(0.25f, 0.27f, 0.24f);
-        var crest = new Color(0.83f, 0.86f, 0.81f);
+        const int shadeCount = 3;
         var palette = new (uint Ground, uint Canopy)[regionColors.Length, shadeCount];
         for (int region = 0; region < regionColors.Length; region++)
         {
             for (int shade = 0; shade < shadeCount; shade++)
             {
                 Color color = regionColors[region];
+                bool mountain = region == (int)RegionType.Mountain;
                 color = shade switch
                 {
-                    0 => color.Darkened(0.07f),
-                    2 => color.Lerp(rock, 0.33f),
-                    3 => color.Lerp(rock, 0.82f),
-                    4 => crest,
+                    0 => mountain ? color.Lightened(0.12f) : color.Darkened(0.07f),
+                    2 => mountain ? color.Darkened(0.18f) : color.Lightened(0.08f),
                     _ => color,
                 };
-                palette[region, shade] = (color.ToRgba32(), color.Darkened(shade >= 3 ? 0 : 0.22f).ToRgba32());
+                palette[region, shade] = (color.ToRgba32(), color.Darkened(0.22f).ToRgba32());
             }
+        }
+
+        const int mountainRegion = (int)RegionType.Mountain;
+        var snowTextures = _profiles[mountainRegion]["SNOW_GROUND"].AsGodotArray();
+        var snowColors = new uint[snowTextures.Count];
+        for (int band = 0; band < snowColors.Length; band++)
+        {
+            using Image sample = snowTextures[band].As<Texture2D>().GetImage();
+            sample.Resize(1, 1, Image.Interpolation.Trilinear);
+            Color color = sample.GetPixel(0, 0) * _profiles[mountainRegion]["TINT"].AsColor();
+            color.A = 1;
+            snowColors[band] = color.ToRgba32();
         }
 
         var grid = _terrain.Grid;
@@ -65,19 +74,20 @@ public sealed partial class WorldChunks : RefCounted
         {
             int region = types[index];
             int shade = neutral;
-            if (TerrainKernel.IsInland(region))
+            if (region == mountainRegion)
             {
-                // Use the same inland relief as terraces, rather than the coast's base slope.
-                double height = _terrain.UplandHeight(grid.CellAt(index));
-                shade = height switch
+                var cell = grid.CellAt(index);
+                var chunk = FloorCell((Vector2)cell / ChunkSize);
+                shade = _terrain.Terraces.ChunkAt(chunk).LevelAt(cell - chunk * ChunkSize);
+                if (shade >= TerrainTerraces.FirstSnowLevel)
                 {
-                    < 0.10 => 0,
-                    < 0.32 => neutral,
-                    < 0.44 => 2,
-                    < 0.58 => 3,
-                    _ => 4,
-                };
+                    BinaryPrimitives.WriteUInt32BigEndian(pixels.AsSpan(index * sizeof(uint)),
+                        snowColors[shade - TerrainTerraces.FirstSnowLevel]);
+                    continue;
+                }
             }
+            else if (TerrainKernel.IsInland(region))
+                shade = TerrainTerraces.LevelForHeight(region, _terrain.UplandHeight(grid.CellAt(index)));
             var swatch = palette[region, shade];
             uint color = _vegetation.HasTreeAtIndex(index) ? swatch.Canopy : swatch.Ground;
             BinaryPrimitives.WriteUInt32BigEndian(pixels.AsSpan(index * sizeof(uint)), color);

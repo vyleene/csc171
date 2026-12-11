@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 using Rng = Godot.RandomNumberGenerator;
@@ -10,128 +11,137 @@ internal sealed partial class VegetationKernel
 {
     // Keep the kind IDs and packed record layout aligned with draw_props.gd and prop_catalog.gd.
     private enum PropKind { Grass, Forage, Wood, Decor, Tree, Brush, Stone }
-    private const int Autumn = -1;
     private const int SharedPalette = 0;
-    private sealed record VisualProp(StringName Species, Vector2 Height, int Weight, int Frames, bool Animated);
-    private readonly Dictionary<(PropKind, int), VisualProp[]> _visuals = [];
+    private readonly record struct VisualProp(Vector2 Height, int Weight, int Frames, bool Animated);
+    private VisualProp[,][] _visuals = new VisualProp[0, 0][];
 
-    internal void ConfigurePalettes(Godot.Collections.Array<Godot.Collections.Dictionary> palettes)
+    internal void ConfigurePalettes(Godot.Collections.Array<Godot.Collections.Dictionary> palettes, int regionCount)
     {
-        _visuals.Clear();
+        _visuals = new VisualProp[(int)PropKind.Stone + 1, regionCount][];
         foreach (var palette in palettes)
         {
             var entries = palette["props"].AsGodotArray();
+            if (entries.Count == 0)
+                continue;
             var props = new VisualProp[entries.Count];
             for (int index = 0; index < entries.Count; index++)
             {
                 var entry = entries[index].AsGodotArray();
-                props[index] = new VisualProp(entry[0].AsStringName(), entry[1].AsVector2(),
-                    entry[2].AsInt32(), entry[3].AsInt32(), entry[4].AsBool());
+                props[index] = new VisualProp(entry[0].AsVector2(), entry[1].AsInt32(),
+                    entry[2].AsInt32(), entry[3].AsBool());
             }
-            _visuals.Add(((PropKind)palette["kind"].AsInt32(), palette["palette"].AsInt32()), props);
+            _visuals[palette["kind"].AsInt32(), palette["palette"].AsInt32()] = props;
         }
     }
+
+    private VisualProp[] Palette(PropKind kind, int index) => _visuals[(int)kind, index];
 
     internal float[] BuildChunkPlan(Vector2I chunk, byte[] cells, bool fullDetail)
     {
         using var canopyRng = new Rng { Seed = TextSeed($"vegetation:{chunk.X},{chunk.Y}:{_seed}") };
-        using var grassRng = fullDetail ? new Rng { Seed = SeedHash(new Vector3I(chunk.X, chunk.Y, _patches.Seed)) } : null;
+        using var grassRng = fullDetail ? new Rng { Seed = SeedHash(new Vector3I(chunk.X, chunk.Y, _patchSeed)) } : null;
         using var detailRng = fullDetail ? new Rng() : null;
         List<float> plan = [];
         var origin = chunk * ChunkSize;
-        for (int local = 0; local < cells.Length; local++)
+        var area = _grid.Bounds.Intersection(new Rect2I(origin, new Vector2I(ChunkSize, ChunkSize)));
+        int width = area.Size.X;
+        for (int y = area.Position.Y; y < area.End.Y; y++)
         {
-            var cell = origin + new Vector2I(local % ChunkSize, local / ChunkSize);
-            if (!_grid.Bounds.HasPoint(cell))
-                continue;
-
-            int index = _grid.Index(cell);
-            int regionType = cells[local];
-            byte flags = _placements[index];
-            byte removed = _removed[index];
-            if (!fullDetail)
+            int row = _grid.Index(new Vector2I(area.Position.X, y));
+            int localRow = (y - origin.Y) * ChunkSize + area.Position.X - origin.X;
+            for (int x = 0; x < width; x++)
             {
-                AddLargeProps(plan, local, cell, regionType, flags, removed, canopyRng);
-                continue;
-            }
-
-            var settings = _placementSettings[regionType];
-            if (_visuals.ContainsKey((PropKind.Grass, regionType)))
-            {
-                if (grassRng.Randf() < Lerp(settings.GrassDensityMin, settings.GrassDensityMax, NearbyTreeDensity(cell)))
-                    AddProp(plan, local, PropKind.Grass, regionType, grassRng);
-            }
-            if (_forage[index] != 0)
-            {
-                detailRng.Seed = ForageSeed(cell);
-                detailRng.Randf(); // The plot roll precedes the original sprite draws.
-                AddProp(plan, local, PropKind.Forage, regionType, detailRng, !_forageReadyAt.ContainsKey(cell), _forage[index] - 1);
-            }
-            else if (flags == Wood)
-            {
-                detailRng.Seed = WoodSeed(cell);
-                AddProp(plan, local, PropKind.Wood, SharedPalette, detailRng, (removed & Wood) == 0);
-            }
-            else if (flags == 0)
-            {
-                if (!_visuals.ContainsKey((PropKind.Decor, regionType)))
+                int index = row + x;
+                int local = localRow + x;
+                int regionType = cells[local];
+                byte flags = _placements[index];
+                if (!fullDetail)
+                {
+                    AddLargeProps(plan, local, regionType, flags, canopyRng);
                     continue;
-                detailRng.Seed = SeedHash(new Vector3I(cell.X + 173, cell.Y - 347, _patches.Seed));
-                if (detailRng.Randf() < settings.DecorChance)
-                    AddProp(plan, local, PropKind.Decor, regionType, detailRng);
-            }
-            else
-            {
-                AddLargeProps(plan, local, cell, regionType, flags, removed, canopyRng);
+                }
+
+                var cell = new Vector2I(area.Position.X + x, y);
+                var settings = _placementSettings[regionType];
+                var grass = Palette(PropKind.Grass, regionType);
+                if (grass != null && RollGrass(cell, index, settings, grassRng))
+                    AddProp(plan, local, PropKind.Grass, regionType, grass, grassRng);
+
+                int forage = _forage[index];
+                if (forage != 0)
+                {
+                    detailRng.Seed = ForageSeed(cell);
+                    detailRng.Randf(); // The plot roll precedes the original sprite draws.
+                    AddProp(plan, local, PropKind.Forage, regionType, Palette(PropKind.Forage, regionType), detailRng, forage - 1);
+                }
+                else if (flags == Wood)
+                {
+                    detailRng.Seed = WoodSeed(cell);
+                    AddProp(plan, local, PropKind.Wood, SharedPalette, Palette(PropKind.Wood, SharedPalette), detailRng);
+                }
+                else if (flags == 0)
+                {
+                    var decor = Palette(PropKind.Decor, regionType);
+                    if (decor == null || settings.DecorChance <= 0)
+                        continue;
+                    detailRng.Seed = SeedHash(new Vector3I(cell.X + 173, cell.Y - 347, _patchSeed));
+                    if (detailRng.Randf() < settings.DecorChance)
+                        AddProp(plan, local, PropKind.Decor, regionType, decor, detailRng);
+                }
+                else
+                {
+                    AddLargeProps(plan, local, regionType, flags, canopyRng);
+                }
             }
         }
         return plan.ToArray();
     }
 
-    private void AddLargeProps(List<float> plan, int local, Vector2I cell, int regionType, byte flags, byte removed, Rng rng)
+    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng)
     {
-        if ((flags & (Tree | Brush | Stone)) == 0)
-            return;
-
-        int palette = VegetationPalette(cell, regionType);
         if ((flags & Tree) != 0)
-            AddProp(plan, local, PropKind.Tree, palette, rng, (removed & Tree) == 0);
+            AddProp(plan, local, PropKind.Tree, regionType, Palette(PropKind.Tree, regionType), rng);
         if ((flags & Brush) != 0)
-            AddProp(plan, local, PropKind.Brush, palette, rng, (removed & Brush) == 0);
+            AddProp(plan, local, PropKind.Brush, regionType, Palette(PropKind.Brush, regionType), rng);
         if ((flags & Stone) != 0)
-            AddProp(plan, local, PropKind.Stone, SharedPalette, rng, (removed & Stone) == 0);
+            AddProp(plan, local, PropKind.Stone, SharedPalette, Palette(PropKind.Stone, SharedPalette), rng);
     }
 
-    private int VegetationPalette(Vector2I cell, int regionType)
+    private bool RollGrass(Vector2I cell, int index, PlacementSettings settings, Rng rng)
     {
-        if (regionType == (int)RegionType.Plains &&
-            _patches.GetNoise2Dv((Vector2)cell * 0.70f + new Vector2(317, -241)) > _autumnPatchThreshold)
-            return Autumn;
-        return regionType;
+        double roll = rng.Randf();
+        double sparse = settings.GrassDensityMin;
+        double dense = settings.GrassDensityMax;
+        // The density is in [0, 1]. Only count trees if the result depends on their density.
+        if (roll < Math.Min(sparse, dense))
+            return true;
+        return roll < Math.Max(sparse, dense) && roll < Lerp(sparse, dense, NearbyTreeDensity(cell, index));
     }
 
-    private double NearbyTreeDensity(Vector2I cell)
+    private double NearbyTreeDensity(Vector2I cell, int index)
     {
         const int radius = 2;
-        var first = (cell - Vector2I.One * radius).Max(_grid.Bounds.Position);
-        var end = (cell + Vector2I.One * (radius + 1)).Min(_grid.Bounds.End);
-        int width = end.X - first.X;
+        var bounds = _grid.Bounds;
+        int left = Math.Min(radius, cell.X - bounds.Position.X);
+        int right = Math.Min(radius, bounds.End.X - cell.X - 1);
+        int top = Math.Min(radius, cell.Y - bounds.Position.Y);
+        int bottom = Math.Min(radius, bounds.End.Y - cell.Y - 1);
+        int width = left + right + 1;
+        int height = top + bottom + 1;
+        int stride = _grid.Size.X;
+        int start = index - top * stride - left;
         int trees = 0;
-        for (int y = first.Y; y < end.Y; y++)
+        for (int row = start; row < start + height * stride; row += stride)
         {
-            int row = _grid.Index(new Vector2I(first.X, y));
-            for (int index = row; index < row + width; index++)
-            {
-                if ((_placements[index] & Tree) != 0)
-                    trees++;
-            }
+            for (int neighbor = row; neighbor < row + width; neighbor++)
+                trees += _placements[neighbor] & Tree;
         }
-        return (double)trees / (width * (end.Y - first.Y));
+        return (double)trees / (width * height);
     }
 
-    private void AddProp(List<float> plan, int cell, PropKind kind, int palette, Rng rng, bool visible = true, int choice = -1)
+    private static void AddProp(List<float> plan, int cell, PropKind kind, int palette, VisualProp[] props, Rng rng,
+        int choice = -1)
     {
-        var props = _visuals[(kind, palette)];
         if (choice < 0)
         {
             int roll = rng.RandiRange(0, 99);
@@ -143,7 +153,6 @@ internal sealed partial class VegetationKernel
             }
         }
         var prop = props[choice];
-        // Depleted props still consume every draw, keeping the remaining sprites stable.
         int frame = rng.RandiRange(0, prop.Frames - 1);
         float height = rng.RandfRange(prop.Height.X, prop.Height.Y);
         float progress = prop.Animated ? rng.Randf() : 0;
@@ -158,6 +167,5 @@ internal sealed partial class VegetationKernel
         plan.Add(progress);
         plan.Add(jitterX);
         plan.Add(jitterY);
-        plan.Add(visible ? 1 : 0);
     }
 }

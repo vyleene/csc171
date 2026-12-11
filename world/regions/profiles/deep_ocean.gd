@@ -1,7 +1,6 @@
 extends RefCounted
 
 # Identity
-const REGION_NAME := "deep_ocean"
 const DISPLAY_NAME := "Deep Ocean"
 
 # Terrain
@@ -29,24 +28,19 @@ const RIPPLE_FRAME_SECONDS := 0.15
 const VEGETATION_PLAN := &""
 const TREE_SHARE := 0.0
 const PALM_SHARE := 0.0
-const DESERT_PLANT_SHARE := 0.0
 const BUSH_DENSITY_MIN := 0.0
 const BUSH_DENSITY_MAX := 0.0
 const GRASS_DENSITY_MIN := 0.0
 const GRASS_DENSITY_MAX := 0.0
 const GROUND_DECOR_CHANCE := 0.0
 const GRASS_SCALE := 1.0
-const AUTUMN_PATCH_THRESHOLD := 0.0
 const ROCK_CHANCE_MULTIPLIER := 1.0
 const MIN_ROCK_EXPOSURE := 0.0
 const FALLEN_WOOD_CHANCE := 0
-const FORAGE_REGROWTH_SECONDS := INF
 
 # Prop palettes: [sheet, min height (tiles), max height (tiles), weight, scale].
 const CANOPY := []
-const AUTUMN_CANOPY := []
 const UNDERSTORY := []
-const AUTUMN_UNDERSTORY := []
 const GROUND_DECOR := []
 const GRASS := []
 const FORAGE := []
