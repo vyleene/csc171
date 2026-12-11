@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://world/scene.gd" id="1_world_scene"]
 [ext_resource type="Script" path="res://world/rendering/chunk_renderer.gd" id="2_world_render"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://world/entities/rendering/flying_animal_renderer.gd" id="4_flying"]
 [ext_resource type="Script" path="res://world/entities/rendering/egg_renderer.gd" id="5_eggs"]
 [ext_resource type="Script" path="res://world/entities/rendering/animal_renderer.gd" id="6_wildlife"]
+[ext_resource type="Script" path="res://world/entities/rendering/human_renderer.gd" id="7_humans"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_toolbar"]
 content_margin_left = 16.0
@@ -59,6 +60,10 @@ script = ExtResource("4_flying")
 [node name="Eggs" type="Node2D" parent="WorldRender/WorldObjects/Wildlife"]
 y_sort_enabled = true
 script = ExtResource("5_eggs")
+
+[node name="Humans" type="Node2D" parent="WorldRender/WorldObjects"]
+y_sort_enabled = true
+script = ExtResource("7_humans")
 
 [node name="WorldCamera" type="Camera2D" parent="."]
 

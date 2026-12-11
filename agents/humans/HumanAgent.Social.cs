@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Kind = Kinfield.People.HumanActionKind;
+
+namespace Kinfield.People;
+
+internal sealed partial class HumanAgent
+{
+    private sealed class Relationship
+    {
+        internal double Affinity;
+        internal int Greetings;
+        internal int ChildhoodGreetings;
+        internal int FoodGiven;
+        internal int FoodReceived;
+        internal double EncounterStart;
+        internal double LastGreeted = double.NegativeInfinity;
+    }
+
+    private readonly Dictionary<HumanAgent, Relationship> _relationships = [];
+    private HashSet<HumanAgent> _nearby = [];
+    private double _nextScan;
+
+    private bool CanPause => !HasThreat && Death == HumanDeath.None && Needs.Fatigue < Urgent;
+    private bool CanGreet => !HasThreat && Death == HumanDeath.None && Needs.Hunger < Urgent
+        && Action is not (Kind.Flee or Kind.Hunt or Kind.OfferFood);
+    private bool CanCare => Life.Stage == HumanStage.Adult && Death == HumanDeath.None && !HasThreat
+        && Needs.Health >= 0.5 && Math.Max(Needs.Hunger, Needs.Fatigue) < Urgent;
+
+    internal HumanAgent FindGuardian()
+    {
+        if (Life.Stage != HumanStage.Child)
+            return null;
+        if (Guardian is { CanCare: true })
+            return Guardian;
+        var candidates = Settlement == null ? Parents : _world.Humans.Where(other => other.Settlement == Settlement);
+        return candidates.Where(other => other.CanCare)
+            .MinBy(other => Motion.Position.DistanceSquaredTo(other.Motion.Position));
+    }
+
+    private bool IsDependent(HumanAgent other) => other.Life.Stage == HumanStage.Child
+        && (other.Parents.Contains(this) || other.FindGuardian() == this);
+    private bool HasHungryDependent() => _world.Humans.Any(other => IsDependent(other)
+        && CanCare && other.FindGuardian() == this && other.Death == HumanDeath.None && !other.HasThreat
+        && other.Inventory.Food == 0 && other.Needs.Hunger >= GatherAt
+        && Motion.Position.DistanceSquaredTo(other.Motion.Position) <= 36);
+
+    private int HandoffReserve(HumanAgent recipient) => IsDependent(recipient)
+        && recipient.Inventory.Food == 0 && Needs.Hunger < 0.5 * GatherAt && recipient.FindGuardian() == this
+        ? 0 : HumanSettlement.FoodReserve;
+
+    private bool CanOffer(HumanAgent other, bool starting) => other != this && Life.Stage == HumanStage.Adult
+        && CanPause && Needs.Hunger < 0.45 && Inventory.Food > HandoffReserve(other)
+        && other.CanPause && other.Inventory.HasFoodSpace && other.Needs.Hunger >= 0.60
+        && other.Motion.AtAnchor && Motion.Position.DistanceSquaredTo(other.Motion.Position) <= 1.5 * 1.5
+        && (!starting || other.Action is null or Kind.Idle or Kind.Roam or Kind.FollowGuardian);
+
+    private bool AddFoodOffers(List<Plan> options)
+    {
+        bool feeding = false;
+        foreach (var recipient in _world.Humans)
+        {
+            if (!CanOffer(recipient, starting: true))
+                continue;
+            double affinity = AffinityWith(recipient);
+            bool dependent = IsDependent(recipient);
+            bool unfed = recipient.Inventory.Food == 0;
+            double surplus = Inventory.Food - HumanSettlement.FoodReserve;
+            double score = dependent && recipient.Needs.Hunger >= Urgent && Needs.Fatigue < RestAt ? 0.95
+                : dependent && unfed ? 0.80
+                : 0.75 * recipient.Needs.Hunger * (0.65 + 0.35 * (dependent ? 1 : affinity)) * Math.Min(1, 0.7 + 0.15 * surplus);
+            options.Add(new(Kind.OfferFood, recipient.Motion.Tile, score) { Recipient = recipient });
+            feeding |= dependent && unfed;
+        }
+        return feeding;
+    }
+
+    internal double AffinityWith(HumanAgent other) => _relationships.GetValueOrDefault(other)?.Affinity ?? 0;
+    internal int GreetingsWith(HumanAgent other) => _relationships.GetValueOrDefault(other)?.Greetings ?? 0;
+    internal bool ChildhoodFriend(HumanAgent other) => _relationships.GetValueOrDefault(other)?.ChildhoodGreetings >= 2;
+
+    private Relationship RelationshipWith(HumanAgent other)
+    {
+        if (!_relationships.TryGetValue(other, out var bond))
+            _relationships.Add(other, bond = new Relationship());
+        if (_nearby.Add(other))
+            bond.EncounterStart = Memory.Now;
+        return bond;
+    }
+
+    private void ScanSocial()
+    {
+        if (Memory.Now < _nextScan)
+            return;
+        _nextScan = Memory.Now + 0.5;
+        HashSet<HumanAgent> visible = [];
+        foreach (var other in _world.Humans)
+        {
+            if (other == this || other.Death != HumanDeath.None
+                || Motion.Position.DistanceSquaredTo(other.Motion.Position) > 16)
+                continue;
+            visible.Add(other);
+            var bond = RelationshipWith(other);
+            if (!CanGreet || !other.CanGreet)
+                continue;
+            bool childhood = Life.Stage == HumanStage.Child && other.Life.Stage == HumanStage.Child;
+            var reciprocal = other.RelationshipWith(this);
+            if (!GreetingDue(bond, Memory.Now, childhood) || !GreetingDue(reciprocal, other.Memory.Now, childhood))
+                continue;
+            Greet(bond, Memory.Now, childhood);
+            Greet(reciprocal, other.Memory.Now, childhood);
+        }
+        _nearby = visible;
+    }
+
+    private static bool GreetingDue(Relationship bond, double now, bool childhood) =>
+        ((childhood && bond.ChildhoodGreetings < 2) || bond.LastGreeted < bond.EncounterStart)
+        && now - bond.LastGreeted >= 3;
+
+    private static void Greet(Relationship bond, double now, bool childhood)
+    {
+        bond.LastGreeted = now;
+        bond.Greetings++;
+        if (childhood)
+            bond.ChildhoodGreetings++;
+        bond.Affinity = Math.Min(1, bond.Affinity + 0.1);
+    }
+}

@@ -1,0 +1,398 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Kinfield.People;
+using Kinfield.Terrain;
+using Kind = Kinfield.People.HumanActionKind;
+using Resource = Kinfield.People.HumanResource;
+using Status = Kinfield.People.HumanActionStatus;
+
+namespace Kinfield.Tests;
+
+// No Main scene, renderers, or assets are loaded by these checks.
+public partial class HumanSimulationCheck : Node
+{
+    public override void _Ready()
+    {
+        try
+        {
+            CheckMotion();
+            CheckRoamAndEscape();
+            CheckForagingAndClaims();
+            CheckRememberedForage();
+            CheckResourceResume();
+            CheckCraftAndChop();
+            CheckHunting();
+            CheckSocial();
+            CheckSettlement();
+            CheckSiteClearing();
+            CheckGroupFormation();
+            CheckFamily();
+            CheckLifeAndNeeds();
+            CheckGeneratedTerrain();
+            GD.Print("Human simulation checks passed.");
+            GetTree().Quit();
+        }
+        catch (Exception error)
+        {
+            GD.PushError(error.ToString());
+            GetTree().Quit(1);
+        }
+    }
+
+    private static void CheckMotion()
+    {
+        HashSet<Vector2I> blocked = [new(1, 0)];
+        var motion = new HumanMotion(Vector2I.Zero, cell => InBounds(cell) && !blocked.Contains(cell));
+        var search = motion.Search();
+        Check(!search.Within(1).Contains(new Vector2I(1, 1)), "Search cut a blocked diagonal.");
+        Check(!motion.CanContact(motion.Position, HumanMotion.Anchor(new(1, 1)), 1.5), "Contact cut a blocked diagonal.");
+        Check(search.RouteTo(new(1, 1), 3).SequenceEqual(new Vector2I[] { new(0, 1), new(1, 1) }), "Wrong BFS detour.");
+        Check(search.Within(2).Contains(new Vector2I(1, 1)), "An early route query corrupted the reusable frontier.");
+        blocked.Clear();
+        search = motion.Search();
+        Check(motion.Travel(new(3, 3), 1, search), "Open diagonal had no route.");
+        Near(motion.Advance(0.5), 0.4, "Adult move rate");
+        Check(!motion.AtAnchor && motion.StepTarget == new Vector2I(1, 1), "Movement skipped its first waypoint.");
+        motion.Cancel();
+        Near(motion.Advance(2), Math.Sqrt(2) - 0.4, "Diagonal travel distance");
+        Check(motion.AtAnchor && !motion.IsMoving && motion.Tile == new Vector2I(1, 1), "Cancellation did not finish just the in-flight step.");
+        var cached = motion.Search();
+        cached.Within(1);
+        blocked.Add(new(2, 1));
+        Check(motion.Travel(new(2, 2), 1, cached) && motion.StepTarget == new Vector2I(1, 2), "Stale route was not replanned.");
+        blocked.Add(new(1, 2));
+        Check(motion.Advance(1) == 0 && motion.AtAnchor && !motion.IsMoving, "Movement entered a newly blocked waypoint.");
+    }
+
+    private static void CheckRoamAndEscape()
+    {
+        HumanSighting[] threats = [];
+        var world = new HumanEnvironment(InBounds) { Threats = _ => threats };
+        var first = new HumanAgent(world, Vector2I.Zero, 17);
+        var sameSeed = new HumanAgent(new(InBounds), Vector2I.Zero, 17);
+        first.Advance(0.1);
+        sameSeed.Advance(0.1);
+        Check(first.Action == Kind.Roam && first.Destination == sameSeed.Destination, "Seeded roaming was not repeatable.");
+        var waypoint = first.Motion.StepTarget;
+        var threat = first.Motion.Position - Vector2.Right;
+        threats = [new(1, threat)];
+        RunUntil(() => first.Action == Kind.Flee, first);
+        Check(first.Motion.Tile == waypoint, "Flee switched course before the in-flight step finished.");
+        Near(first.Motion.Position.DistanceTo(HumanMotion.Anchor(waypoint)), 0.128, "Flee move rate");
+        Check(HumanMotion.Anchor(first.Destination.Value).DistanceTo(threat) > first.Motion.Position.DistanceTo(threat),
+            "Flight did not choose a position farther from the threat.");
+        threats = [];
+        first.Advance(0.1);
+        Check(first.Motion.HasAvoidance && !first.Motion.IsSafe(Vector2I.Zero), "Lost sight erased the predator memory.");
+        for (int tick = 0; tick < 121; tick++)
+            first.Advance(0.1);
+        Check(!first.Motion.HasAvoidance, "Threat memory did not expire.");
+    }
+
+    private static void CheckForagingAndClaims()
+    {
+        var site = new Vector2I(2, 0);
+        var patch = new Patch(InBounds);
+        patch.Sites.Add((Resource.Food, site), "food_forage_berries");
+        var one = new HumanAgent(patch.World, Vector2I.Zero, 11);
+        var two = new HumanAgent(patch.World, new(0, 1), 12);
+        one.Needs.Hunger = two.Needs.Hunger = 0.82;
+        one.Advance(0.1);
+        two.Advance(0.1);
+        Check(one.Action == Kind.Gather && two.Action != Kind.Gather, "Two agents claimed one food patch.");
+        RunUntil(() => Done(one, Kind.Eat), one, two);
+        Check(patch.Takes == 1 && one.Inventory.Food == 0 && one.Needs.Hunger < 0.45, "Eating did not consume one meal and relieve hunger.");
+        Check(patch.World.SiteOpen(site, two) && !one.Memory.Remembers(Resource.Food, site), "Depleted food stayed claimed or remembered.");
+    }
+
+    private static void CheckResourceResume()
+    {
+        var site = new Vector2I(3, 0);
+        var patch = new Patch(cell => cell.Y == 0 && cell.X is >= -12 and <= 5);
+        patch.Sites.Add((Resource.Food, site), "food_forage_roots");
+        var human = new HumanAgent(patch.World, Vector2I.Zero, 19);
+        human.Needs.Hunger = 0.7;
+        human.Advance(0.1);
+        Check(human.Action == Kind.Gather, "Expected the reachable food goal.");
+        patch.Threats = [new(1, HumanMotion.Anchor(site))];
+        RunUntil(() => human.Action == Kind.Flee, human);
+        Check(patch.World.SiteOpen(site, null)
+            && human.Memory.Outcomes.Any(outcome => outcome.Action == Kind.Gather && outcome.Status == Status.Cancelled),
+            "Predator interruption did not release the work site.");
+        patch.Threats = [];
+        RunUntil(() => human.Action == Kind.Gather && human.Destination == site, human);
+        RunUntil(() => Done(human, Kind.Gather), human);
+        Check(patch.Takes == 1, "Resuming a gather goal committed more than once.");
+    }
+
+    private static void CheckRememberedForage()
+    {
+        var food = new Vector2I(21, 0);
+        var patch = new Patch(cell => cell.Y == 0 && cell.X is >= 0 and <= 22);
+        patch.Sites.Add((Resource.Food, food), "food_forage_berries");
+        var human = new HumanAgent(patch.World, Vector2I.Zero, 1);
+        human.Needs.Hunger = 0.8;
+        human.Memory.Observe(Resource.Food, food, true);
+        human.Advance(0.1);
+        Check(human.Action == Kind.Gather && human.Destination == food,
+            "A previously observed food site was not reachable beyond the local search limit.");
+        RunUntil(() => Done(human, Kind.Gather), human);
+        Check(patch.Takes == 1, "The longer memory route did not reach and collect the food.");
+    }
+
+    private static void CheckCraftAndChop()
+    {
+        var tree = new Vector2I(1, 0);
+        var patch = new Patch(cell => InBounds(cell) && cell != tree);
+        patch.Sites.Add((Resource.Tree, tree), "log");
+        var human = new HumanAgent(patch.World, Vector2I.Zero, 5);
+        human.Inventory.Wood = 2;
+        human.Inventory.Stone = 3;
+        RunUntil(() => Done(human, Kind.CraftAxe), human);
+        Check(human.Inventory.HasAxe && human.Inventory.Wood == 0 && human.Inventory.Stone == 0, "Crafting did not pay the axe recipe.");
+        RunUntil(() => Done(human, Kind.Chop), human);
+        Check(human.Inventory.Wood == 4 && patch.Takes == 1 && human.Motion.Tile != tree,
+            "Chopping did not work from a cardinal neighbor or yield four wood.");
+    }
+
+    private static void CheckHunting()
+    {
+        var prey = HumanMotion.Anchor(new(3, 0));
+        int captures = 0;
+        var world = new HumanEnvironment(InBounds)
+        {
+            Prey = _ => captures == 0 ? [new(1, prey)] : [],
+            ResolvePrey = _ => captures == 0 ? prey : null,
+            CapturePrey = _ => ++captures == 1,
+        };
+        var hunter = new HumanAgent(world, Vector2I.Zero, 10);
+        hunter.Needs.Hunger = 0.75;
+        RunUntil(() => Done(hunter, Kind.Hunt), hunter);
+        var result = hunter.Memory.Outcomes.Last(outcome => outcome.Action == Kind.Hunt);
+        Near(result.AttemptFatigue, 0.10 / hunter.Life.Endurance, "Hunt contact fatigue");
+        Check(result.Distance > 0 && captures == 1 && hunter.Inventory.Food == 1 && world.PreyOpen(1),
+            "A successful pursuit did not move, award one meal, and release its prey claim.");
+
+        captures = 0;
+        var other = new HumanAgent(world, new(4, 0), 35);
+        other.Needs.Hunger = 0.75;
+        other.Advance(0.1);
+        Check(other.Action == Kind.Hunt, "Expected contact attempt.");
+        prey = HumanMotion.Anchor(new(-4, 0));
+        RunUntil(() => other.Memory.Outcomes.Any(outcome => outcome.Action == Kind.Hunt), other);
+        Check(captures == 0 && world.PreyOpen(1), "A lost target was captured or stayed reserved.");
+    }
+
+    private static void CheckSocial()
+    {
+        var world = new HumanEnvironment(InBounds);
+        var adult = new HumanAgent(world, new(3, 0), 5);
+        var child = new HumanAgent(world, Vector2I.Zero, 5, 1) { Guardian = adult };
+        child.Advance(0.1);
+        Check(child.Action == Kind.FollowGuardian, "A child did not prefer following its guardian.");
+        Near(child.Motion.Position.DistanceTo(HumanMotion.Anchor(Vector2I.Zero)), 0.8 * 0.86 * 0.1, "Child move rate");
+
+        var donor = new HumanAgent(world, new(2, 4), 7);
+        var dependent = new HumanAgent(world, new(3, 4), 6, 1) { Guardian = donor };
+        donor.Needs.Hunger = 0.1;
+        donor.Inventory.Store("food_forage_seeds");
+        dependent.Needs.Hunger = 0.82;
+        donor.Advance(0.1);
+        Check(dependent.Action == Kind.ReceiveFood && dependent.Inventory.Food == 0, "Handoff did not wait for contact time.");
+        RunUntil(() => Done(donor, Kind.OfferFood), donor, dependent);
+        Check(donor.Inventory.Food == 0 && Done(dependent, Kind.ReceiveFood) && dependent.AffinityWith(donor) >= 0.2,
+            "Guardian did not share their last meal with an unfed dependent.");
+
+        var friends = new HumanEnvironment(cell => cell == Vector2I.Zero);
+        var left = new HumanAgent(friends, Vector2I.Zero, 2, 1);
+        var right = new HumanAgent(friends, Vector2I.Zero, 4, 1);
+        RunUntil(() => left.GreetingsWith(right) == 2, left, right);
+        Near(right.AffinityWith(left), 0.2, "Reciprocal childhood affinity");
+    }
+
+    private static void CheckSettlement()
+    {
+        var world = new HumanEnvironment(InBounds);
+        var group = new HumanSettlement(Vector2I.Zero) { Specialization = true };
+        var human = new HumanAgent(world, Vector2I.Zero, 2) { Settlement = group };
+        group.Shared.Wood = 4;
+        Check(group.PlanShelter(Vector2I.Zero, 1, 0), "First housing tier was not available.");
+        RunUntil(() => group.Beds == 3, human);
+        Check(group.Shared.Wood == 0 && group.Homes[0].Stages == 2, "Housing did not pay for both build stages.");
+        Check(group.Leader == human && group.Priority == HumanPriority.FoodSecurity
+            && group.WorkPreference(HumanWork.Food) > 1, "Settlement did not elect its eligible adult or prioritize food.");
+        group.Shared.Store("food_forage_roots");
+        human.Needs.Hunger = 0.9;
+        RunUntil(() => Done(human, Kind.StockpileWithdraw), human);
+        Check(group.Shared.Food == 0 && human.Inventory.Food == 1, "Stockpile withdrawal did not transfer one meal.");
+        RunUntil(() => Done(human, Kind.Eat), human);
+        human.Needs.Hunger = 0.2;
+        human.Needs.Fatigue = 0.7;
+        RunUntil(() => Done(human, Kind.ShelterRest), human);
+        Near(human.Needs.Fatigue, 0.04, "Shelter rest recovery");
+    }
+
+    private static void CheckFamily()
+    {
+        bool sitesOpen = false;
+        var world = new HumanEnvironment(cell => sitesOpen ? InBounds(cell) : cell == Vector2I.Zero, 42);
+        var settlement = new HumanSettlement(Vector2I.Zero);
+        var mother = new HumanAgent(world, Vector2I.Zero, 1, HumanLife.AdultAge - 3.5, female: true) { Settlement = settlement };
+        var father = new HumanAgent(world, Vector2I.Zero, 2, HumanLife.AdultAge - 3.5) { Settlement = settlement };
+        settlement.Shared.Wood = 4;
+        Check(settlement.PlanShelter(Vector2I.Zero, 2, 0), "Test family had no home site.");
+        settlement.Pending.Build(settlement.Shared);
+        settlement.Pending.Build(settlement.Shared);
+        for (int tick = 0; tick < 50; tick++)
+            world.Advance(0.1);
+        Check(mother.GreetingsWith(father) == 2 && world.Humans.Count == 2,
+            "Bonding failed or a birth occurred without three open sites.");
+        sitesOpen = true;
+        for (int tick = 0; tick < 20 && world.Humans.Count == 2; tick++)
+            world.Advance(0.1);
+        var children = world.Humans.Skip(2).ToArray();
+        Check(children.Length is >= 1 and <= 3 && children.All(child => child.Life.Age == 0
+            && child.Settlement == settlement && child.Parents.SequenceEqual(new[] { mother, father })
+            && child.FindGuardian() != null), "Family birth did not produce eligible newborns with parents and guardians.");
+        Check(children.Select(child => child.Motion.Tile).Distinct().Count() == children.Length
+            && children.All(child => child.Motion.Tile != mother.Motion.Tile && child.Motion.Tile != father.Motion.Tile),
+            "Newborns overlapped other agents.");
+        for (int tick = 0; tick < 150; tick++)
+            world.Advance(0.1);
+        Check(world.Humans.Count == children.Length + 2, "Birth cooldown allowed immediate repeat births.");
+    }
+
+    private static void CheckSiteClearing()
+    {
+        var site = Vector2I.Right;
+        var patch = new Patch(InBounds);
+        patch.Sites.Add((Resource.Wood, site), "log");
+        var group = new HumanSettlement(Vector2I.Zero);
+        group.Shared.Wood = 2;
+        Check(group.PlanShelter(site, 1, 0), "Expected a housing site that needs clearing.");
+        group.Clearing.Add(site, (Resource.Wood, 2));
+        var builder = new HumanAgent(patch.World, Vector2I.Zero, 2) { Settlement = group };
+        RunUntil(() => Done(builder, Kind.GatherWood), builder);
+        Check(group.Clearing.Count == 0 && group.Pending.Stages == 0, "The builder did not clear the approach before construction.");
+        RunUntil(() => Done(builder, Kind.BuildShelter), builder);
+        Check(group.Pending.Stages == 1 && group.Shared.Wood == 0 && group.Shortfall.X == 2,
+            "Construction did not distinguish first-stage affordability from the total material shortfall.");
+    }
+
+    private static void CheckGroupFormation()
+    {
+        bool open = false;
+        var site = Vector2I.Right;
+        var world = new HumanEnvironment(cell => open ? InBounds(cell) : cell == Vector2I.Zero)
+        {
+            StockpileSiteOpen = cell => cell == site,
+        };
+        var first = new HumanAgent(world, Vector2I.Zero, 8, HumanLife.AdultAge - 3.5, female: true);
+        var second = new HumanAgent(world, Vector2I.Zero, 9, HumanLife.AdultAge - 3.5);
+        for (int tick = 0; tick < 45; tick++)
+            world.Advance(0.1);
+        Check(first.Settlement == null && first.ChildhoodFriend(second), "Childhood bond or closed settlement constraint was lost.");
+        open = true;
+        for (int tick = 0; tick < 20 && first.Settlement == null; tick++)
+            world.Advance(0.1);
+        Check(first.Settlement == second.Settlement && first.Settlement is { IndependentFamily: true }
+            && first.Settlement.Stockpile == site && !first.Life.SeekingFamily && !second.Life.SeekingFamily,
+            "Mature childhood friends did not start a family at the valid shared site.");
+    }
+
+    private static void CheckLifeAndNeeds()
+    {
+        var needs = new HumanNeeds { Hunger = 0.95, Fatigue = 0.1 };
+        needs.Advance(10, 2, 1, HumanStage.Adult);
+        Near(needs.Health, 0.92, "Deprivation damage");
+        Near(needs.Fatigue, 0.15, "Distance-based fatigue");
+        needs.Hunger = 0;
+        needs.Advance(10, 0, 1, HumanStage.Child);
+        Near(needs.Hunger, 0.0803, "Child hunger rate");
+        Near(needs.Health, 0.94, "Health recovery");
+        var world = new HumanEnvironment(_ => false);
+        var mature = new HumanAgent(world, Vector2I.Zero, 2, HumanLife.AdultAge - 0.05);
+        mature.Advance(0.1);
+        Check(mature.Life.Stage == HumanStage.Adult && mature.Life.SeekingFamily, "Child did not mature.");
+        var elder = new HumanAgent(world, Vector2I.Zero, 2, HumanLife.MaximumAge - 0.05);
+        Near(elder.Life.Pace, 0.75, "Elder pace");
+        elder.Advance(0.1);
+        Check(elder.Death == HumanDeath.OldAge, "Elder did not age out.");
+        mature.Needs.Hunger = 1;
+        RunUntil(() => mature.Death != HumanDeath.None, mature, ticks: 1_300);
+        Check(mature.Death == HumanDeath.Deprivation, "Starvation did not kill the agent.");
+    }
+
+    private static void CheckGeneratedTerrain()
+    {
+        var terrain = new TerrainKernel("kinfield", new(64, 48));
+        bool Walkable(Vector2I cell) => (RegionType)terrain.RegionTypeAt(cell)
+            is RegionType.Forest or RegionType.Savanna or RegionType.Tundra or RegionType.BirchWoods or RegionType.Beach;
+        var start = Enumerable.Range(0, terrain.Grid.CellCount).Select(terrain.Grid.CellAt)
+            .First(cell => Walkable(cell) && Walkable(cell + Vector2I.Right));
+        var human = new HumanAgent(new(Walkable), start, 22);
+        bool moved = false;
+        for (int tick = 0; tick < 500; tick++)
+        {
+            human.Advance(0.1);
+            var from = human.Motion.Tile;
+            var to = human.Motion.StepTarget;
+            moved |= from != start;
+            Check(Walkable(from) && Walkable(to), "An agent entered blocked generated terrain.");
+            var offset = (to - from).Abs();
+            Check(offset.X <= 1 && offset.Y <= 1, "An agent skipped a tile on generated terrain.");
+            if (offset.X == 1 && offset.Y == 1)
+                Check(Walkable(new(to.X, from.Y)) && Walkable(new(from.X, to.Y)), "An agent cut a corner on generated terrain.");
+        }
+        Check(moved, "The agent never moved on generated terrain.");
+    }
+
+    private static bool Done(HumanAgent human, Kind action) =>
+        human.Memory.Outcomes.Any(outcome => outcome.Action == action && outcome.Status == Status.Success);
+
+    private static void RunUntil(Func<bool> complete, HumanAgent human, HumanAgent other = null, int ticks = 500)
+    {
+        for (int tick = 0; tick < ticks && !complete(); tick++)
+        {
+            human.Advance(0.1);
+            other?.Advance(0.1);
+        }
+        Check(complete(), $"Simulation did not reach its expected state. Tile: {human.Motion.Tile}, action: {human.Action}, outcomes: {string.Join(", ", human.Memory.Outcomes)}");
+    }
+
+    private static bool InBounds(Vector2I cell) => Math.Abs(cell.X) <= 20 && Math.Abs(cell.Y) <= 20;
+    private static void Near(double actual, double expected, string label) =>
+        Check(Math.Abs(actual - expected) < 0.0001, $"{label}: expected {expected}, got {actual}.");
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+
+    private sealed class Patch
+    {
+        internal readonly Dictionary<(Resource Kind, Vector2I Cell), string> Sites = [];
+        internal HumanSighting[] Threats = [];
+        internal int Takes { get; private set; }
+        internal HumanEnvironment World { get; }
+
+        internal Patch(Func<Vector2I, bool> walkable)
+        {
+            World = new(walkable)
+            {
+                HasResource = (kind, cell) => Sites.ContainsKey((kind, cell)),
+                TakeResource = (kind, cell) =>
+                {
+                    if (!Sites.Remove((kind, cell), out string item))
+                        return null;
+                    Takes++;
+                    return item;
+                },
+                Threats = _ => Threats,
+            };
+        }
+    }
+}

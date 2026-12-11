@@ -1,0 +1,76 @@
+using Kinfield.People;
+using Kinfield.Simulation;
+using Profile = Godot.Collections.Dictionary;
+
+namespace Kinfield.Entities;
+
+// Humans share the entity rendering pipeline but use their own needs and life history.
+internal static class HumanEntityProfile
+{
+    internal const string Name = "Human";
+    internal const int Founders = 4;
+    internal const int FounderSpacing = 2;
+    internal const float ThreatClearance = 4;
+
+    internal static bool Prefers(RegionType region) => region is RegionType.Forest or RegionType.BirchWoods
+        or RegionType.Savanna or RegionType.Tundra;
+
+    internal static bool IsThreat(AnimalSpecies species) =>
+        species is AnimalSpecies.BlackBear or AnimalSpecies.BrownBear or AnimalSpecies.PolarBear or AnimalSpecies.Lion;
+
+    internal static bool IsPrey(AnimalSpecies species) =>
+        species is AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny or AnimalSpecies.Chicken;
+
+    internal static int ArtId(HumanStage stage, bool female) => 2 * (int)stage + (female ? 1 : 0);
+
+    internal static Profile BuildArt()
+    {
+        Profile profiles = new();
+        foreach (var stage in System.Enum.GetValues<HumanStage>())
+        {
+            profiles[ArtId(stage, false)] = Describe(stage, female: false);
+            profiles[ArtId(stage, true)] = Describe(stage, female: true);
+        }
+        profiles.MakeReadOnly();
+        return profiles;
+    }
+
+    private static Profile Describe(HumanStage stage, bool female)
+    {
+        string sex = female ? "female" : "male";
+        string child = female ? "girl" : "boy";
+        var (path, height) = stage switch
+        {
+            HumanStage.Child => ($"children/{child}/human_{child}", 0.60),
+            HumanStage.Elder => ($"elders/{sex}/human_elder_{sex}", 0.78),
+            _ => ($"adults/{sex}/human_{sex}", 0.84),
+        };
+        bool adult = stage == HumanStage.Adult;
+        Profile clips = new();
+        Add("idle", "idle", 6);
+        Add("move", adult ? "walk" : "roam", 10);
+        Add("flee", adult ? "run" : "flee", 16);
+        Add("rest", "rest", 6);
+        Add("gather", "gather", 10, false);
+        Add("eat", "eat", 8, false);
+        Add("receive", "receive", 12, false);
+        if (adult)
+        {
+            Add("gather_stone", "gather_stone", 10, false);
+            Add("craft_axe", "craft_axe", 16, false);
+            Add("chop", "chop", 12, false);
+            Add("give", "give", 12, false);
+            Add("hunt", "hunt_capture", 12, false);
+            Add("stockpile", "stockpile_use", 12, false);
+            Add("carry", "carry_walk", 10);
+            Add("build", "build_work", 12);
+        }
+        clips.MakeReadOnly();
+        Profile result = new() { ["height_in_tiles"] = height, ["clips"] = clips };
+        result.MakeReadOnly();
+        return result;
+
+        void Add(string clip, string sheet, double fps, bool loop = true) =>
+            clips[clip] = new Profile { ["path"] = $"res://assets/humans/{path}_{sheet}_4x4.svg", ["fps"] = fps, ["loop"] = loop };
+    }
+}

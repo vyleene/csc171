@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace Kinfield.People;
+
+internal enum HumanTransfer { DepositFood, WithdrawFood, DepositWood, DepositStone, WithdrawWood }
+internal enum HumanWork { Food, Materials, Construction, Hauling }
+internal enum HumanPriority { FoodSecurity, Safety, Construction, Supplies }
+
+// A settlement supplies physical sites; these rules own material/food accounting
+// and the agent-side utility of work. No scene or land-use system is required.
+internal sealed class HumanSettlement(Vector2I stockpile)
+{
+    internal const int FoodReserve = 1;
+    private static readonly int[] TierBeds = [3, 3, 5];
+    private static readonly Vector2I[] StageCosts = [new(2, 0), new(3, 0), new(6, 2)];
+    private static readonly Vector4[] LeaderWeights =
+    [
+        new(0.45f, 0.25f, 0.20f, 0.10f), new(0.10f, 0.30f, 0.15f, 0.45f),
+        new(0.15f, 0.20f, 0.50f, 0.15f), new(0.30f, 0.30f, 0.25f, 0.15f),
+    ];
+    private readonly Dictionary<HumanWork, HumanAgent> _workers = [];
+    private readonly Dictionary<HumanAgent, int> _completed = [];
+    private readonly Dictionary<HumanAgent, Vector2I> _contributions = [];
+    private double _foodReserveSince = double.PositiveInfinity;
+    private double _electedAt = double.NegativeInfinity;
+
+    internal readonly record struct Demand(double Food, double Materials, double Construction)
+    {
+        internal double For(HumanWork work) => work switch
+        {
+            HumanWork.Food => Food, HumanWork.Materials => Materials, HumanWork.Construction => Construction,
+            _ => Math.Max(Food, Materials),
+        };
+    }
+
+    internal sealed class Shelter(Vector2I access, int tier, Vector2I cost)
+    {
+        internal Vector2I Access => access;
+        internal int Tier => tier;
+        internal Vector2I Cost => cost;
+        internal int Stages { get; private set; }
+        internal bool Complete => Stages == 2;
+        internal (HumanAgent First, HumanAgent Second)? Family { get; set; }
+
+        internal bool Build(HumanInventory shared)
+        {
+            if (Complete || !CanAfford(shared, Cost))
+                return false;
+            shared.Wood -= Cost.X;
+            shared.Stone -= Cost.Y;
+            Stages++;
+            return true;
+        }
+    }
+
+    internal Vector2I Stockpile => stockpile;
+    internal HumanInventory Shared { get; } = new(12, 24, 12);
+    internal List<Shelter> Homes { get; } = [];
+    // The layout can request a resource be cleared, with lot/entrance work ahead
+    // of road work. The agent still checks availability, capacity and reachability.
+    internal Dictionary<Vector2I, (HumanResource Resource, int Priority)> Clearing { get; } = [];
+    internal Shelter Pending => Homes.FirstOrDefault(home => !home.Complete);
+    internal int Beds => Homes.Where(home => home.Complete).Sum(home => TierBeds[home.Tier]);
+    internal bool Specialization { get; set; } = true;
+    internal bool IndependentFamily { get; init; }
+    internal HumanPriority Priority { get; private set; }
+    internal HumanAgent Leader { get; private set; }
+    internal double LeaderScore { get; private set; }
+    internal double LastBirth { get; set; } = double.NegativeInfinity;
+    internal double WorkRadius => Leader != null && Priority == HumanPriority.Safety ? 8 : 14;
+    internal bool CanAffordStage => Pending is { } home && CanAfford(Shared, home.Cost);
+    private Vector2I RemainingCost => Pending is { } home ? home.Cost * (2 - home.Stages) : Vector2I.Zero;
+    internal Vector2I Shortfall => (RemainingCost - new Vector2I(Shared.Wood, Shared.Stone)).Max(Vector2I.Zero);
+
+    internal bool PlanShelter(Vector2I access, int residents, double now)
+    {
+        if (Pending != null || Homes.Any(home => home.Access == access) || residents == 0)
+            return false;
+        int beds = Beds;
+        int tier = 0;
+        if (Homes.Count != 0)
+        {
+            double threshold = Homes.Count == 1 ? 3 : Math.Ceiling(beds * 0.60);
+            if (residents < threshold && !CanAfford(Shared, 2 * StageCosts[1]))
+                return false;
+            tier = Homes.Count >= 2 && residents < beds && now - _foodReserveSince >= 6
+                && CanAfford(Shared, 2 * StageCosts[2]) ? 2 : 1;
+        }
+        var cost = tier == 1 && residents - beds >= TierBeds[1] ? new(2, 0) : StageCosts[tier];
+        Homes.Add(new(access, tier, cost));
+        return true;
+    }
+
+    private static bool CanAfford(HumanInventory inventory, Vector2I cost) =>
+        inventory.Wood >= cost.X && inventory.Stone >= cost.Y;
+
+    internal void UpdatePriority(IReadOnlyList<HumanAgent> members, double now)
+    {
+        _foodReserveSince = Shared.Food >= FoodReserve ? Math.Min(_foodReserveSince, now) : double.PositiveInfinity;
+        Priority = members.Any(member => member.HasThreat) ? HumanPriority.Safety
+            : Shared.Food < Math.Min(members.Count, Shared.FoodCapacity) ? HumanPriority.FoodSecurity
+            : RemainingCost != Vector2I.Zero ? HumanPriority.Construction : HumanPriority.Supplies;
+        HumanAgent best = null;
+        double bestScore = -1;
+        bool incumbentEligible = false;
+        foreach (var candidate in members)
+        {
+            if (candidate.Life.Stage != HumanStage.Adult || candidate.Needs.Health < 0.5)
+                continue;
+            var supplies = _contributions.GetValueOrDefault(candidate);
+            int relevant = Priority == HumanPriority.FoodSecurity ? supplies.X : supplies.X + supplies.Y;
+            double trust = members.Sum(member => member == candidate ? 0 : member.AffinityWith(candidate))
+                / Math.Max(1, members.Count - 1);
+            double endurance = Math.Clamp((candidate.Life.Endurance - 0.9) / 0.2, 0, 1);
+            double stamina = endurance * candidate.Needs.Health * (1 - candidate.Needs.Fatigue);
+            var metrics = new Vector4(Math.Min(relevant / 6f, 1), (float)trust,
+                Math.Min(_completed.GetValueOrDefault(candidate) / 6f, 1), (float)stamina);
+            double score = LeaderWeights[(int)Priority].Dot(metrics);
+            if (candidate == Leader)
+            {
+                incumbentEligible = true;
+                LeaderScore = score;
+            }
+            if (score > bestScore || (Mathf.IsEqualApprox(score, bestScore) && candidate.Id < best.Id))
+            {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        if (!incumbentEligible)
+        {
+            Leader = null;
+            LeaderScore = 0;
+        }
+        if (best != null && (Leader == null || (best != Leader && bestScore > LeaderScore + 0.08 && now - _electedAt >= 20)))
+        {
+            Leader = best;
+            LeaderScore = bestScore;
+            _electedAt = now;
+        }
+    }
+
+    internal double WorkPreference(HumanWork task)
+    {
+        if (Leader == null)
+            return 1;
+        double emphasis = 0.15 + 0.15 * Math.Clamp(LeaderScore, 0, 1);
+        return Priority switch
+        {
+            HumanPriority.FoodSecurity when task is HumanWork.Food or HumanWork.Hauling => 1 + emphasis,
+            HumanPriority.Safety => task is HumanWork.Food or HumanWork.Hauling ? 0.85 : 0.55,
+            HumanPriority.Construction when task is HumanWork.Construction or HumanWork.Materials => 1 + emphasis,
+            HumanPriority.Supplies when task is HumanWork.Materials or HumanWork.Hauling => 1 + 0.6 * emphasis,
+            _ => 1,
+        };
+    }
+
+    internal Demand WorkDemand(int members)
+    {
+        int goal = Math.Min(Shared.FoodCapacity, members + FoodReserve);
+        var remaining = RemainingCost;
+        double food = Math.Clamp((double)(goal - Shared.Food) / Math.Max(1, goal), 0, 1);
+        double wood = Math.Clamp(1 - (double)Shared.Wood / Math.Max(2, remaining.X), 0, 1);
+        double stone = remaining.Y == 0 || Shared.Stone >= Shared.StoneCapacity ? 0
+            : Math.Clamp(1 - (double)Shared.Stone / remaining.Y, 0, 1);
+        return new(food, Math.Max(wood, stone), CanAffordStage ? 1 : 0);
+    }
+
+    internal bool WorkOpen(HumanWork work) => !_workers.ContainsKey(work);
+    internal bool Claim(HumanWork work, HumanAgent agent) => _workers.TryAdd(work, agent);
+    internal void Release(HumanWork work, HumanAgent agent, bool completed)
+    {
+        if (!_workers.Remove(work))
+            return;
+        if (completed)
+            _completed[agent] = _completed.GetValueOrDefault(agent) + 1;
+    }
+
+    internal void RecordSupplies(HumanAgent agent, HumanTransfer transfer, int amount)
+    {
+        var contribution = transfer == HumanTransfer.DepositFood ? new Vector2I(amount, 0) : new Vector2I(0, amount);
+        _contributions[agent] = _contributions.GetValueOrDefault(agent) + contribution;
+    }
+
+    internal IEnumerable<(HumanTransfer Transfer, double Score)> Transfers(HumanAgent agent, int members, bool caring)
+    {
+        if (agent.Life.Stage == HumanStage.Child || agent.HasThreat || agent.Needs.Fatigue >= 0.8)
+            yield break;
+        var personal = agent.Inventory;
+        double hunger = agent.Needs.Hunger;
+        double withdrawal = Beds > 0 && members >= 2 && Shared.Food <= FoodReserve ? 0.65 : 0.45;
+        int careReserve = hunger >= 0.2 ? FoodReserve : 0;
+        if (caring && personal.HasFoodSpace && personal.Food <= careReserve && Shared.Food > 0)
+            yield return (HumanTransfer.WithdrawFood, 0.77);
+        else if (hunger >= withdrawal && personal.Food == 0 && Shared.Food > 0)
+        {
+            double distance = agent.Motion.Position.DistanceTo(HumanMotion.Anchor(Stockpile));
+            yield return (HumanTransfer.WithdrawFood, hunger * Math.Clamp(1.06 - 0.02 * distance, 0.65, 1.06));
+        }
+        if (hunger >= 0.75)
+            yield break;
+        if (!caring && personal.Food > FoodReserve && Shared.HasFoodSpace)
+            yield return (HumanTransfer.DepositFood, 0.44);
+        if (agent.Life.Stage != HumanStage.Adult || hunger >= 0.40)
+            yield break;
+        if (personal.Wood > AxeReserve(personal, members) && Shared.HasWoodSpace(1))
+            yield return (HumanTransfer.DepositWood, personal.HasAxe && !personal.HasWoodSpace(HumanInventory.ChopYield)
+                && Clearing.Count > 0 ? 0.70 : 0.46);
+        if (personal.HasAxe && personal.Stone > 0 && Shared.Stone < Shared.StoneCapacity)
+            yield return (HumanTransfer.DepositStone, 0.47);
+        if (!personal.HasAxe && personal.Wood < 2 && Shared.Wood > 0 && (!BuildingWoodPriority(members) || personal.Stone >= 3))
+            yield return (HumanTransfer.WithdrawWood, agent.Motion.Tile == Stockpile ? 0.62 : 0.48);
+    }
+
+    internal bool BuildingWoodPriority(int members) => members >= 3 && Shortfall.X > 0;
+
+    private int AxeReserve(HumanInventory inventory, int members) =>
+        inventory.HasAxe || (BuildingWoodPriority(members) && inventory.Stone < 3) ? 0 : 2;
+
+    internal int Transfer(HumanInventory personal, HumanTransfer operation, int members) => operation switch
+    {
+        HumanTransfer.DepositFood => personal.GiveFood(Shared, FoodReserve) ? -1 : 0,
+        HumanTransfer.WithdrawFood => Shared.GiveFood(personal, 0) ? 1 : 0,
+        HumanTransfer.DepositStone => personal.GiveStone(Shared) ? -1 : 0,
+        HumanTransfer.WithdrawWood => Shared.GiveWood(personal, 1) ? 1 : 0,
+        HumanTransfer.DepositWood => DepositWood(personal, members),
+        _ => 0,
+    };
+
+    private int DepositWood(HumanInventory personal, int members)
+    {
+        int surplus = personal.Wood - AxeReserve(personal, members);
+        int wanted = Pending is { Tier: 1 } ? Math.Max(1, Shortfall.X) : 1;
+        if (personal.HasAxe && !personal.HasWoodSpace(HumanInventory.ChopYield) && Clearing.Count > 0)
+            wanted = surplus;
+        int amount = Math.Min(wanted, Math.Min(surplus, Shared.WoodCapacity - Shared.Wood));
+        return personal.GiveWood(Shared, amount) ? -amount : 0;
+    }
+}

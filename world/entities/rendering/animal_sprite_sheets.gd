@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Atlas = preload("res://world/entities/rendering/sprite_sheet_atlas.gd")
+
 const GROUND_ANCHOR := Vector2(0.5, 0.625)
 # Match the tree anchor so bird sprites sort by perch rather than altitude.
 const PERCH_ANCHOR := Vector2(0.55, 0.72)
@@ -34,21 +36,7 @@ class AnimationSet:
 
 	func add_clip(clip: StringName, sheet_name: String, fps: float) -> int:
 		var sheet := load("%s_%s_4x4.svg" % [_path_prefix, sheet_name]) as Texture2D
-		var image := sheet.get_image()
-		var size := image.get_size() / SHEET_SIDE
-		var bounds := Rect2i()
-		frames.add_animation(clip)
-		frames.set_animation_speed(clip, fps)
-		for y in range(SHEET_SIDE):
-			for x in range(SHEET_SIDE):
-				var region := Rect2i(Vector2i(x, y) * size, size)
-				var atlas := AtlasTexture.new()
-				atlas.atlas = sheet
-				atlas.region = region
-				atlas.filter_clip = true
-				frames.add_frame(clip, atlas)
-				var used := image.get_region(region).get_used_rect()
-				if used.has_area():
-					bounds = bounds.merge(used) if bounds.has_area() else used
-		foot_offsets[clip] = size.y * 0.5 - bounds.end.y if bounds.has_area() else 0.0
-		return bounds.size.y if bounds.has_area() else size.y
+		var bounds := Atlas.add_sheet(frames, clip, sheet, fps, SHEET_SIDE)
+		var cell_height := sheet.get_height() / SHEET_SIDE
+		foot_offsets[clip] = cell_height * 0.5 - bounds.end.y if bounds.has_area() else 0.0
+		return bounds.size.y if bounds.has_area() else cell_height

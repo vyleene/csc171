@@ -6,12 +6,15 @@ const ChunkRenderer = preload("res://world/rendering/chunk_renderer.gd")
 const WorldChunks = preload("res://world/chunks/WorldChunks.cs")
 const WorldAnimals = preload("res://world/entities/WorldAnimals.cs")
 const AnimalRenderer = preload("res://world/entities/rendering/animal_renderer.gd")
+const WorldHumans = preload("res://world/entities/WorldHumans.cs")
+const HumanRenderer = preload("res://world/entities/rendering/human_renderer.gd")
 const TILE_SIZE := ChunkRenderer.TILE_SIZE
 const ZOOM_STEP := 1.25
 const MAX_ZOOM := 2.0
 
 @onready var _renderer: ChunkRenderer = $WorldRender
 @onready var _animal_renderer: AnimalRenderer = $WorldRender/WorldObjects/Wildlife
+@onready var _human_renderer: HumanRenderer = $WorldRender/WorldObjects/Humans
 @onready var _camera: Camera2D = $WorldCamera
 @onready var _toolbar: PanelContainer = $Interface/Toolbar
 @onready var _seed: LineEdit = $Interface/Toolbar/Row/Seed
@@ -22,6 +25,7 @@ const MAX_ZOOM := 2.0
 var _chunks: ChunkStream
 var _world := WorldChunks.new()
 var _animals: WorldAnimals
+var _humans: WorldHumans
 var _map := Rect2()
 var _view_dirty := false
 
@@ -66,6 +70,9 @@ func _generate() -> void:
 	_chunks.reset(bounds)
 	_animals = _world.GetAnimals()
 	_animal_renderer.sync(_animals, TILE_SIZE)
+	_humans = _world.GetHumans()
+	_human_renderer.clear()
+	_human_renderer.sync(_humans.GetRenderState(), TILE_SIZE)
 	_map = Rect2(Vector2(bounds.position * TILE_SIZE), Vector2(bounds.size * TILE_SIZE))
 	_camera.zoom = Vector2.ONE * _fit_zoom()
 	_camera.position = _map.get_center()
@@ -82,9 +89,11 @@ func _process(_delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	# Animals keep moving even when the camera and chunk streamer are idle.
+	# Entities keep moving even when the camera and chunk streamer are idle.
+	_humans.Advance(delta)
 	_animals.Advance(delta)
 	_animal_renderer.sync(_animals, TILE_SIZE)
+	_human_renderer.sync(_humans.GetRenderState(), TILE_SIZE)
 
 
 func _update_chunk_view() -> void:

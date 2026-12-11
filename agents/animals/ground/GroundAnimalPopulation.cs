@@ -35,6 +35,8 @@ internal sealed class GroundAnimalPopulation
 
     internal IReadOnlyList<AnimalMember<GroundAnimalBehavior>> Members => _members;
     internal IReadOnlyList<Egg> Eggs => _eggs;
+    internal bool HasForage(Vector2I tile) => _hasForage(tile);
+    internal bool TryTakeForage(Vector2I tile) => _takeForage(tile);
 
     internal void SeedProfile(EntityProfile profile, HabitatMap habitat, HabitatMap mateHabitat)
     {

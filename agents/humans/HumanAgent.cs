@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Kinfield.AI.Utility;
+
+namespace Kinfield.People;
+
+internal enum HumanActionKind
+{
+    Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
+    GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildShelter, ShelterRest, FollowGuardian,
+}
+
+internal sealed partial class HumanAgent
+{
+    private const double Urgent = 0.80;
+    private const double GatherAt = 0.40;
+    private const double RestAt = 0.55;
+    private readonly HumanEnvironment _world;
+    private readonly Random _random;
+    private readonly List<Vector2I> _recentSectors = [];
+    private Vector2 _roamHeading;
+    private Vector2I? _lastObserved;
+    private List<HumanSighting> _threats = [];
+    private (HumanResource Kind, Vector2I Tile, double Until)? _resume;
+    private double _huntRetryAt;
+    private HumanAgent _incomingFood;
+    private ActionState _active;
+
+    internal HumanAgent(HumanEnvironment world, Vector2I start, int seed,
+        double age = HumanLife.AdultAge, bool female = false, IReadOnlyList<HumanAgent> parents = null)
+    {
+        _world = world;
+        _random = new(seed);
+        double curiosity = 0.85 + 0.30 * _random.NextDouble();
+        Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
+        Life = new(age, curiosity, 0.90 + 0.20 * _random.NextDouble());
+        Motion = new(start, world.Walkable);
+        Female = female;
+        Parents = parents ?? Array.Empty<HumanAgent>();
+        Id = world.Register(this);
+    }
+
+    internal HumanLife Life { get; }
+    internal HumanMotion Motion { get; }
+    internal HumanNeeds Needs { get; } = new();
+    internal HumanInventory Inventory { get; } = new();
+    internal HumanMemory Memory { get; } = new();
+    internal int Id { get; }
+    internal bool Female { get; }
+    internal IReadOnlyList<HumanAgent> Parents { get; }
+    internal double LastBirth { get; set; } = double.NegativeInfinity;
+    internal HumanSettlement Settlement { get; set; }
+    internal HumanAgent Guardian { get; set; }
+    internal Vector2I? FamilyHome { get; set; }
+    internal HumanDeath Death { get; private set; }
+    internal bool HasThreat => _threats.Count != 0;
+    internal HumanActionKind? Action => _incomingFood != null ? HumanActionKind.ReceiveFood : _active?.Plan.Kind;
+    internal Vector2I? Destination => _active?.Target;
+
+    internal void Advance(double delta)
+    {
+        if (Death != HumanDeath.None || delta <= 0)
+            return;
+        Memory.Now += delta;
+        var stage = Life.Stage;
+        Life.Advance(delta);
+        if (Life.Age >= HumanLife.MaximumAge)
+        {
+            Die(HumanDeath.OldAge);
+            return;
+        }
+        if (stage != Life.Stage)
+            Finish(HumanActionStatus.Cancelled);
+
+        Observe();
+        ChooseAndAct(delta);
+        double distance = Motion.Advance(delta);
+        if (_active != null)
+            _active.Distance += distance;
+        Needs.Advance(delta, distance, Life.Endurance, Life.Stage);
+        if (Needs.Health == 0)
+            Die(HumanDeath.Deprivation);
+        else
+            ScanSocial();
+    }
+
+    private void Die(HumanDeath cause)
+    {
+        Death = cause;
+        Finish(HumanActionStatus.Cancelled);
+        _incomingFood = null;
+    }
+
+    private void Observe()
+    {
+        var sector = HumanMotion.Cell(Motion.Position / 5);
+        if (_recentSectors.Count == 0 || _recentSectors[^1] != sector)
+        {
+            _recentSectors.Remove(sector);
+            _recentSectors.Add(sector);
+            if (_recentSectors.Count > 18)
+                _recentSectors.RemoveAt(0);
+        }
+        if (Motion.AtAnchor && _lastObserved != Motion.Tile)
+        {
+            _lastObserved = Motion.Tile;
+            foreach (var resource in Gatherable)
+                ObserveResource(resource, Motion.Tile);
+        }
+        _threats = _world.Threats(Motion.Position)
+            .Where(threat => Motion.Position.DistanceSquaredTo(threat.Position) <= 16).ToList();
+        foreach (var threat in _threats)
+            Memory.ObserveThreat(threat.Id, threat.Position);
+        if (HasThreat || Motion.HasAvoidance)
+            Motion.Avoid(Memory.ActiveThreats());
+    }
+
+    private void ChooseAndAct(double delta)
+    {
+        if (_incomingFood != null)
+        {
+            if (CanPause && _incomingFood.Death == HumanDeath.None)
+                return;
+            _incomingFood = null;
+        }
+
+        if (HasThreat && _active?.Plan.Kind != HumanActionKind.Flee)
+        {
+            if (!Motion.AtAnchor)
+            {
+                Motion.Cancel();
+                return;
+            }
+            if (_active is { Plan.Kind: not HumanActionKind.Idle })
+                Finish(HumanActionStatus.Cancelled);
+            else if (_active is { Elapsed: >= 0.4 })
+                Finish(HumanActionStatus.Success);
+        }
+        else if (_active is { } active && ShouldInterrupt(active))
+            Finish(HumanActionStatus.Cancelled);
+
+        if (_active == null && !Motion.IsMoving)
+        {
+            var search = Motion.Search(!HasThreat);
+            var idle = new Plan(HumanActionKind.Idle, Motion.Tile, 0.06, HasThreat ? 0.4 : 0.9);
+            List<Plan> options = [idle];
+            if (HasThreat)
+                AddEscape(options, search);
+            else
+                AddNormalOptions(options, search);
+            var selected = UtilitySelector.SelectBest(options, option => Math.Clamp(option.Score, 0, 1), idle, Compare);
+            if (selected.Kind is not (HumanActionKind.Idle or HumanActionKind.Rest or HumanActionKind.Flee))
+                _resume = null;
+            Start(selected, search);
+        }
+        if (_active != null && TickAction(_active, delta) is { } status)
+            Finish(status);
+    }
+
+    private bool ShouldInterrupt(ActionState action)
+    {
+        var plan = action.Plan;
+        if (plan.Work != null && (plan.Group != Settlement || !Settlement.Specialization
+            || Life.Stage != HumanStage.Adult || Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent
+            || (Settlement.WorkRadius < 14 && Motion.Position.DistanceTo(HumanMotion.Anchor(Settlement.Stockpile)) > Settlement.WorkRadius)))
+            return true;
+        if (plan.Group != null && plan.Group != Settlement)
+            return true;
+        return plan.Kind switch
+        {
+            HumanActionKind.CraftAxe or HumanActionKind.GatherWood or HumanActionKind.GatherStone or HumanActionKind.Chop
+                or HumanActionKind.StockpileDeposit => Needs.Hunger >= Urgent,
+            HumanActionKind.BuildShelter => Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
+            HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Hunger >= Urgent
+                && (Inventory.Food > 0 || (Needs.Hunger >= 0.90 && EmergencyStockpileAvailable())),
+            HumanActionKind.OfferFood => !CanPause || Needs.Hunger >= 0.45,
+            _ => false,
+        };
+    }
+
+    private bool EmergencyStockpileAvailable() => Settlement is { } group && ResourceOpen(group.Stockpile)
+        && group.Transfers(this, Members(group), HasHungryDependent()).Any(option => option.Transfer == HumanTransfer.WithdrawFood);
+
+    private static int Compare(Plan left, Plan right)
+    {
+        int kind = left.Kind.CompareTo(right.Kind);
+        if (kind != 0)
+            return kind;
+        int row = left.Target.Y.CompareTo(right.Target.Y);
+        return row != 0 ? row : left.Target.X.CompareTo(right.Target.X);
+    }
+
+    private sealed record Plan(HumanActionKind Kind, Vector2I Target, double Score, double Duration = 0)
+    {
+        internal Vector2I? Site { get; init; }
+        internal HumanSettlement Group { get; init; }
+        internal HumanSettlement.Shelter Shelter { get; init; }
+        internal HumanTransfer? Transfer { get; init; }
+        internal HumanWork? Work { get; init; }
+        internal int Prey { get; init; }
+        internal HumanAgent Recipient { get; init; }
+    }
+}

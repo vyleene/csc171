@@ -18,6 +18,7 @@ public sealed partial class WorldChunks : RefCounted
     private TerrainKernel _terrain = null!;
     private RegionTilePlanner _tiles = null!;
     private WorldAnimals _animals = null!;
+    private WorldHumans _humans = null!;
 
     public void ConfigureRegions(Godot.Collections.Array<Profile> profiles, Godot.Collections.Array<Profile> palettes)
     {
@@ -33,15 +34,18 @@ public sealed partial class WorldChunks : RefCounted
         vegetation.ConfigurePalettes(_palettes, _profiles.Count);
         vegetation.Initialize(seed, terrain, _profiles);
         var animals = new WorldAnimals(seed, terrain, vegetation);
+        var humans = new WorldHumans(seed, terrain, animals);
 
         _terrain = terrain;
         _tiles = tiles;
         _vegetation = vegetation;
         _animals = animals;
+        _humans = humans;
         return terrain.Grid.Bounds;
     }
 
     public WorldAnimals GetAnimals() => _animals;
+    public WorldHumans GetHumans() => _humans;
 
     public Godot.Collections.Dictionary BuildChunk(Vector2I chunk) => BuildChunkData(chunk, fullDetail: true);
 

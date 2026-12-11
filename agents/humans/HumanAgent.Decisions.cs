@@ -1,0 +1,411 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Kind = Kinfield.People.HumanActionKind;
+
+namespace Kinfield.People;
+
+internal sealed partial class HumanAgent
+{
+    private static readonly HumanResource[] Gatherable = [HumanResource.Food, HumanResource.Wood, HumanResource.Stone];
+    private static readonly Vector2I[] Cardinal = [Vector2I.Left, Vector2I.Right, Vector2I.Up, Vector2I.Down];
+
+    private void AddEscape(List<Plan> options, HumanReachability search)
+    {
+        var best = Motion.Tile;
+        double clearance = Clearance(Motion.Position);
+        foreach (var tile in search.Within(6)[1..])
+        {
+            double candidate = Clearance(HumanMotion.Anchor(tile));
+            if (candidate <= clearance)
+                continue;
+            best = tile;
+            clearance = candidate;
+        }
+        if (best != Motion.Tile)
+            options.Add(new(Kind.Flee, best, 1));
+
+        double Clearance(Vector2 point) => _threats.Min(threat => point.DistanceSquaredTo(threat.Position));
+    }
+
+    private void AddNormalOptions(List<Plan> options, HumanReachability search)
+    {
+        var traffic = _world.Traffic(this);
+        AddRoutine(options, search, traffic);
+        var group = Settlement;
+        int members = group == null ? 0 : Members(group);
+        group?.UpdatePriority(_world.Humans.Where(other => other.Settlement == group && other.Death == HumanDeath.None)
+            .ToArray(), Memory.Now);
+        bool work = group is { Specialization: true } && Life.Stage == HumanStage.Adult
+            && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt
+            && Motion.Position.DistanceTo(HumanMotion.Anchor(group.Stockpile)) <= group.WorkRadius;
+        var demand = work ? group.WorkDemand(members) : default;
+        bool volunteerFood = work && demand.Food > 0 && group.WorkOpen(HumanWork.Food)
+            && Inventory.HasFoodSpace && Inventory.Food <= HumanSettlement.FoodReserve;
+        var shortage = group != null && (work || !group.Specialization) ? group.Shortfall : Vector2I.Zero;
+        AddResources(options, search, traffic, volunteerFood, shortage);
+        AddHunt(options, search, volunteerFood);
+        if (group != null)
+            AddSettlement(options, search, traffic, group, members);
+        bool canFeedDependent = AddFoodOffers(options);
+        if (work)
+            WeighWork(options, group, demand, members, canFeedDependent);
+
+        if (Needs.Hunger >= Urgent && options.Any(UrgentFood))
+        {
+            for (int index = 0; index < options.Count; index++)
+            {
+                var plan = options[index];
+                double score = plan.Kind switch
+                {
+                    Kind.Eat => 0.86 + 0.13 * Needs.Hunger,
+                    Kind.StockpileWithdraw when plan.Transfer == HumanTransfer.WithdrawFood =>
+                        (plan.Target == Motion.Tile ? 0.84 : 0.80) + 0.17 * Needs.Hunger,
+                    Kind.Gather => 0.81 + 0.17 * Needs.Hunger,
+                    _ => Math.Clamp(plan.Score, 0, 1) * 0.75,
+                };
+                options[index] = plan with { Score = score };
+            }
+        }
+    }
+
+    private static bool UrgentFood(Plan option) => option.Kind is Kind.Gather or Kind.Eat
+        || option.Transfer == HumanTransfer.WithdrawFood;
+
+    private void AddRoutine(List<Plan> options, HumanReachability search, HashSet<Vector2I> traffic)
+    {
+        if (Needs.Fatigue >= RestAt)
+            options.Add(new(Kind.Rest, Motion.Tile, Needs.Fatigue, 3));
+        if (Life.Stage == HumanStage.Child && FindGuardian() is { } guardian)
+        {
+            const double reach = 1.45 * 1.45;
+            var target = Motion.Tile;
+            double best = Motion.Position.DistanceSquaredTo(guardian.Motion.Position);
+            if (best <= reach)
+                return;
+            foreach (var cell in search.Within(8)[1..])
+            {
+                double distance = HumanMotion.Anchor(cell).DistanceSquaredTo(guardian.Motion.Position);
+                if (distance >= best || traffic.Contains(cell) || Memory.IsBlocked(cell))
+                    continue;
+                target = cell;
+                best = distance;
+                if (distance <= reach)
+                    break;
+            }
+            if (target != Motion.Tile)
+                options.Add(new(Kind.FollowGuardian, target, 0.47));
+            return;
+        }
+
+        bool leisure = Needs.Hunger < GatherAt;
+        int steps = Needs.Hunger >= 0.70 ? 8 : 16;
+        if (leisure && FamilyHome is { } visit && Motion.Position.DistanceSquaredTo(HumanMotion.Anchor(visit)) > 4)
+        {
+            foreach (var cell in search.Within(18)[1..])
+            {
+                if (HumanMotion.Anchor(cell).DistanceSquaredTo(HumanMotion.Anchor(visit)) > 4
+                    || traffic.Contains(cell) || Memory.IsBlocked(cell))
+                    continue;
+                options.Add(new(Kind.Roam, cell, 0.62));
+                break;
+            }
+        }
+        var cells = search.Within(steps)[1..];
+        Vector2I? roam = null;
+        if (leisure && Settlement is { } group)
+        {
+            var home = group.Homes.FirstOrDefault(site => site.Complete)?.Access ?? group.Stockpile;
+            double best = Motion.Position.DistanceSquaredTo(HumanMotion.Anchor(home));
+            List<Vector2I> local = [];
+            foreach (var cell in cells)
+            {
+                if (traffic.Contains(cell) || Memory.IsBlocked(cell))
+                    continue;
+                double distance = (cell - home).LengthSquared();
+                if (distance <= 4)
+                    local.Add(cell);
+                if (distance < best)
+                {
+                    best = distance;
+                    roam = cell;
+                }
+            }
+            if (local.Count > 0)
+                roam = RoamTarget(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(local), traffic);
+        }
+        roam ??= RoamTarget(cells, traffic);
+        if (roam is { } targetTile)
+            options.Add(new(Kind.Roam, targetTile, 0.28 * Life.Curiosity * (1 - Needs.Fatigue)));
+    }
+
+    private Vector2I? RoamTarget(ReadOnlySpan<Vector2I> cells, HashSet<Vector2I> traffic)
+    {
+        List<(Vector2I Cell, double Score)> ranked = [];
+        double best = double.NegativeInfinity;
+        foreach (var cell in cells)
+        {
+            if (Memory.IsBlocked(cell))
+                continue;
+            var point = HumanMotion.Anchor(cell);
+            var offset = point - Motion.Position;
+            double score = offset.Length() + 4 * offset.Normalized().Dot(_roamHeading);
+            int recent = _recentSectors.IndexOf(HumanMotion.Cell(point / 5));
+            if (recent >= 0)
+                score -= 8.0 * (recent + 1) / _recentSectors.Count;
+            if (traffic.Contains(cell))
+                score -= 6;
+            ranked.Add((cell, score));
+            best = Math.Max(best, score);
+        }
+        var choices = ranked.Where(candidate => candidate.Score >= best - 1).ToArray();
+        return choices.Length == 0 ? null : choices[_random.Next(choices.Length)].Cell;
+    }
+
+    private bool ResourceOpen(Vector2I cell) => Motion.IsSafe(cell) && _world.SiteOpen(cell, this) && !Memory.IsBlocked(cell);
+
+    private bool ObserveResource(HumanResource resource, Vector2I cell)
+    {
+        bool available = _world.HasResource(resource, cell);
+        Memory.Observe(resource, cell, available);
+        return available;
+    }
+
+    private void AddResources(List<Plan> options, HumanReachability search, HashSet<Vector2I> traffic,
+        bool volunteerFood, Vector2I shortage)
+    {
+        double hunger = Needs.Hunger;
+        if (Inventory.Food > 0 && hunger >= 0.45)
+            options.Add(new(Kind.Eat, Motion.Tile, hunger, 1.5));
+        bool seekFood = volunteerFood || (Inventory.HasFoodSpace && hunger >= GatherAt
+            && (Life.Stage != HumanStage.Child || FindGuardian() == null
+                || (Inventory.Food == 0 && hunger >= Urgent)));
+        bool canWork = Life.Stage == HumanStage.Adult && hunger < GatherAt && Needs.Fatigue < RestAt;
+        var shared = Settlement?.Shared;
+        bool needWood = shared == null || (shared.HasWoodSpace(1) && (shortage.X > 0 || shared.Wood < 2));
+        bool seekTree = canWork && needWood && Inventory.HasAxe && Inventory.HasWoodSpace(HumanInventory.ChopYield);
+        double foodFloor = Settlement is { Beds: > 0 } && shared.Food < HumanSettlement.FoodReserve ? 0.44 : 0.18;
+        if (seekFood)
+            FindResource(HumanResource.Food, Kind.Gather, 0.85 * (volunteerFood ? Math.Max(hunger, foodFloor) : hunger));
+        if (canWork)
+        {
+            if (Inventory.CanCraft)
+                options.Add(new(Kind.CraftAxe, Motion.Tile, 0.5, 1));
+            if (Inventory.HasWoodSpace(1) && ((!Inventory.HasAxe && Inventory.Wood < 2) || (shortage.X > 0 && needWood)))
+                FindResource(HumanResource.Wood, Kind.GatherWood, 0.4);
+            if (Inventory.Stone < Inventory.StoneCapacity
+                && (!Inventory.HasAxe || (shortage.Y > 0 && shared.Stone < shared.StoneCapacity)))
+                FindResource(HumanResource.Stone, Kind.GatherStone, 0.39);
+        }
+        if (seekTree)
+        {
+            foreach (var stand in search.Within(18))
+            {
+                if (traffic.Contains(stand) || Memory.IsBlocked(stand))
+                    continue;
+                foreach (var offset in Cardinal)
+                {
+                    var tree = stand + offset;
+                    if (!ResourceOpen(tree) || !_world.HasResource(HumanResource.Tree, tree))
+                        continue;
+                    options.Add(new(Kind.Chop, stand, 0.42, 16.0 / 12) { Site = tree });
+                    return;
+                }
+            }
+        }
+
+        void FindResource(HumanResource resource, Kind action, double score)
+        {
+            var local = search.Within(18);
+            if (_resume is { } goal && goal.Kind == resource && Memory.Now <= goal.Until && ResourceOpen(goal.Tile))
+            {
+                bool resume = local.Contains(goal.Tile) ? ObserveResource(resource, goal.Tile)
+                    : Memory.Remembers(resource, goal.Tile) && search.Within(26).Contains(goal.Tile);
+                if (resume)
+                {
+                    Add(goal.Tile);
+                    return;
+                }
+                local = search.Within(18);
+            }
+            foreach (var cell in local)
+            {
+                if (ResourceOpen(cell) && ObserveResource(resource, cell))
+                {
+                    Add(cell);
+                    return;
+                }
+            }
+            var remembered = Memory.Remembered(resource, Motion.Tile, 26).Where(ResourceOpen).ToHashSet();
+            if (remembered.Count == 0)
+                return;
+            foreach (var cell in search.Within(26))
+            {
+                if (!remembered.Contains(cell))
+                    continue;
+                Add(cell);
+                return;
+            }
+            if (!Motion.HasAvoidance)
+                foreach (var cell in remembered)
+                    Memory.Block(cell);
+
+            void Add(Vector2I cell) => options.Add(new(action, cell, score, 1.6) { Site = cell });
+        }
+    }
+
+    private void AddHunt(List<Plan> options, HumanReachability search, bool volunteerFood)
+    {
+        if (Life.Stage != HumanStage.Adult || Memory.Now < _huntRetryAt || Needs.Fatigue >= RestAt || !Inventory.HasFoodSpace
+            || (!volunteerFood && (Needs.Hunger < 0.62 || Inventory.Food > 0)))
+            return;
+        bool forage = options.Exists(option => option.Kind == Kind.Gather);
+        foreach (var prey in _world.Prey(Motion.Position))
+        {
+            double distance = Motion.Position.DistanceTo(prey.Position);
+            if (distance > 6 || !_world.PreyOpen(prey.Id) || Approach(prey.Position, search) == null)
+                continue;
+            double effort = Math.Clamp(0.55 * distance / 6 + 0.25 * Needs.Fatigue, 0, 1);
+            double motivation = volunteerFood ? Math.Max(Needs.Hunger, 0.25) : Needs.Hunger;
+            options.Add(new(Kind.Hunt, HumanMotion.Cell(prey.Position), 0.85 * motivation * (1 - effort) * (forage ? 0.30 : 1))
+            {
+                Prey = prey.Id,
+            });
+        }
+    }
+
+    private Vector2I? Approach(Vector2 prey, HumanReachability search)
+    {
+        foreach (var cell in search.Within(7))
+            if (Motion.CanContact(HumanMotion.Anchor(cell), prey, 1.5))
+                return cell;
+        return null;
+    }
+
+    private int Members(HumanSettlement group) => _world.Humans.Count(other => other.Settlement == group && other.Death == HumanDeath.None);
+
+    private void AddSettlement(List<Plan> options, HumanReachability search, HashSet<Vector2I> traffic,
+        HumanSettlement group, int members)
+    {
+        if (ResourceOpen(group.Stockpile))
+        {
+            foreach (var (transfer, score) in group.Transfers(this, members, HasHungryDependent()))
+            {
+                bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood;
+                options.Add(new(withdraw ? Kind.StockpileWithdraw : Kind.StockpileDeposit, group.Stockpile, score, 16.0 / 12)
+                {
+                    Transfer = transfer, Group = group, Site = group.Stockpile,
+                });
+            }
+        }
+        var clearing = Life.Stage == HumanStage.Adult && Needs.Hunger < GatherAt && Needs.Fatigue < 0.45
+            ? FindClearing(group, search, traffic) : null;
+        if (clearing != null)
+            options.Add(clearing);
+        else if (group.Pending is { } pending && !group.Clearing.ContainsKey(pending.Access)
+            && group.CanAffordStage && ResourceOpen(pending.Access)
+            && Life.Stage == HumanStage.Adult && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
+            options.Add(new(Kind.BuildShelter, pending.Access, 0.65, 2 + pending.Tier)
+            {
+                Group = group, Shelter = pending, Site = pending.Access,
+            });
+        if (Needs.Fatigue < 0.45 || Needs.Hunger >= Urgent || group.Beds == 0)
+            return;
+        double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), Life.Endurance);
+        int budget = Math.Clamp((int)Math.Floor((0.85 - Needs.Fatigue) / stepFatigue), 0, 10);
+        foreach (var cell in search.Within(budget))
+        {
+            if (!ResourceOpen(cell) || !group.Homes.Any(home => home.Complete && home.Access == cell))
+                continue;
+            options.Add(new(Kind.ShelterRest, cell, Needs.Fatigue + 0.12, 1.7) { Group = group, Site = cell });
+            break;
+        }
+    }
+
+    private Plan FindClearing(HumanSettlement group, HumanReachability search, HashSet<Vector2I> traffic)
+    {
+        if (group.Clearing.Count == 0)
+            return null;
+        int bestPriority = -1;
+        int bestIndex = int.MaxValue;
+        Plan best = null;
+        foreach (var (site, request) in group.Clearing)
+        {
+            bool tree = request.Resource == HumanResource.Tree;
+            if (request.Priority < bestPriority || (tree && !Inventory.HasAxe)
+                || !Inventory.HasWoodSpace(tree ? HumanInventory.ChopYield : 1) || !ResourceOpen(site)
+                || !_world.HasResource(request.Resource, site))
+                continue;
+            if (tree)
+                foreach (var offset in Cardinal)
+                    Consider(site + offset);
+            else
+                Consider(site);
+
+            void Consider(Vector2I stand)
+            {
+                if (traffic.Contains(stand) || Memory.IsBlocked(stand))
+                    return;
+                // Reachability is FIFO, so the earlier index wins ties between work sites.
+                int index = search.Within(26).IndexOf(stand);
+                if (index < 0 || (request.Priority == bestPriority && index >= bestIndex))
+                    return;
+                bestPriority = request.Priority;
+                bestIndex = index;
+                best = new(tree ? Kind.Chop : Kind.GatherWood, stand, 0.65, tree ? 16.0 / 12 : 1.6)
+                {
+                    Group = group, Site = site,
+                };
+            }
+        }
+        return best;
+    }
+
+    private void WeighWork(List<Plan> options, HumanSettlement group, HumanSettlement.Demand demand, int members, bool feeding)
+    {
+        var shortage = group.Shortfall;
+        for (int index = 0; index < options.Count; index++)
+        {
+            var plan = options[index];
+            HumanWork? task = plan.Kind switch
+            {
+                Kind.Gather or Kind.Hunt => HumanWork.Food,
+                Kind.Chop => HumanWork.Materials,
+                Kind.GatherWood when Inventory.HasAxe || Inventory.Wood >= 2 || group.BuildingWoodPriority(members) => HumanWork.Materials,
+                Kind.GatherStone when Inventory.HasAxe => HumanWork.Materials,
+                Kind.BuildShelter => HumanWork.Construction,
+                Kind.StockpileDeposit => HumanWork.Hauling,
+                _ => null,
+            };
+            if (task is not { } assignment || !group.WorkOpen(assignment))
+                continue;
+            var preference = plan.Kind != Kind.StockpileDeposit ? assignment
+                : plan.Transfer == HumanTransfer.DepositFood ? HumanWork.Food : HumanWork.Materials;
+            if ((plan.Kind == Kind.GatherStone || plan.Transfer == HumanTransfer.DepositStone) && shortage.Y == 0)
+                continue;
+            if ((plan.Kind is Kind.Chop or Kind.GatherWood || plan.Transfer == HumanTransfer.DepositWood)
+                && shortage.X == 0 && group.Shared.Wood >= 2)
+                continue;
+            double priority = demand.For(preference);
+            if (priority <= 0)
+                continue;
+            bool building = preference is HumanWork.Construction or HumanWork.Materials;
+            double weight = group.Beds > 0 && members >= group.Beds && building
+                && (preference == HumanWork.Construction || shortage != Vector2I.Zero) ? 0.50 : 0.34;
+            double aptitude = plan.Kind == Kind.Gather ? Life.Curiosity : Life.Endurance;
+            double ceiling = feeding && building ? 0.79 : 1;
+            options[index] = plan with
+            {
+                Group = group, Work = assignment,
+                Score = Math.Min(ceiling, plan.Score + weight * priority * aptitude * group.WorkPreference(preference)),
+            };
+        }
+    }
+
+    private static HumanResource? ResourceFor(Kind kind) => kind switch
+    {
+        Kind.Gather => HumanResource.Food, Kind.GatherWood => HumanResource.Wood, Kind.GatherStone => HumanResource.Stone,
+        _ => null,
+    };
+}
