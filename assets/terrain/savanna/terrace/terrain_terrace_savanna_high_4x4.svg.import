@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cvocgecdfatad"
-path="res://.godot/imported/terrain_terrace_savanna_high_4x4.svg-0fcadff93a091193c7d6026043ddcfc2.ctex"
+path="res://.godot/imported/terrain_terrace_savanna_high_4x4.svg-08b5f85e6919754b090533ed041825cc.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/terrain/terrain_terrace_savanna_high_4x4.svg"
-dest_files=["res://.godot/imported/terrain_terrace_savanna_high_4x4.svg-0fcadff93a091193c7d6026043ddcfc2.ctex"]
+source_file="res://assets/terrain/savanna/terrace/terrain_terrace_savanna_high_4x4.svg"
+dest_files=["res://.godot/imported/terrain_terrace_savanna_high_4x4.svg-08b5f85e6919754b090533ed041825cc.ctex"]
 
 [params]
 

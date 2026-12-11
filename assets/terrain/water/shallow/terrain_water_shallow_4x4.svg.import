@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dk48147ce73hf"
-path="res://.godot/imported/terrain_water_shallow_4x4.svg-f565ac30558a7f1a002c6505d60e225f.ctex"
+path="res://.godot/imported/terrain_water_shallow_4x4.svg-01db5e7b0e05b6e0c4438f249cefcf4a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/terrain/terrain_water_shallow_4x4.svg"
-dest_files=["res://.godot/imported/terrain_water_shallow_4x4.svg-f565ac30558a7f1a002c6505d60e225f.ctex"]
+source_file="res://assets/terrain/water/shallow/terrain_water_shallow_4x4.svg"
+dest_files=["res://.godot/imported/terrain_water_shallow_4x4.svg-01db5e7b0e05b6e0c4438f249cefcf4a.ctex"]
 
 [params]
 

@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bokhvt3ndujjr"
-path="res://.godot/imported/terrain_biome_desert_high.svg-60d916531700cd462fced647e08c73fe.ctex"
+path="res://.godot/imported/terrain_biome_desert_high.svg-263e193237552af4e7fc4f0443c8fc35.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/terrain/terrain_biome_desert_high.svg"
-dest_files=["res://.godot/imported/terrain_biome_desert_high.svg-60d916531700cd462fced647e08c73fe.ctex"]
+source_file="res://assets/terrain/desert/terrain_biome_desert_high.svg"
+dest_files=["res://.godot/imported/terrain_biome_desert_high.svg-263e193237552af4e7fc4f0443c8fc35.ctex"]
 
 [params]
 

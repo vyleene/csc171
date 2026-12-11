@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ix83gk7jqg2e"
-path="res://.godot/imported/terrain_water_very_deep_ripples_4x4.svg-6f3eb5cd0e2bf3bb51131891bcdcb0e3.ctex"
+path="res://.godot/imported/terrain_water_very_deep_ripples_4x4.svg-194aa46cdbf1186953680f6dd9d99a9a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/terrain/terrain_water_very_deep_ripples_4x4.svg"
-dest_files=["res://.godot/imported/terrain_water_very_deep_ripples_4x4.svg-6f3eb5cd0e2bf3bb51131891bcdcb0e3.ctex"]
+source_file="res://assets/terrain/water/very_deep/terrain_water_very_deep_ripples_4x4.svg"
+dest_files=["res://.godot/imported/terrain_water_very_deep_ripples_4x4.svg-194aa46cdbf1186953680f6dd9d99a9a.ctex"]
 
 [params]
 

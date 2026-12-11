@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://4r3p0t8moagk"
-path="res://.godot/imported/terrain_terrace_snow_low_4x4.svg-73eb507a9496cc78533c09966de594ab.ctex"
+path="res://.godot/imported/terrain_terrace_snow_low_4x4.svg-dfec284f41719b2c348b3f62f17836a1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/terrain/terrain_terrace_snow_low_4x4.svg"
-dest_files=["res://.godot/imported/terrain_terrace_snow_low_4x4.svg-73eb507a9496cc78533c09966de594ab.ctex"]
+source_file="res://assets/terrain/tundra/terrace/terrain_terrace_snow_low_4x4.svg"
+dest_files=["res://.godot/imported/terrain_terrace_snow_low_4x4.svg-dfec284f41719b2c348b3f62f17836a1.ctex"]
 
 [params]
 

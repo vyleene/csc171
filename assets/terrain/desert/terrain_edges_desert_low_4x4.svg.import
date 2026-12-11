@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://blde2j8mu1pt1"
-path="res://.godot/imported/terrain_edges_desert_low_4x4.svg-d8c702b63a76ae54af7636846ff164cb.ctex"
+path="res://.godot/imported/terrain_edges_desert_low_4x4.svg-f615b60b99c518a6c78b03b23a0a5ef8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/terrain/terrain_edges_desert_low_4x4.svg"
-dest_files=["res://.godot/imported/terrain_edges_desert_low_4x4.svg-d8c702b63a76ae54af7636846ff164cb.ctex"]
+source_file="res://assets/terrain/desert/terrain_edges_desert_low_4x4.svg"
+dest_files=["res://.godot/imported/terrain_edges_desert_low_4x4.svg-f615b60b99c518a6c78b03b23a0a5ef8.ctex"]
 
 [params]
 

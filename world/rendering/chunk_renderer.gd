@@ -1,0 +1,96 @@
+extends Node2D
+
+const RegionCatalog = preload("res://world/regions/region_catalog.gd")
+const GroundRenderer = preload("res://world/rendering/draw_chunk.gd")
+const PropRenderer = preload("res://world/rendering/draw_props.gd")
+const TILE_SIZE := GroundRenderer.TILE_SIZE
+const CHUNK_PIXELS := GroundRenderer.CHUNK_PIXELS
+
+class RenderedChunk:
+	var ground: TileMapLayer
+	var foliage: Node2D
+
+	func set_active(active: bool) -> void:
+		ground.visible = active
+		if foliage != null:
+			foliage.visible = active
+			foliage.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+
+	func plant_count() -> int:
+		return 0 if foliage == null else foliage.get_child_count()
+
+	func release() -> void:
+		ground.get_parent().remove_child(ground)
+		ground.queue_free()
+		if foliage != null:
+			foliage.get_parent().remove_child(foliage)
+			foliage.queue_free()
+
+@onready var _ocean: Sprite2D = $Backdrop
+@onready var _overview: Sprite2D = $Overview
+@onready var _ground: Node2D = $GroundLayers
+@onready var _foliage: Node2D = $PropLayers
+var _profiles: Array[Dictionary]
+var _overview_colors := PackedColorArray()
+var _overview_ocean: ImageTexture
+var _ground_renderer: GroundRenderer
+var _prop_renderer: PropRenderer
+
+
+func configure(catalog: RegionCatalog) -> void:
+	_profiles = catalog.profiles
+	_prop_renderer = PropRenderer.new(catalog.props)
+	_ocean.texture = RegionCatalog.DeepOcean.TEXTURE
+	_ocean.scale = Vector2.ONE * (float(TILE_SIZE) / GroundRenderer.FRAME_SIZE)
+	_overview.scale = Vector2.ONE * TILE_SIZE
+
+
+func overview_colors() -> PackedColorArray:
+	if _overview_colors.is_empty():
+		for profile in _profiles:
+			var texture: Texture2D = profile.TEXTURE
+			var sample := texture.get_image()
+			sample.resize(1, 1, Image.INTERPOLATE_TRILINEAR)
+			var tint: Color = profile.TINT
+			var color := sample.get_pixel(0, 0) * tint
+			color.a = 1.0
+			_overview_colors.append(color)
+			if texture == RegionCatalog.DeepOcean.TEXTURE:
+				var pixel := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+				pixel.fill(color)
+				_overview_ocean = ImageTexture.create_from_image(pixel)
+	return _overview_colors
+
+
+func set_overview(image: Image, origin: Vector2i) -> void:
+	_overview.texture = ImageTexture.create_from_image(image)
+	_overview.position = Vector2(origin * TILE_SIZE)
+
+
+func set_overview_active(active: bool) -> void:
+	_overview.visible = active
+	_ocean.texture = _overview_ocean if active else RegionCatalog.DeepOcean.TEXTURE
+
+
+func clear_overview() -> void:
+	set_overview_active(false)
+	_overview.texture = null
+
+
+func update_backdrop(viewport_world: Rect2) -> void:
+	var sheet_pixels := GroundRenderer.SHEET_COLUMNS * TILE_SIZE
+	_ocean.position = (viewport_world.position / sheet_pixels).floor() * sheet_pixels
+	_ocean.region_rect = Rect2(Vector2.ZERO, (viewport_world.end - _ocean.position) / _ocean.scale)
+
+
+func build(chunk: Vector2i, plan: Dictionary, full_detail: bool) -> RenderedChunk:
+	if _ground_renderer == null:
+		_ground_renderer = GroundRenderer.new(_profiles)
+	var rendered := RenderedChunk.new()
+	rendered.ground = _ground_renderer.build(chunk, plan.region_types, plan.tiles, _ground.global_transform)
+	_ground.add_child(rendered.ground)
+	rendered.foliage = _prop_renderer.build_chunk(plan.props, TILE_SIZE, full_detail)
+	if rendered.foliage != null:
+		rendered.foliage.position = rendered.ground.position
+		_foliage.add_child(rendered.foliage)
+	return rendered

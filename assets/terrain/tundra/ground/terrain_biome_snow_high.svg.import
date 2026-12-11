@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://crq46gpv4ewhk"
-path="res://.godot/imported/terrain_biome_snow_high.svg-056b0cb7e0d6150ab68e4efe7de14d9e.ctex"
+path="res://.godot/imported/terrain_biome_snow_high.svg-cd9cfe0d26f4a2044b0d0fee9674fdd6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/terrain/terrain_biome_snow_high.svg"
-dest_files=["res://.godot/imported/terrain_biome_snow_high.svg-056b0cb7e0d6150ab68e4efe7de14d9e.ctex"]
+source_file="res://assets/terrain/tundra/ground/terrain_biome_snow_high.svg"
+dest_files=["res://.godot/imported/terrain_biome_snow_high.svg-cd9cfe0d26f4a2044b0d0fee9674fdd6.ctex"]
 
 [params]
 

@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dd1oadppryfpr"
-path="res://.godot/imported/terrain_biome_savanna.svg-f0c8b6f6fd5b1de7b2b234c68e2a484b.ctex"
+path="res://.godot/imported/terrain_biome_savanna.svg-c5e2da7a47b3282e463a8bd83a5b40a2.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/terrain/terrain_biome_savanna.svg"
-dest_files=["res://.godot/imported/terrain_biome_savanna.svg-f0c8b6f6fd5b1de7b2b234c68e2a484b.ctex"]
+source_file="res://assets/terrain/savanna/ground/terrain_biome_savanna.svg"
+dest_files=["res://.godot/imported/terrain_biome_savanna.svg-c5e2da7a47b3282e463a8bd83a5b40a2.ctex"]
 
 [params]
 
