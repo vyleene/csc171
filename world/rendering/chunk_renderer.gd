@@ -9,6 +9,7 @@ const CHUNK_PIXELS := GroundRenderer.CHUNK_PIXELS
 class RenderedChunk:
 	var ground: TileMapLayer
 	var foliage: Node2D
+	var full_detail: bool
 
 	func set_active(active: bool) -> void:
 		ground.visible = active
@@ -39,6 +40,7 @@ var _prop_renderer: PropRenderer
 
 func configure(catalog: RegionCatalog) -> void:
 	_profiles = catalog.profiles
+	_ground_renderer = GroundRenderer.new(_profiles)
 	_prop_renderer = PropRenderer.new(catalog.props)
 	_ocean.texture = RegionCatalog.DeepOcean.TEXTURE
 	_ocean.scale = Vector2.ONE * (float(TILE_SIZE) / GroundRenderer.FRAME_SIZE)
@@ -67,14 +69,15 @@ func set_overview(image: Image, origin: Vector2i) -> void:
 	_overview.position = Vector2(origin * TILE_SIZE)
 
 
-func set_overview_active(active: bool) -> void:
-	_overview.visible = active
+func set_overview_active(active: bool, show_underlay := false) -> void:
+	# The overview can fill uncovered areas while detailed chunks stream in.
+	_overview.visible = active or show_underlay
 	_ocean.texture = _overview_ocean if active else RegionCatalog.DeepOcean.TEXTURE
-
-
-func clear_overview() -> void:
-	set_overview_active(false)
-	_overview.texture = null
+	# Hide the render groups without sending visibility changes to every
+	# TileMapLayer, which would tear down and rebuild their rendering quadrants.
+	RenderingServer.canvas_item_set_visible(_ground.get_canvas_item(), not active)
+	RenderingServer.canvas_item_set_visible(_foliage.get_canvas_item(), not active)
+	_foliage.process_mode = Node.PROCESS_MODE_DISABLED if active else Node.PROCESS_MODE_INHERIT
 
 
 func update_backdrop(viewport_world: Rect2) -> void:
@@ -84,9 +87,8 @@ func update_backdrop(viewport_world: Rect2) -> void:
 
 
 func build(chunk: Vector2i, plan: Dictionary, full_detail: bool) -> RenderedChunk:
-	if _ground_renderer == null:
-		_ground_renderer = GroundRenderer.new(_profiles)
 	var rendered := RenderedChunk.new()
+	rendered.full_detail = full_detail
 	rendered.ground = _ground_renderer.build(chunk, plan.region_types, plan.tiles, _ground.global_transform)
 	_ground.add_child(rendered.ground)
 	rendered.foliage = _prop_renderer.build_chunk(plan.props, TILE_SIZE, full_detail)

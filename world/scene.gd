@@ -17,6 +17,7 @@ const MAX_ZOOM := 2.0
 
 var _chunks: ChunkStream
 var _map := Rect2()
+var _view_dirty := false
 
 
 func _ready() -> void:
@@ -62,7 +63,13 @@ func _generate() -> void:
 
 func _process(_delta: float) -> void:
 	# Coalesce camera and resize changes into one render update per frame.
-	set_process(false)
+	if _view_dirty:
+		_view_dirty = false
+		_update_chunk_view()
+	set_process(_chunks.advance())
+
+
+func _update_chunk_view() -> void:
 	var viewport := get_viewport()
 	var canvas := viewport.get_canvas_transform()
 	var inverse := canvas.affine_inverse()
@@ -94,6 +101,7 @@ func _constrain_camera() -> void:
 	_camera.position = _camera.position.clamp(_map.position + half_view, _map.end - half_view)
 	_camera.offset = Vector2(0, -_map_viewport().position.y / (2.0 * _camera.zoom.y))
 	_camera.force_update_scroll()
+	_view_dirty = true
 	set_process(true)
 
 

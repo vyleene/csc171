@@ -4,6 +4,7 @@ const SHEET_COLUMNS := 4
 const SWAY_ANIMATION := &"sway"
 const SWAY_FPS := 0.5
 const SHARED_PALETTE := 0
+const MAX_ATLAS_SIZE := 2048
 # Keep the kind IDs aligned with VegetationDrawPlan.cs.
 enum Kind { GRASS, FORAGE, WOOD, DECOR, TREE, BRUSH, STONE }
 
@@ -19,7 +20,7 @@ const FALLEN_WOOD := [
 ]
 
 class Prop:
-	var textures: Array[Texture2D] = []
+	var textures: Array[AtlasTexture] = []
 	var sway: SpriteFrames
 	var height_range: Vector2
 	var reference_extent := 0.0
@@ -38,6 +39,7 @@ func _init(definitions: Array[Dictionary]) -> void:
 		_add_palette(Kind.DECOR, region_type, settings.GROUND_DECOR, false, true)
 		_add_palette(Kind.GRASS, region_type, settings.GRASS, true, true, settings.GRASS_SCALE)
 		_add_palette(Kind.FORAGE, region_type, settings.FORAGE, false, true)
+	_share_prop_texture()
 
 
 func configuration() -> Array[Dictionary]:
@@ -84,7 +86,7 @@ func _load_props(entries: Array, animated: bool, preserve_relative_size: bool, p
 	return props
 
 
-func _slice_sheet(sheet: Texture2D, animated: bool) -> Array[Texture2D]:
+func _slice_sheet(sheet: Texture2D, animated: bool) -> Array[AtlasTexture]:
 	var image := sheet.get_image()
 	var frame_size := Vector2i(sheet.get_size() / SHEET_COLUMNS)
 	var frame_bounds: Array[Rect2i] = []
@@ -98,7 +100,7 @@ func _slice_sheet(sheet: Texture2D, animated: bool) -> Array[Texture2D]:
 				shared_bounds = shared_bounds.merge(used) if shared_bounds.has_area() else used
 	if animated and not shared_bounds.has_area():
 		shared_bounds = Rect2i(Vector2i.ZERO, frame_size)
-	var textures: Array[Texture2D] = []
+	var textures: Array[AtlasTexture] = []
 	for y in range(SHEET_COLUMNS):
 		for x in range(SHEET_COLUMNS):
 			var bounds := shared_bounds if animated else frame_bounds[y * SHEET_COLUMNS + x]
@@ -110,3 +112,36 @@ func _slice_sheet(sheet: Texture2D, animated: bool) -> Array[Texture2D]:
 			texture.filter_clip = true
 			textures.append(texture)
 	return textures
+
+
+func _share_prop_texture() -> void:
+	# Y sorting interleaves different species. A common backing texture lets
+	# Godot batch them without changing which plant draws in front.
+	var sheets: Dictionary[Texture2D, int] = {}
+	var sizes := PackedVector2Array()
+	var frames: Array[AtlasTexture] = []
+	for palette: Array in _palettes.values():
+		for prop: Prop in palette:
+			for frame in prop.textures:
+				frames.append(frame)
+				if not sheets.has(frame.atlas):
+					sheets[frame.atlas] = sizes.size()
+					sizes.append(frame.atlas.get_size())
+	if sizes.is_empty():
+		return
+	var layout := Geometry2D.make_atlas(sizes)
+	var size := Vector2i(layout.size)
+	if maxi(size.x, size.y) > MAX_ATLAS_SIZE:
+		return
+	var offsets: PackedVector2Array = layout.points
+	var image := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+	for sheet: Texture2D in sheets:
+		var source := sheet.get_image()
+		if source.has_mipmaps() or source.is_compressed():
+			return
+		source.convert(Image.FORMAT_RGBA8)
+		image.blit_rect(source, Rect2i(Vector2i.ZERO, source.get_size()), Vector2i(offsets[sheets[sheet]]))
+	var atlas := ImageTexture.create_from_image(image)
+	for frame in frames:
+		frame.region = Rect2(frame.region.position + offsets[sheets[frame.atlas]], frame.region.size)
+		frame.atlas = atlas
