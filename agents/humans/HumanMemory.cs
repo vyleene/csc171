@@ -34,10 +34,10 @@ internal sealed class HumanMemory
 
     internal IEnumerable<Vector2I> Remembered(HumanResource resource, Vector2I origin, int limit)
     {
-        foreach (var (cell, _) in _resources[(int)resource])
+        foreach (var (cell, site) in _resources[(int)resource])
         {
             var offset = (cell - origin).Abs();
-            if (Math.Max(offset.X, offset.Y) <= limit && !IsBlocked(cell) && Remembers(resource, cell))
+            if (site.Available && Now - site.At <= 120 && Math.Max(offset.X, offset.Y) <= limit && !IsBlocked(cell))
                 yield return cell;
         }
     }
@@ -56,9 +56,9 @@ internal sealed class HumanMemory
         _threats.Add(id, (Now, position));
     }
 
-    internal List<Vector2> ActiveThreats()
+    internal void UpdateActiveThreats(List<Vector2> positions)
     {
-        List<Vector2> positions = [];
+        positions.Clear();
         for (int index = 0; index < _threats.Count;)
         {
             var sighting = _threats.GetAt(index).Value;
@@ -70,7 +70,6 @@ internal sealed class HumanMemory
                 index++;
             }
         }
-        return positions;
     }
 
     internal bool IsBlocked(Vector2I tile) => _blocked.TryGetValue(tile, out double until) && Now < until;

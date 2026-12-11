@@ -11,19 +11,22 @@ internal sealed class HumanMotion
 {
     private readonly GroundAnimalNavigation _terrain;
     private readonly GroundAnimalNavigation _safeTerrain;
+    private readonly Action<Vector2I, Vector2I> _onStepChanged;
     private IReadOnlyList<Vector2> _danger = [];
     private List<Vector2I> _route = [];
     private int _next;
     private float _speed;
     private GroundAnimalNavigation _routeTerrain;
 
-    internal HumanMotion(Vector2I start, Func<Vector2I, bool> walkable)
+    internal HumanMotion(Vector2I start, Func<Vector2I, bool> walkable,
+        Action<Vector2I, Vector2I> onStepChanged = null)
     {
         Position = Anchor(start);
         Tile = start;
         _terrain = new(walkable, _ => true);
-        _safeTerrain = new(cell => walkable(cell) && IsSafe(cell), _ => true);
+        _safeTerrain = new(cell => walkable(cell) && (!HasAvoidance || IsSafe(cell)), _ => true);
         _routeTerrain = _terrain;
+        _onStepChanged = onStepChanged;
     }
 
     internal Vector2 Position { get; private set; }
@@ -40,18 +43,29 @@ internal sealed class HumanMotion
 
     internal bool IsSafe(Vector2I tile)
     {
-        foreach (var center in _danger)
-            if (Anchor(tile).DistanceSquaredTo(center) <= 4.35 * 4.35)
+        var point = Anchor(tile);
+        for (int index = 0; index < _danger.Count; index++)
+            if (point.DistanceSquaredTo(_danger[index]) <= 4.35 * 4.35)
                 return false;
         return true;
     }
 
-    internal bool CanContact(Vector2 from, Vector2 to, double radius) =>
-        from.DistanceSquaredTo(to) <= radius * radius
-        && (Cell(from) == Cell(to) || _terrain.CanMove(Cell(from), Cell(to)));
+    internal bool CanContact(Vector2 from, Vector2 to, double radius)
+    {
+        if (from.DistanceSquaredTo(to) > radius * radius)
+            return false;
+        var source = Cell(from);
+        var target = Cell(to);
+        return source == target || _terrain.CanMove(source, target);
+    }
 
-    internal HumanReachability Search(bool avoidDanger = true) =>
-        SearchFrom(Tile, avoidDanger);
+    internal HumanReachability Search(bool avoidDanger = true, HumanReachability reuse = null)
+    {
+        if (reuse == null)
+            return SearchFrom(Tile, avoidDanger);
+        reuse.Reset(Tile, avoidDanger ? _safeTerrain : _terrain);
+        return reuse;
+    }
 
     internal HumanReachability SearchFrom(Vector2I tile, bool avoidDanger = true) =>
         new(tile, avoidDanger ? _safeTerrain : _terrain);
@@ -73,6 +87,7 @@ internal sealed class HumanMotion
         _next = 0;
         _speed = 0.8f * pace;
         _routeTerrain = search.Navigation;
+        _onStepChanged?.Invoke(Tile, Tile);
         return true;
 
         bool Valid(List<Vector2I> path)
@@ -105,8 +120,10 @@ internal sealed class HumanMotion
             FacesLeft = Position.X < previous.X;
         if (Position == waypoint)
         {
+            var old = Tile;
             Tile = next;
             _next++;
+            _onStepChanged?.Invoke(old, next);
         }
         return previous.DistanceTo(Position);
     }
@@ -118,8 +135,11 @@ internal sealed class HumanMotion
             _route.RemoveRange(_next + 1, _route.Count - _next - 1);
         else
         {
+            var oldTarget = StepTarget;
             _route.Clear();
             _next = 0;
+            if (oldTarget != Tile)
+                _onStepChanged?.Invoke(Tile, oldTarget);
         }
     }
 }

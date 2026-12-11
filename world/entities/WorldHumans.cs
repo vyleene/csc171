@@ -21,6 +21,9 @@ public sealed partial class WorldHumans : RefCounted
     private int _nextWildlifeId;
     private readonly HumanEnvironment _environment = null!;
     private readonly WorldAnimals _animals = null!;
+    private int[] _renderIds = [];
+    private Vector2[] _renderPositions = [];
+    private byte[] _renderPoses = [];
 
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals)
     {
@@ -28,6 +31,7 @@ public sealed partial class WorldHumans : RefCounted
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
         _environment = new(animals.IsWalkable, humanSeed)
         {
+            SuppliesMaterials = false,
             HasResource = (kind, tile) => kind == HumanResource.Food && animals.Ground.HasForage(tile),
             TakeResource = (kind, tile) => kind == HumanResource.Food && animals.Ground.TryTakeForage(tile)
                 ? "food_forage_berries" : null,
@@ -50,52 +54,64 @@ public sealed partial class WorldHumans : RefCounted
 
     public Batch GetRenderState()
     {
-        var living = _environment.Humans.Where(human => human.Death == HumanDeath.None).ToArray();
-        var ids = new long[living.Length];
-        var artIds = new long[living.Length];
-        var positions = new Vector2[living.Length];
-        var facing = new byte[living.Length];
-        var clips = new string[living.Length];
-        for (int index = 0; index < living.Length; index++)
+        int count = 0;
+        var humans = _environment.Humans;
+        for (int index = 0; index < humans.Count; index++)
         {
-            var human = living[index];
-            ids[index] = human.Id;
-            artIds[index] = HumanEntityProfile.ArtId(human.Life.Stage, human.Female);
-            positions[index] = human.Motion.Position;
-            facing[index] = human.Motion.FacesLeft ? (byte)1 : (byte)0;
-            clips[index] = Clip(human);
+            var human = humans[index];
+            if (human.Death != HumanDeath.None)
+                continue;
+            if (count == _renderIds.Length)
+            {
+                int capacity = Math.Max(8, count * 2);
+                Array.Resize(ref _renderIds, capacity);
+                Array.Resize(ref _renderPositions, capacity);
+                Array.Resize(ref _renderPoses, capacity);
+            }
+
+            var stage = human.Life.Stage;
+            _renderIds[count] = human.Id;
+            _renderPositions[count] = human.Motion.Position;
+            // Low 3 bits: art variant. Next 4: animation. High bit: facing left.
+            _renderPoses[count] = (byte)(HumanEntityProfile.ArtId(stage, human.Female)
+                | ((int)Clip(human, stage) << 3) | (human.Motion.FacesLeft ? 128 : 0));
+            count++;
         }
+        // Godot copies these buffers into packed arrays; count excludes spare capacity.
+        using var ids = Variant.CreateFrom(_renderIds);
+        using var positions = Variant.CreateFrom(_renderPositions);
+        using var poses = Variant.CreateFrom(_renderPoses);
         return new()
         {
-            ["count"] = living.Length, ["ids"] = ids, ["art_ids"] = artIds, ["positions"] = positions,
-            ["facing"] = facing, ["clips"] = clips, ["art"] = _art, ["species_name"] = HumanEntityProfile.Name,
+            ["count"] = count, ["ids"] = ids, ["positions"] = positions, ["poses"] = poses,
+            ["art"] = _art, ["species_name"] = HumanEntityProfile.Name,
         };
     }
 
-    private static string Clip(HumanAgent human)
+    private static HumanClip Clip(HumanAgent human, HumanStage stage)
     {
         if (human.Motion.IsMoving)
             return human.Action switch
             {
-                Kind.Flee => "flee",
-                Kind.Hunt when human.IsPursuing => "flee",
-                Kind.StockpileDeposit when human.Life.Stage == HumanStage.Adult => "carry",
-                _ => "move",
+                Kind.Flee => HumanClip.Flee,
+                Kind.Hunt when human.IsPursuing => HumanClip.Flee,
+                Kind.StockpileDeposit when stage == HumanStage.Adult => HumanClip.Carry,
+                _ => HumanClip.Move,
             };
         return human.Action switch
         {
-            Kind.Rest or Kind.ShelterRest => "rest",
-            Kind.Gather or Kind.GatherWood when human.IsWorking => "gather",
-            Kind.GatherStone when human.IsWorking => "gather_stone",
-            Kind.CraftAxe when human.IsWorking => "craft_axe",
-            Kind.Chop when human.IsWorking => "chop",
-            Kind.Eat when human.IsWorking => "eat",
-            Kind.OfferFood => "give",
-            Kind.ReceiveFood => "receive",
-            Kind.Hunt when human.IsWorking => "hunt",
-            Kind.StockpileDeposit or Kind.StockpileWithdraw when human.IsWorking => "stockpile",
-            Kind.BuildShelter when human.IsWorking => "build",
-            _ => "idle",
+            Kind.Rest or Kind.ShelterRest => HumanClip.Rest,
+            Kind.Gather or Kind.GatherWood when human.IsWorking => HumanClip.Gather,
+            Kind.GatherStone when human.IsWorking => HumanClip.GatherStone,
+            Kind.CraftAxe when human.IsWorking => HumanClip.CraftAxe,
+            Kind.Chop when human.IsWorking => HumanClip.Chop,
+            Kind.Eat when human.IsWorking => HumanClip.Eat,
+            Kind.OfferFood => HumanClip.Give,
+            Kind.ReceiveFood => HumanClip.Receive,
+            Kind.Hunt when human.IsWorking => HumanClip.Hunt,
+            Kind.StockpileDeposit or Kind.StockpileWithdraw when human.IsWorking => HumanClip.Stockpile,
+            Kind.BuildShelter when human.IsWorking => HumanClip.Build,
+            _ => HumanClip.Idle,
         };
     }
 

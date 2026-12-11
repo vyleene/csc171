@@ -36,6 +36,25 @@ Robins and songbirds use the same Utility AI and FSM primitives with a separate 
 
 Each live species has its own file in [world/entities/profiles](./world/entities/profiles). Edit the species’ display name, preferred habitats, adult and juvenile size, or overrides for movement, needs, and lifecycle. Predators such as the [lion](./world/entities/profiles/LionProfile.cs) also declare which species they hunt and their hunt settings. Shared defaults and units are in [EntityProfile.cs](./world/entities/profiles/EntityProfile.cs): durations are in seconds, speeds in tiles per second, and art heights are relative to one tile. Rebuild and regenerate the world to apply changes. Preferred habitat controls spawning, ordinary roaming, and breeding; it does not make blocked terrain walkable.
 
+### Human simulation stress test
+
+From the project directory, build the C# assembly and run the headless test scene:
+
+```sh
+dotnet build
+godot --headless res://tests/HumanStressCheck.tscn
+```
+
+The test spawns 300 and 600 humans on the same seeded map. After warmup, it reports mean and 95th-percentile human simulation tick time, managed allocations, and a final-state fingerprint. Wildlife advances between measurements; rendering and world generation are not timed.
+
+To measure the CPU cost of preparing human render state and updating sprites separately, run:
+
+```sh
+godot --headless res://tests/HumanStressCheck.tscn -- --render
+```
+
+This mode runs the production sprite renderer and checks the sprite count, positions, facing, and animation frames. It does not measure GPU drawing or frame rate.
+
 ## Planned development
 
 - Build on the world model to simulate human settlements and civilizations.

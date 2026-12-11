@@ -47,6 +47,16 @@ public partial class HumanWorldCheck : Node
                 "Human sprites did not follow simulation motion while chunk streaming was idle.");
             Check(sprite.Animation == "move" && sprite.SpriteFrames.GetFrameCount("move") == 16,
                 "The moving human did not play the walk animation.");
+            sprite.SetFrameAndProgress(7, 0.5f);
+            float walkScale = sprite.Scale.X;
+            using (var walking = world.GetRenderState())
+            {
+                layer.Call("sync", walking, tileSize * 2);
+                Check(sprite.Frame == 7 && Mathf.IsEqualApprox(sprite.FrameProgress, 0.5f)
+                    && Mathf.IsEqualApprox(sprite.Scale.X, walkScale * 2),
+                    "Refreshing the same pose at a new tile size restarted the animation or kept the old scale.");
+                layer.Call("sync", walking, tileSize);
+            }
 
             var child = new HumanAgent(world.Environment, spawns[0], 19, HumanLife.AdultAge - 0.01, female: true);
             layer.Call("sync", world.GetRenderState(), tileSize);
@@ -59,13 +69,21 @@ public partial class HumanWorldCheck : Node
                 "Maturing did not update the existing sprite to adult art.");
 
             var elder = new HumanAgent(world.Environment, spawns[0], 20, HumanLife.MaximumAge - 0.01);
-            layer.Call("sync", world.GetRenderState(), tileSize);
+            using var beforeDeath = world.GetRenderState();
+            layer.Call("sync", beforeDeath, tileSize);
             var elderSprite = Find(elder);
             var elderFrame = (AtlasTexture)elderSprite.SpriteFrames.GetFrameTexture("idle", 0);
             Check(elderFrame.Atlas.ResourcePath.Contains("/elders/"), "Elder art was not used.");
             world.Advance(0.02);
-            layer.Call("sync", world.GetRenderState(), tileSize);
-            Check(elderSprite.GetParent() == null, "A dead human's sprite remained on the map.");
+            var newcomer = new HumanAgent(world.Environment, spawns[0], 21);
+            using var afterDeath = world.GetRenderState();
+            layer.Call("sync", afterDeath, tileSize);
+            Check(elderSprite.GetParent() == null && Find(newcomer).GetParent() == layer
+                && layer.GetChildCount() == afterDeath["count"].AsInt32(),
+                "The renderer did not replace a dead human with a new arrival at the same population size.");
+            int last = beforeDeath["count"].AsInt32() - 1;
+            Check(beforeDeath["ids"].AsInt32Array()[last] == elder.Id && afterDeath["ids"].AsInt32Array()[last] == newcomer.Id,
+                "Reusing packing buffers changed an earlier snapshot.");
 
             double previousAge = founder.Life.Age;
             Generate();

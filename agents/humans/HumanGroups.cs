@@ -84,15 +84,14 @@ internal sealed class HumanGroups
     {
         var companion = second.Motion.Search().Within(12).ToArray().ToHashSet();
         var middle = first.Motion.Position.Lerp(second.Motion.Position, 0.5f);
-        var occupied = world.Traffic(first);
-        occupied.Add(first.Motion.Tile);
         var usedSites = members.Where(member => member.Settlement != null)
             .Select(member => member.Settlement.Stockpile).ToHashSet();
         Vector2I? best = null;
         double bestCost = double.PositiveInfinity;
         foreach (var cell in first.Motion.Search().Within(4)[1..])
         {
-            if (!companion.Contains(cell) || occupied.Contains(cell) || usedSites.Contains(cell) || !world.StockpileSiteOpen(cell))
+            if (!companion.Contains(cell) || world.HasTraffic(cell, first) || cell == first.Motion.Tile
+                || usedSites.Contains(cell) || !world.StockpileSiteOpen(cell))
                 continue;
             double cost = _sites.ContainsKey(cell) ? -1
                 : HumanMotion.Anchor(cell).DistanceTo(middle) + SupplyCost(world, first, cell);

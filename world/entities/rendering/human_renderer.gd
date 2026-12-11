@@ -2,10 +2,20 @@ extends Node2D
 
 const SpriteSheets = preload("res://world/entities/rendering/animal_sprite_sheets.gd")
 const Atlas = preload("res://world/entities/rendering/sprite_sheet_atlas.gd")
-const EntitySprites = preload("res://world/entities/rendering/animal_sprites.gd")
 
-var _sprites := EntitySprites.new()
+# Packed pose layout from WorldHumans.GetRenderState().
+const ART_MASK := 7
+const CLIP_MASK := 15
+const FLIP_MASK := 128
+
+var _sprites: Dictionary[int, HumanSprite] = {}
 var _art: Dictionary[int, HumanArt] = {}
+var _tile_size := 0.0
+
+
+class HumanSprite extends AnimatedSprite2D:
+	var pose := -1
+	var synced_position := Vector2.INF
 
 
 class HumanArt:
@@ -13,21 +23,30 @@ class HumanArt:
 	var foot_offsets: Dictionary[StringName, float] = {}
 	var scale_in_tiles := 1.0
 	var _clips: Dictionary
+	var _loaded: Dictionary[int, StringName] = {}
 
 	func _init(profile: Dictionary) -> void:
 		frames.remove_animation(&"default")
 		_clips = profile.clips
-		var idle_height := add_clip(&"idle")
+		var idle_height := _add_clip(0)
 		if idle_height > 0:
 			scale_in_tiles = SpriteSheets.DETAIL_SCALE * profile.height_in_tiles / idle_height
 
-	func add_clip(clip: StringName) -> int:
-		if frames.has_animation(clip) or not _clips.has(clip):
+	func resolve_clip(clip_id: int) -> StringName:
+		if not _loaded.has(clip_id):
+			_add_clip(clip_id)
+		return _loaded[clip_id]
+
+	func _add_clip(clip_id: int) -> int:
+		_loaded[clip_id] = &"idle"
+		if not _clips.has(clip_id):
 			return 0
-		var info: Dictionary = _clips[clip]
+		var info: Dictionary = _clips[clip_id]
 		var sheet := load(info.path) as Texture2D
 		if sheet == null:
 			return 0
+		var clip := StringName(info.name)
+		_loaded[clip_id] = clip
 		var bounds := Atlas.add_sheet(frames, clip, sheet, info.fps, SpriteSheets.SHEET_SIDE)
 		frames.set_animation_loop_mode(clip, SpriteFrames.LOOP_LINEAR if info.loop else SpriteFrames.LOOP_NONE)
 		var height := sheet.get_height() / SpriteSheets.SHEET_SIDE
@@ -37,39 +56,77 @@ class HumanArt:
 
 func clear() -> void:
 	# A new generation can reuse local IDs, but never the previous world's nodes.
-	_sprites.remove_missing(self, PackedInt64Array(), 0)
+	for sprite in _sprites.values():
+		remove_child(sprite)
+		sprite.queue_free()
+	_sprites.clear()
 
 
 func sync(batch: Dictionary, tile_size: float) -> void:
-	var ids: PackedInt64Array = batch.ids
-	var art_ids: PackedInt64Array = batch.art_ids
+	var ids: PackedInt32Array = batch.ids
 	var positions: PackedVector2Array = batch.positions
-	var facing: PackedByteArray = batch.facing
-	var clips: PackedStringArray = batch.clips
+	var poses: PackedByteArray = batch.poses
 	var profiles: Dictionary = batch.art
 	var count: int = batch.count
+	var resized := _tile_size != tile_size
+	_tile_size = tile_size
 	for index in count:
-		var art_id := art_ids[index]
-		var art: HumanArt = _art.get(art_id)
-		if art == null:
-			art = HumanArt.new(profiles[art_id])
-			_art[art_id] = art
-		if not art.frames.has_animation(&"idle"):
-			continue
+		var id := ids[index]
+		var pose := poses[index]
 		var position := positions[index] * tile_size
-		var sprite := _sprites.show_sprite(self, ids[index], position, batch.species_name, true) as AnimatedSprite2D
-		sprite.set_meta(&"human_id", ids[index])
-		sprite.position = position
-		sprite.flip_h = facing[index] != 0
-		var clip := StringName(clips[index])
-		art.add_clip(clip)
-		if not art.frames.has_animation(clip):
-			clip = &"idle"
-		var changed_art := sprite.sprite_frames != art.frames
-		if changed_art:
-			sprite.sprite_frames = art.frames
-			sprite.scale = Vector2.ONE * (art.scale_in_tiles * tile_size)
-		if changed_art or sprite.animation != clip:
+		var sprite: HumanSprite = _sprites.get(id)
+		if sprite == null or sprite.pose != pose or resized:
+			sprite = _apply_pose(sprite, id, pose, profiles, batch.species_name, resized)
+			if sprite == null:
+				continue
+		if sprite.synced_position != position:
+			sprite.synced_position = position
+			sprite.position = position
+	_remove_missing(ids, count)
+
+
+func _apply_pose(sprite: HumanSprite, id: int, pose: int, profiles: Dictionary, species_name: String, resized: bool) -> HumanSprite:
+	var art_id := pose & ART_MASK
+	var art: HumanArt = _art.get(art_id)
+	if art == null:
+		art = HumanArt.new(profiles[art_id])
+		_art[art_id] = art
+	if not art.frames.has_animation(&"idle"):
+		return sprite
+
+	var changed := pose ^ sprite.pose if sprite != null else -1
+	if sprite == null:
+		sprite = HumanSprite.new()
+		sprite.set_meta(&"human_id", id)
+		sprite.set_meta(&"species_name", species_name)
+		_sprites[id] = sprite
+		add_child(sprite)
+	if changed & ART_MASK:
+		sprite.sprite_frames = art.frames
+	if changed & ART_MASK or resized:
+		sprite.scale = Vector2.ONE * (art.scale_in_tiles * _tile_size)
+	if changed & FLIP_MASK:
+		sprite.flip_h = (pose & FLIP_MASK) != 0
+	if changed & (ART_MASK | (CLIP_MASK << 3)):
+		var clip := art.resolve_clip((pose >> 3) & CLIP_MASK)
+		if changed & ART_MASK or sprite.animation != clip:
 			sprite.play(clip)
 			sprite.offset = Vector2(0, art.foot_offsets[clip])
-	_sprites.remove_missing(self, ids, count)
+	sprite.pose = pose
+	return sprite
+
+
+func _remove_missing(ids: PackedInt32Array, count: int) -> void:
+	# New IDs are added first, so equal counts also handle same-tick births and deaths.
+	if _sprites.size() == count:
+		return
+	var seen: Dictionary[int, bool] = {}
+	for index in count:
+		seen[ids[index]] = true
+	for id in _sprites.keys():
+		if seen.has(id):
+			continue
+		var sprite := _sprites[id]
+		_sprites.erase(id)
+		remove_child(sprite)
+		sprite.queue_free()

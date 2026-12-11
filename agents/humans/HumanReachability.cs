@@ -6,16 +6,32 @@ using Kinfield.Simulation;
 namespace Kinfield.People;
 
 // One incremental FIFO search can supply near/far choices and their routes.
-internal sealed class HumanReachability(Vector2I origin, GroundAnimalNavigation navigation)
+internal sealed class HumanReachability
 {
-    private readonly List<Vector2I> _cells = [origin];
-    private readonly Dictionary<Vector2I, Vector2I> _parents = new() { [origin] = origin };
-    private readonly List<int> _layerEnds = [1];
+    private readonly List<Vector2I> _cells = [];
+    private readonly Dictionary<Vector2I, Vector2I> _parents = [];
+    private readonly List<int> _layerEnds = [];
     private int _cursor;
     private bool _exhausted;
 
-    internal Vector2I Origin => origin;
-    internal GroundAnimalNavigation Navigation => navigation;
+    internal HumanReachability(Vector2I origin, GroundAnimalNavigation navigation) => Reset(origin, navigation);
+
+    internal Vector2I Origin { get; private set; }
+    internal GroundAnimalNavigation Navigation { get; private set; }
+
+    internal void Reset(Vector2I origin, GroundAnimalNavigation navigation)
+    {
+        Origin = origin;
+        Navigation = navigation;
+        _cursor = 0;
+        _exhausted = false;
+        _cells.Clear();
+        _cells.Add(origin);
+        _parents.Clear();
+        _parents.Add(origin, origin);
+        _layerEnds.Clear();
+        _layerEnds.Add(1);
+    }
 
     internal ReadOnlySpan<Vector2I> Within(int steps)
     {
@@ -30,7 +46,7 @@ internal sealed class HumanReachability(Vector2I origin, GroundAnimalNavigation 
         if (!_parents.ContainsKey(destination))
             return [];
         List<Vector2I> route = [];
-        for (var cell = destination; cell != origin; cell = _parents[cell])
+        for (var cell = destination; cell != Origin; cell = _parents[cell])
         {
             route.Add(cell);
             if (route.Count > steps)
@@ -50,7 +66,7 @@ internal sealed class HumanReachability(Vector2I origin, GroundAnimalNavigation 
             while (_cursor < end)
             {
                 var from = _cells[_cursor++];
-                foreach (var next in neighbors[..navigation.Neighbors(from, neighbors)])
+                foreach (var next in neighbors[..Navigation.Neighbors(from, neighbors)])
                     if (_parents.TryAdd(next, from))
                         _cells.Add(next);
                 // Finish visiting siblings before stopping so this search can be resumed.

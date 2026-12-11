@@ -19,7 +19,9 @@ internal sealed partial class HumanAgent
     }
 
     private readonly Dictionary<HumanAgent, Relationship> _relationships = [];
+    private readonly List<HumanAgent> _neighbors = [];
     private HashSet<HumanAgent> _nearby = [];
+    private HashSet<HumanAgent> _visible = [];
     private double _nextScan;
 
     private bool CanPause => !HasThreat && Death == HumanDeath.None && Needs.Fatigue < Urgent;
@@ -41,13 +43,20 @@ internal sealed partial class HumanAgent
 
     private bool IsDependent(HumanAgent other) => other.Life.Stage == HumanStage.Child
         && (other.Parents.Contains(this) || other.FindGuardian() == this);
-    private bool HasHungryDependent() => _world.Humans.Any(other => IsDependent(other)
-        && CanCare && other.FindGuardian() == this && other.Death == HumanDeath.None && !other.HasThreat
-        && other.Inventory.Food == 0 && other.Needs.Hunger >= GatherAt
-        && Motion.Position.DistanceSquaredTo(other.Motion.Position) <= 36);
+    private bool HasHungryDependent()
+    {
+        if (!CanCare)
+            return false;
+        _world.FindNearby(Motion.Position, 6, _neighbors);
+        foreach (var other in _neighbors)
+            if (!other.HasThreat && other.Inventory.Food == 0 && other.Needs.Hunger >= GatherAt
+                && other.FindGuardian() == this)
+                return true;
+        return false;
+    }
 
-    private int HandoffReserve(HumanAgent recipient) => IsDependent(recipient)
-        && recipient.Inventory.Food == 0 && Needs.Hunger < 0.5 * GatherAt && recipient.FindGuardian() == this
+    private int HandoffReserve(HumanAgent recipient) =>
+        recipient.Inventory.Food == 0 && Needs.Hunger < 0.5 * GatherAt && recipient.FindGuardian() == this
         ? 0 : HumanSettlement.FoodReserve;
 
     private bool CanOffer(HumanAgent other, bool starting) => other != this && Life.Stage == HumanStage.Adult
@@ -58,8 +67,11 @@ internal sealed partial class HumanAgent
 
     private bool AddFoodOffers(List<Plan> options)
     {
+        if (Life.Stage != HumanStage.Adult || !CanPause || Needs.Hunger >= 0.45 || Inventory.Food == 0)
+            return false;
         bool feeding = false;
-        foreach (var recipient in _world.Humans)
+        _world.FindNearby(Motion.Position, 1.5f, _neighbors);
+        foreach (var recipient in _neighbors)
         {
             if (!CanOffer(recipient, starting: true))
                 continue;
@@ -94,13 +106,13 @@ internal sealed partial class HumanAgent
         if (Memory.Now < _nextScan)
             return;
         _nextScan = Memory.Now + 0.5;
-        HashSet<HumanAgent> visible = [];
-        foreach (var other in _world.Humans)
+        _visible.Clear();
+        _world.FindNearby(Motion.Position, 4, _neighbors);
+        foreach (var other in _neighbors)
         {
-            if (other == this || other.Death != HumanDeath.None
-                || Motion.Position.DistanceSquaredTo(other.Motion.Position) > 16)
+            if (other == this)
                 continue;
-            visible.Add(other);
+            _visible.Add(other);
             var bond = RelationshipWith(other);
             if (!CanGreet || !other.CanGreet)
                 continue;
@@ -111,7 +123,7 @@ internal sealed partial class HumanAgent
             Greet(bond, Memory.Now, childhood);
             Greet(reciprocal, other.Memory.Now, childhood);
         }
-        _nearby = visible;
+        (_nearby, _visible) = (_visible, _nearby);
     }
 
     private static bool GreetingDue(Relationship bond, double now, bool childhood) =>

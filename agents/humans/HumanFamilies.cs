@@ -53,13 +53,10 @@ internal sealed class HumanFamilies(int seed)
             if (home == null)
                 continue;
 
-            var occupied = world.Traffic(mother);
-            occupied.Add(mother.Motion.Tile);
-            occupied.Add(mother.Motion.StepTarget);
             var search = mother.Motion.SearchFrom(home.Access);
             List<Vector2I> birthTiles = [];
             foreach (var tile in search.Within(2)[1..])
-                if (!occupied.Contains(tile) && world.BirthSiteOpen(tile))
+                if (!world.HasTraffic(tile) && world.BirthSiteOpen(tile))
                     birthTiles.Add(tile);
             if (birthTiles.Count < MaxBirthSize)
                 continue;

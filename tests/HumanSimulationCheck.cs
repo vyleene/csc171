@@ -18,6 +18,7 @@ public partial class HumanSimulationCheck : Node
         try
         {
             CheckMotion();
+            CheckPopulationSpace();
             CheckRoamAndEscape();
             CheckForagingAndClaims();
             CheckRememberedForage();
@@ -89,6 +90,41 @@ public partial class HumanSimulationCheck : Node
         for (int tick = 0; tick < 121; tick++)
             first.Advance(0.1);
         Check(!first.Motion.HasAvoidance, "Threat memory did not expire.");
+    }
+
+    private static void CheckPopulationSpace()
+    {
+        var world = new HumanEnvironment(InBounds);
+        var start = new Vector2I(-5, 0);
+        var target = start + Vector2I.Right;
+        var mover = new HumanAgent(world, start, 1);
+        var stationary = new HumanAgent(world, start, 2);
+        Check(world.HasTraffic(start, mover) && world.HasTraffic(start, stationary),
+            "Excluding an agent hid another occupant on the same tile.");
+        Check(mover.Motion.Travel(target, 1, mover.Motion.Search()) && world.HasTraffic(target),
+            "A planned step did not reserve its target tile.");
+        mover.Motion.Cancel();
+        Check(!world.HasTraffic(target), "Cancelling at the anchor did not release the target tile.");
+        Check(mover.Motion.Travel(target, 1, mover.Motion.Search()), "The cancelled step could not be retried.");
+        mover.Motion.Advance(0.9);
+        mover.Motion.Cancel();
+        Check(world.HasTraffic(target), "Cancelling in flight released the required landing tile.");
+        List<HumanAgent> nearby = [];
+        world.FindNearby(new Vector2(0, 0.625f), 4, nearby);
+        Check(nearby.SequenceEqual(new[] { mover }), "An in-flight agent was missed across a negative bucket boundary.");
+        mover.Motion.Advance(0.6);
+        world.FindNearby(mover.Motion.Position, 4, nearby);
+        Check(nearby.SequenceEqual(new[] { mover, stationary }) && !world.HasTraffic(start, stationary),
+            "Crossing a bucket boundary changed encounter order or left stale traffic.");
+
+        var elder = new HumanAgent(world, target, 3, HumanLife.MaximumAge - 0.05);
+        var next = target + Vector2I.Right;
+        Check(elder.Motion.Travel(next, 1, elder.Motion.Search()), "The elder could not plan its step.");
+        elder.Advance(0.1);
+        world.FindNearby(mover.Motion.Position, 4, nearby);
+        Check(!world.HasTraffic(next) && !world.HasTraffic(target, mover) && world.HasTraffic(target, elder)
+            && !nearby.Contains(elder),
+            "Death did not clear the agent's own occupancy and social entry.");
     }
 
     private static void CheckForagingAndClaims()

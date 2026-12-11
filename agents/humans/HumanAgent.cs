@@ -22,7 +22,8 @@ internal sealed partial class HumanAgent
     private readonly List<Vector2I> _recentSectors = [];
     private Vector2 _roamHeading;
     private Vector2I? _lastObserved;
-    private List<HumanSighting> _threats = [];
+    private readonly List<HumanSighting> _threats = [];
+    private readonly List<Vector2> _avoidance = [];
     private (HumanResource Kind, Vector2I Tile, double Until)? _resume;
     private double _huntRetryAt;
     private HumanAgent _incomingFood;
@@ -36,7 +37,7 @@ internal sealed partial class HumanAgent
         double curiosity = 0.85 + 0.30 * _random.NextDouble();
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
         Life = new(age, curiosity, 0.90 + 0.20 * _random.NextDouble());
-        Motion = new(start, world.Walkable);
+        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target));
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
         Id = world.Register(this);
@@ -89,6 +90,7 @@ internal sealed partial class HumanAgent
     private void Die(HumanDeath cause)
     {
         Death = cause;
+        _world.RemoveFromSpace(this);
         Finish(HumanActionStatus.Cancelled);
         _incomingFood = null;
     }
@@ -106,15 +108,27 @@ internal sealed partial class HumanAgent
         if (Motion.AtAnchor && _lastObserved != Motion.Tile)
         {
             _lastObserved = Motion.Tile;
-            foreach (var resource in Gatherable)
-                ObserveResource(resource, Motion.Tile);
+            ObserveResource(HumanResource.Food, Motion.Tile);
+            if (_world.SuppliesMaterials)
+            {
+                ObserveResource(HumanResource.Wood, Motion.Tile);
+                ObserveResource(HumanResource.Stone, Motion.Tile);
+            }
         }
-        _threats = _world.Threats(Motion.Position)
-            .Where(threat => Motion.Position.DistanceSquaredTo(threat.Position) <= 16).ToList();
-        foreach (var threat in _threats)
+        var position = Motion.Position;
+        _threats.Clear();
+        foreach (var threat in _world.Threats(position))
+        {
+            if (position.DistanceSquaredTo(threat.Position) > 16)
+                continue;
+            _threats.Add(threat);
             Memory.ObserveThreat(threat.Id, threat.Position);
+        }
         if (HasThreat || Motion.HasAvoidance)
-            Motion.Avoid(Memory.ActiveThreats());
+        {
+            Memory.UpdateActiveThreats(_avoidance);
+            Motion.Avoid(_avoidance);
+        }
     }
 
     private void ChooseAndAct(double delta)
@@ -142,8 +156,16 @@ internal sealed partial class HumanAgent
             Finish(HumanActionStatus.Cancelled);
 
         if (_active == null && !Motion.IsMoving)
+            ChooseAction();
+        if (_active != null && TickAction(_active, delta) is { } status)
+            Finish(status);
+    }
+
+    private void ChooseAction()
+    {
+        var search = _world.RentDecisionSearch(Motion, !HasThreat);
+        try
         {
-            var search = Motion.Search(!HasThreat);
             var idle = new Plan(HumanActionKind.Idle, Motion.Tile, 0.06, HasThreat ? 0.4 : 0.9);
             List<Plan> options = [idle];
             if (HasThreat)
@@ -155,8 +177,10 @@ internal sealed partial class HumanAgent
                 _resume = null;
             Start(selected, search);
         }
-        if (_active != null && TickAction(_active, delta) is { } status)
-            Finish(status);
+        finally
+        {
+            _world.ReturnDecisionSearch(search);
+        }
     }
 
     private bool ShouldInterrupt(ActionState action)

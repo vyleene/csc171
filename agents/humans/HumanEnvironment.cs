@@ -13,13 +13,18 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     private readonly Dictionary<Vector2I, HumanAgent> _sites = [];
     private readonly Dictionary<int, HumanAgent> _hunters = [];
     private readonly List<HumanAgent> _humans = [];
+    private readonly Dictionary<Vector2I, int> _traffic = [];
+    private readonly Dictionary<Vector2I, List<HumanAgent>> _neighborhoods = [];
     private readonly HumanFamilies _families = new(seed);
     private readonly HumanGroups _groups = new();
+    private HumanReachability _decisionSearch;
     private double _time;
 
     internal IReadOnlyList<HumanAgent> Humans => _humans;
     internal Func<Vector2I, bool> Walkable { get; } = walkable;
     internal Func<HumanResource, Vector2I, bool> HasResource { get; init; } = (_, _) => false;
+    // Food-only adapters do not need to probe every reachable tile for materials.
+    internal bool SuppliesMaterials { get; init; } = true;
     // A successful take returns the food kind or a nonempty material marker.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
@@ -33,6 +38,9 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     {
         int id = _humans.Count;
         _humans.Add(human);
+        var tile = human.Motion.Tile;
+        AddNeighbor(Bucket(tile), human);
+        ChangeTraffic(tile, 1);
         return id;
     }
 
@@ -41,7 +49,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
         if (delta <= 0)
             return;
         _time += delta;
-        foreach (var human in Humans)
+        foreach (var human in _humans)
             human.Advance(delta);
         if (StockpileSiteOpen != null)
             _groups.Advance(this, _families, _time);
@@ -57,16 +65,96 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal bool ClaimPrey(int id, HumanAgent actor) => _hunters.TryAdd(id, actor);
     internal void ReleasePrey(int id) => _hunters.Remove(id);
 
-    internal HashSet<Vector2I> Traffic(HumanAgent actor)
+    // Route lists outlive the decision; the incremental search itself does not.
+    internal HumanReachability RentDecisionSearch(HumanMotion motion, bool avoidDanger)
     {
-        HashSet<Vector2I> traffic = [];
-        foreach (var other in Humans)
+        var reuse = _decisionSearch;
+        _decisionSearch = null;
+        return motion.Search(avoidDanger, reuse);
+    }
+
+    internal void ReturnDecisionSearch(HumanReachability search) => _decisionSearch ??= search;
+
+    internal bool HasTraffic(Vector2I tile, HumanAgent except = null) =>
+        _traffic.TryGetValue(tile, out int count)
+        && (count > 1 || except is not { Death: HumanDeath.None }
+            || (tile != except.Motion.Tile && tile != except.Motion.StepTarget));
+
+    internal void Move(HumanAgent human, Vector2I oldTile, Vector2I oldTarget)
+    {
+        if (human.Death != HumanDeath.None)
+            return;
+        var tile = human.Motion.Tile;
+        var target = human.Motion.StepTarget;
+        var oldBucket = Bucket(oldTile);
+        var bucket = Bucket(tile);
+        if (oldBucket != bucket)
         {
-            if (other == actor || other.Death != HumanDeath.None)
-                continue;
-            traffic.Add(other.Motion.Tile);
-            traffic.Add(other.Motion.StepTarget);
+            RemoveNeighbor(oldBucket, human);
+            AddNeighbor(bucket, human);
         }
-        return traffic;
+        if (oldTile != tile && oldTile != target)
+            ChangeTraffic(oldTile, -1);
+        if (oldTarget != oldTile && oldTarget != tile && oldTarget != target)
+            ChangeTraffic(oldTarget, -1);
+        if (tile != oldTile && tile != oldTarget)
+            ChangeTraffic(tile, 1);
+        if (target != tile && target != oldTile && target != oldTarget)
+            ChangeTraffic(target, 1);
+    }
+
+    internal void RemoveFromSpace(HumanAgent human)
+    {
+        var tile = human.Motion.Tile;
+        var target = human.Motion.StepTarget;
+        RemoveNeighbor(Bucket(tile), human);
+        ChangeTraffic(tile, -1);
+        if (target != tile)
+            ChangeTraffic(target, -1);
+    }
+
+    internal void FindNearby(Vector2 position, float radius, List<HumanAgent> results)
+    {
+        results.Clear();
+        // An agent remains indexed by its last anchor while taking a one-tile step.
+        var padding = Vector2.One * (radius + 1);
+        var first = Bucket(HumanMotion.Cell(position - padding));
+        var last = Bucket(HumanMotion.Cell(position + padding));
+        float limit = radius * radius;
+        for (int y = first.Y; y <= last.Y; y++)
+            for (int x = first.X; x <= last.X; x++)
+                if (_neighborhoods.TryGetValue(new(x, y), out var neighbors))
+                    foreach (var human in neighbors)
+                        if (position.DistanceSquaredTo(human.Motion.Position) <= limit)
+                            results.Add(human);
+        // Keep encounter and utility tie order independent of bucket migration.
+        results.Sort(static (left, right) => left.Id.CompareTo(right.Id));
+    }
+
+    // Arithmetic shift implements floor division by four, including negative tiles.
+    private static Vector2I Bucket(Vector2I tile) => new(tile.X >> 2, tile.Y >> 2);
+
+    private void AddNeighbor(Vector2I bucket, HumanAgent human)
+    {
+        if (!_neighborhoods.TryGetValue(bucket, out var neighbors))
+            _neighborhoods.Add(bucket, neighbors = []);
+        neighbors.Add(human);
+    }
+
+    private void RemoveNeighbor(Vector2I bucket, HumanAgent human)
+    {
+        var neighbors = _neighborhoods[bucket];
+        neighbors.Remove(human);
+        if (neighbors.Count == 0)
+            _neighborhoods.Remove(bucket);
+    }
+
+    private void ChangeTraffic(Vector2I tile, int change)
+    {
+        int count = _traffic.GetValueOrDefault(tile) + change;
+        if (count == 0)
+            _traffic.Remove(tile);
+        else
+            _traffic[tile] = count;
     }
 }

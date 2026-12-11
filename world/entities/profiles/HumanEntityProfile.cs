@@ -4,6 +4,12 @@ using Profile = Godot.Collections.Dictionary;
 
 namespace Kinfield.Entities;
 
+// Render snapshots reserve four bits for the requested animation.
+internal enum HumanClip : byte
+{
+    Idle, Move, Flee, Rest, Gather, Eat, Receive, GatherStone, CraftAxe, Chop, Give, Hunt, Stockpile, Carry, Build,
+}
+
 // Humans share the entity rendering pipeline but use their own needs and life history.
 internal static class HumanEntityProfile
 {
@@ -47,30 +53,33 @@ internal static class HumanEntityProfile
         };
         bool adult = stage == HumanStage.Adult;
         Profile clips = new();
-        Add("idle", "idle", 6);
-        Add("move", adult ? "walk" : "roam", 10);
-        Add("flee", adult ? "run" : "flee", 16);
-        Add("rest", "rest", 6);
-        Add("gather", "gather", 10, false);
-        Add("eat", "eat", 8, false);
-        Add("receive", "receive", 12, false);
+        Add(HumanClip.Idle, "idle", "idle", 6);
+        Add(HumanClip.Move, "move", adult ? "walk" : "roam", 10);
+        Add(HumanClip.Flee, "flee", adult ? "run" : "flee", 16);
+        Add(HumanClip.Rest, "rest", "rest", 6);
+        Add(HumanClip.Gather, "gather", "gather", 10, false);
+        Add(HumanClip.Eat, "eat", "eat", 8, false);
+        Add(HumanClip.Receive, "receive", "receive", 12, false);
         if (adult)
         {
-            Add("gather_stone", "gather_stone", 10, false);
-            Add("craft_axe", "craft_axe", 16, false);
-            Add("chop", "chop", 12, false);
-            Add("give", "give", 12, false);
-            Add("hunt", "hunt_capture", 12, false);
-            Add("stockpile", "stockpile_use", 12, false);
-            Add("carry", "carry_walk", 10);
-            Add("build", "build_work", 12);
+            Add(HumanClip.GatherStone, "gather_stone", "gather_stone", 10, false);
+            Add(HumanClip.CraftAxe, "craft_axe", "craft_axe", 16, false);
+            Add(HumanClip.Chop, "chop", "chop", 12, false);
+            Add(HumanClip.Give, "give", "give", 12, false);
+            Add(HumanClip.Hunt, "hunt", "hunt_capture", 12, false);
+            Add(HumanClip.Stockpile, "stockpile", "stockpile_use", 12, false);
+            Add(HumanClip.Carry, "carry", "carry_walk", 10);
+            Add(HumanClip.Build, "build", "build_work", 12);
         }
         clips.MakeReadOnly();
         Profile result = new() { ["height_in_tiles"] = height, ["clips"] = clips };
         result.MakeReadOnly();
         return result;
 
-        void Add(string clip, string sheet, double fps, bool loop = true) =>
-            clips[clip] = new Profile { ["path"] = $"res://assets/humans/{path}_{sheet}_4x4.svg", ["fps"] = fps, ["loop"] = loop };
+        void Add(HumanClip clip, string animation, string sheet, double fps, bool loop = true) =>
+            clips[(int)clip] = new Profile
+            {
+                ["name"] = animation, ["path"] = $"res://assets/humans/{path}_{sheet}_4x4.svg", ["fps"] = fps, ["loop"] = loop,
+            };
     }
 }
