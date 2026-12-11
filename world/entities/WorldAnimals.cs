@@ -1,0 +1,112 @@
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Kinfield.Regions;
+using Kinfield.Simulation;
+using Kinfield.Terrain;
+using static Kinfield.Terrain.TerrainGrid;
+
+namespace Kinfield.Entities;
+
+// A generation owns its populations, terrain queries, and shared forage.
+public sealed partial class WorldAnimals : RefCounted
+{
+    private readonly TerrainKernel _terrain;
+    private readonly VegetationKernel _vegetation;
+    private readonly AnimalRenderState _renderState = new();
+
+    internal WorldAnimals(string seed, TerrainKernel terrain, VegetationKernel vegetation)
+    {
+        _terrain = terrain;
+        _vegetation = vegetation;
+        Ground = new(seed, vegetation.HasForage, vegetation.TryTakeForage);
+        Flying = new(seed);
+        SeedGround();
+        SeedFlying();
+    }
+
+    internal GroundAnimalPopulation Ground { get; }
+    internal FlyingAnimalPopulation Flying { get; }
+
+    public void Advance(double delta)
+    {
+        Ground.Advance(delta);
+        Flying.Advance(delta);
+    }
+
+    public Godot.Collections.Dictionary GetGroundRenderState() => _renderState.Ground(Ground);
+    public Godot.Collections.Dictionary GetFlyingRenderState() => _renderState.Flying(Flying);
+    public Godot.Collections.Dictionary GetEggRenderState() => _renderState.Eggs(Ground, Flying);
+
+    internal bool IsWalkable(Vector2I cell)
+    {
+        // RegionTypeAt treats positions outside the grid as deep ocean.
+        var region = (RegionType)_terrain.RegionTypeAt(cell);
+        return (region is RegionType.Forest or RegionType.Savanna or RegionType.Tundra or RegionType.BirchWoods
+            or RegionType.Beach) && !_vegetation.BlocksGroundTravel(cell);
+    }
+
+    internal bool IsPreferredHabitat(AnimalSpecies species, Vector2I cell) =>
+        EntityProfiles.Get(species).Prefers((RegionType)_terrain.RegionTypeAt(cell));
+
+    private void SeedGround()
+    {
+        List<(Vector2I Tile, RegionType Region)> walkable = [];
+        var grid = _terrain.Grid;
+        var regions = _terrain.RegionTypes;
+        for (int index = 0; index < grid.CellCount; index++)
+        {
+            var tile = grid.CellAt(index);
+            if (IsWalkable(tile))
+                walkable.Add((tile, (RegionType)regions[index]));
+        }
+
+        Dictionary<Habitat, GroundAnimalPopulation.HabitatMap> maps = [];
+        foreach (var profile in EntityProfiles.WorldProfiles)
+        {
+            if (!profile.SeedsFounders || profile.Flight != null)
+                continue;
+            var mate = profile.MateSpecies is { } species ? EntityProfiles.Get(species) : profile;
+            Ground.SeedProfile(profile, HabitatFor(profile), HabitatFor(mate));
+        }
+
+        GroundAnimalPopulation.HabitatMap HabitatFor(EntityProfile profile)
+        {
+            if (maps.TryGetValue(profile.Habitats, out var existing))
+                return existing;
+
+            var navigation = new GroundAnimalNavigation(IsWalkable,
+                cell => profile.Prefers((RegionType)_terrain.RegionTypeAt(cell)));
+            List<Vector2I> tiles = [];
+            foreach (var (tile, region) in walkable)
+                if (profile.Prefers(region))
+                    tiles.Add(tile);
+            var map = new GroundAnimalPopulation.HabitatMap(navigation, tiles);
+            maps.Add(profile.Habitats, map);
+            return map;
+        }
+    }
+
+    private void SeedFlying()
+    {
+        var grid = _terrain.Grid;
+        var regions = _terrain.RegionTypes;
+        foreach (var profile in EntityProfiles.WorldProfiles)
+        {
+            if (profile.Flight == null || !profile.SeedsFounders)
+                continue;
+            Dictionary<Vector2I, List<Vector2I>> perches = [];
+            for (int index = 0; index < grid.CellCount; index++)
+            {
+                if (!_vegetation.HasTreeAtIndex(index) || !profile.Prefers((RegionType)regions[index]))
+                    continue;
+                var tile = grid.CellAt(index);
+                var chunk = FloorCell((Vector2)tile / ChunkSize);
+                if (!perches.TryGetValue(chunk, out var trees))
+                    perches[chunk] = trees = [];
+                trees.Add(tile);
+            }
+            Flying.Seed(profile, perches.Values.Select(trees => trees.ToArray()).ToArray());
+        }
+    }
+}

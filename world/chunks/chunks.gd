@@ -1,7 +1,6 @@
 extends RefCounted
 
 const WorldChunks = preload("res://world/chunks/WorldChunks.cs")
-const RegionCatalog = preload("res://world/regions/region_catalog.gd")
 const ChunkRenderer = preload("res://world/rendering/chunk_renderer.gd")
 const MAX_WARM_CHUNKS := 128
 const MAX_WARM_PLANTS := 1800
@@ -16,7 +15,7 @@ const FULL_DETAIL_HYSTERESIS := 1.5
 
 enum Lod { NONE, OVERVIEW, SIMPLIFIED, FULL }
 
-var _source := WorldChunks.new()
+var _source: WorldChunks
 var _renderer: ChunkRenderer
 var _loaded: Dictionary[Vector2i, ChunkRenderer.RenderedChunk] = {}
 var _warm_chunks: Dictionary[Vector3i, ChunkRenderer.RenderedChunk] = {}
@@ -27,12 +26,12 @@ var _pending: Array[Vector2i] = []
 var _retiring: Array[Vector2i] = []
 
 
-func _init(catalog: RegionCatalog, renderer: ChunkRenderer) -> void:
+func _init(source: WorldChunks, renderer: ChunkRenderer) -> void:
+	_source = source
 	_renderer = renderer
-	_source.ConfigureRegions(catalog.profiles, catalog.props.configuration())
 
 
-func generate(seed_text: String, size: Vector2i) -> Rect2i:
+func reset(bounds: Rect2i) -> void:
 	for rendered in _loaded.values():
 		rendered.release()
 	for cached in _warm_chunks.values():
@@ -44,10 +43,8 @@ func generate(seed_text: String, size: Vector2i) -> Rect2i:
 	_active_lod = Lod.NONE
 	_pending.clear()
 	_retiring.clear()
-	var bounds := _source.Generate(seed_text, size)
 	_renderer.set_overview(_source.BuildOverview(_renderer.overview_colors()), bounds.position)
 	_renderer.set_overview_active(true)
-	return bounds
 
 
 func update(area: Rect2, tile_pixels: float) -> void:

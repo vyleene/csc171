@@ -3,11 +3,15 @@ extends Node2D
 const RegionCatalog = preload("res://world/regions/region_catalog.gd")
 const ChunkStream = preload("res://world/chunks/chunks.gd")
 const ChunkRenderer = preload("res://world/rendering/chunk_renderer.gd")
+const WorldChunks = preload("res://world/chunks/WorldChunks.cs")
+const WorldAnimals = preload("res://world/entities/WorldAnimals.cs")
+const AnimalRenderer = preload("res://world/entities/rendering/animal_renderer.gd")
 const TILE_SIZE := ChunkRenderer.TILE_SIZE
 const ZOOM_STEP := 1.25
 const MAX_ZOOM := 2.0
 
 @onready var _renderer: ChunkRenderer = $WorldRender
+@onready var _animal_renderer: AnimalRenderer = $WorldRender/WorldObjects/Wildlife
 @onready var _camera: Camera2D = $WorldCamera
 @onready var _toolbar: PanelContainer = $Interface/Toolbar
 @onready var _seed: LineEdit = $Interface/Toolbar/Row/Seed
@@ -16,15 +20,19 @@ const MAX_ZOOM := 2.0
 @onready var _height: SpinBox = $Interface/Toolbar/Row/Height
 
 var _chunks: ChunkStream
+var _world := WorldChunks.new()
+var _animals: WorldAnimals
 var _map := Rect2()
 var _view_dirty := false
 
 
 func _ready() -> void:
 	set_process(false)
+	set_physics_process(false)
 	var catalog := RegionCatalog.new()
 	_renderer.configure(catalog)
-	_chunks = ChunkStream.new(catalog, _renderer)
+	_world.ConfigureRegions(catalog.profiles, catalog.props.configuration())
+	_chunks = ChunkStream.new(_world, _renderer)
 	$Interface/Toolbar/Row/Generate.pressed.connect(_generate)
 	$Interface/Toolbar/Row/Randomize.pressed.connect(_randomize)
 	_seed.text_submitted.connect(func(_value: String) -> void: _generate())
@@ -54,11 +62,15 @@ func _generate() -> void:
 	_width.apply()
 	_height.apply()
 	var size := Vector2i(int(_width.value), int(_height.value))
-	var bounds := _chunks.generate(seed_text, size)
+	var bounds := _world.Generate(seed_text, size)
+	_chunks.reset(bounds)
+	_animals = _world.GetAnimals()
+	_animal_renderer.sync(_animals, TILE_SIZE)
 	_map = Rect2(Vector2(bounds.position * TILE_SIZE), Vector2(bounds.size * TILE_SIZE))
 	_camera.zoom = Vector2.ONE * _fit_zoom()
 	_camera.position = _map.get_center()
 	_constrain_camera()
+	set_physics_process(true)
 
 
 func _process(_delta: float) -> void:
@@ -67,6 +79,12 @@ func _process(_delta: float) -> void:
 		_view_dirty = false
 		_update_chunk_view()
 	set_process(_chunks.advance())
+
+
+func _physics_process(delta: float) -> void:
+	# Animals keep moving even when the camera and chunk streamer are idle.
+	_animals.Advance(delta)
+	_animal_renderer.sync(_animals, TILE_SIZE)
 
 
 func _update_chunk_view() -> void:

@@ -1,7 +1,11 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://world/scene.gd" id="1_world_scene"]
 [ext_resource type="Script" path="res://world/rendering/chunk_renderer.gd" id="2_world_render"]
+[ext_resource type="Script" path="res://world/entities/rendering/ground_animal_renderer.gd" id="3_ground"]
+[ext_resource type="Script" path="res://world/entities/rendering/flying_animal_renderer.gd" id="4_flying"]
+[ext_resource type="Script" path="res://world/entities/rendering/egg_renderer.gd" id="5_eggs"]
+[ext_resource type="Script" path="res://world/entities/rendering/animal_renderer.gd" id="6_wildlife"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_toolbar"]
 content_margin_left = 16.0
@@ -32,10 +36,29 @@ centered = false
 [node name="GroundLayers" type="Node2D" parent="WorldRender"]
 texture_filter = 1
 
-[node name="PropLayers" type="Node2D" parent="WorldRender"]
+[node name="WorldObjects" type="Node2D" parent="WorldRender"]
 texture_filter = 1
 y_sort_enabled = true
 z_index = 6
+
+[node name="PropLayers" type="Node2D" parent="WorldRender/WorldObjects"]
+y_sort_enabled = true
+
+[node name="Wildlife" type="Node2D" parent="WorldRender/WorldObjects"]
+y_sort_enabled = true
+script = ExtResource("6_wildlife")
+
+[node name="GroundAnimals" type="Node2D" parent="WorldRender/WorldObjects/Wildlife"]
+y_sort_enabled = true
+script = ExtResource("3_ground")
+
+[node name="FlyingAnimals" type="Node2D" parent="WorldRender/WorldObjects/Wildlife"]
+y_sort_enabled = true
+script = ExtResource("4_flying")
+
+[node name="Eggs" type="Node2D" parent="WorldRender/WorldObjects/Wildlife"]
+y_sort_enabled = true
+script = ExtResource("5_eggs")
 
 [node name="WorldCamera" type="Camera2D" parent="."]
 

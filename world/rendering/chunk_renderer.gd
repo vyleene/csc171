@@ -30,7 +30,7 @@ class RenderedChunk:
 @onready var _ocean: Sprite2D = $Backdrop
 @onready var _overview: Sprite2D = $Overview
 @onready var _ground: Node2D = $GroundLayers
-@onready var _foliage: Node2D = $PropLayers
+@onready var _foliage: Node2D = $WorldObjects/PropLayers
 var _profiles: Array[Dictionary]
 var _overview_colors := PackedColorArray()
 var _overview_ocean: ImageTexture

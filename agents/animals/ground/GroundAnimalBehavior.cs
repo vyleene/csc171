@@ -1,0 +1,145 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using Kinfield.AI.Fsm;
+using Kinfield.Entities;
+using Godot;
+
+namespace Kinfield.Simulation;
+
+public enum GroundAnimalAction { Idle, Roam, Graze, Rest, Flee, Hunt }
+
+public sealed partial class GroundAnimalBehavior
+{
+    private const double EmergencyDanger = 0.20;
+    private const double ThreatRadius = 4;
+    private const float ThreatQueryRadius = 5.5f;
+    private const double StallPause = 4;
+
+    private readonly GroundAnimalNavigation _navigation;
+    private readonly GroundAnimalMotion _motion;
+    private readonly Random _random;
+    private readonly PredatorHunt? _hunt;
+    private readonly List<Vector2I> _recentRoamTiles = [];
+    private readonly StateMachine<GroundAnimalBehavior> _machine;
+    private ActiveState? Current => _machine.Current as ActiveState;
+    private Func<Vector2I, bool> _consumeForage = null!;
+    private Vector2 _roamHeading;
+    private double _decisionRemaining;
+    private double _roamPause;
+    private double _foodRetry;
+    private double _outsideSeconds;
+    private double _returnRetry;
+    private Vector2I? _herdTarget;
+
+    public GroundAnimalBehavior(AnimalSpecies species, Vector2I start, GroundAnimalNavigation navigation,
+        Random random, double initialAgeSeconds = 0) : this(EntityProfiles.Get(species), start, navigation, random, initialAgeSeconds)
+    {
+    }
+
+    internal GroundAnimalBehavior(EntityProfile profile, Vector2I start, GroundAnimalNavigation navigation,
+        Random random, double initialAgeSeconds = 0)
+    {
+        Profile = profile;
+        Life = new(profile.Life, initialAgeSeconds);
+        _navigation = navigation;
+        _motion = new(start, Rates.TilesPerSecond);
+        if (profile.Hunt is { } hunt)
+            _hunt = new(navigation, _motion, hunt);
+        Hunger = Rates.InitialHunger;
+        Fatigue = Rates.InitialFatigue;
+        _random = random;
+        _decisionRemaining = random.NextDouble() * Rates.DecisionSeconds;
+        _machine = new(this, WaitingState.Instance);
+    }
+
+    internal EntityProfile Profile { get; }
+    private EntityRates Rates => Profile.Rates;
+    public AnimalSpecies Species => Profile.Species;
+    public string DisplayName => Profile.Name;
+    public AnimalLife Life { get; }
+    internal GroundAnimalNavigation Navigation => _navigation;
+    public Vector2 Position => _motion.Position;
+    public Vector2I Tile => _motion.Tile;
+    internal Vector2I StepTarget => _motion.Target;
+    public bool IsAtTile => _motion.IsAtTile;
+    public GroundAnimalAction Action => Current?.Choice.Action ?? GroundAnimalAction.Idle;
+    internal bool IsFeeding => Current is GrazeState { IsFeeding: true };
+    internal PredatorHuntStage? HuntStage => Action == GroundAnimalAction.Hunt ? _hunt?.Stage : null;
+    internal float? HuntTargetX => _hunt?.PreyX;
+    public double Hunger { get; private set; }
+    public double Fatigue { get; private set; }
+    public double Danger { get; private set; }
+
+    public bool CanBreed => Life.CanBreed(Hunger, Fatigue, Danger);
+    public bool TryBeginBreedingAttempt(bool isFemale) =>
+        isFemale && IsAtTile && CanBreed && Life.TryBeginBreedingAttempt();
+
+    // Consume only after a successful forage claim; relief is also used for managed livestock feeding.
+    public void Feed(double relief) => Hunger = Math.Max(0, Hunger - relief);
+
+    // Continuous positions are in tile units, with integer positions at tile centers.
+    // Threats are positions of predators that can hunt this animal. The caller owns the forage.
+    public void Tick(double delta, IReadOnlyList<Vector2> threats, Func<Vector2I, bool> hasForage,
+        Func<Vector2I, bool> tryConsumeForage, Vector2I? herdTarget = null) =>
+        TickWithWildlife(delta, threats, hasForage, tryConsumeForage, [], herdTarget);
+
+    internal void TickWithWildlife(double delta, IReadOnlyList<Vector2> threats, Func<Vector2I, bool> hasForage,
+        Func<Vector2I, bool> tryConsumeForage, IReadOnlyList<GroundAnimalBehavior> animals, Vector2I? herdTarget = null)
+    {
+        if (Life.DeathCause != null)
+            return;
+        if (_herdTarget != herdTarget)
+        {
+            _herdTarget = herdTarget;
+            _decisionRemaining = 0;
+        }
+
+        double hungerBefore = Hunger;
+        float nearestThreatSquared = ThreatDistanceSquared(Position, threats);
+        UpdateNeeds(delta, nearestThreatSquared);
+        if (IsAtTile)
+        {
+            // Finish a safe tile step before changing course, even for an emergency.
+            if (Current is RoamState { Guided: true } guided && guided.Choice.Target != _herdTarget)
+                Finish();
+            if (_navigation.IsInHabitat(Tile))
+                _outsideSeconds = 0;
+            if (Current is GrazeState graze && !hasForage(graze.Choice.Target))
+                Finish();
+            if (Danger >= EmergencyDanger && Action != GroundAnimalAction.Flee && Escape(threats, nearestThreatSquared) is { } escape)
+                Start(new(GroundAnimalAction.Flee, escape, Danger, [escape]));
+            if (_decisionRemaining <= 0)
+                Decide(threats, nearestThreatSquared, hasForage, animals);
+        }
+
+        _consumeForage = tryConsumeForage;
+        _machine.Tick(delta);
+        Life.Advance(delta, hungerBefore, Hunger);
+    }
+
+    private void UpdateNeeds(double delta, float nearestThreatSquared)
+    {
+        Hunger = Math.Min(1, Hunger + Rates.HungerPerSecond * delta);
+        double fatigueRate = Current?.FatigueRate(this) ?? Rates.IdleFatiguePerSecond;
+        Fatigue = Math.Clamp(Fatigue + fatigueRate * delta, 0, 1);
+        Danger = nearestThreatSquared < ThreatRadius * ThreatRadius
+            ? 1 - Math.Sqrt(nearestThreatSquared) / ThreatRadius
+            : 0;
+        _roamPause = Math.Max(0, _roamPause - delta);
+        _foodRetry = Math.Max(0, _foodRetry - delta);
+        _returnRetry = Math.Max(0, _returnRetry - delta);
+        _outsideSeconds += delta;
+        _decisionRemaining -= delta;
+        _hunt?.AdvanceRetry(delta);
+    }
+
+    private void RememberRoamTile()
+    {
+        _recentRoamTiles.Remove(Tile);
+        _recentRoamTiles.Add(Tile);
+        if (_recentRoamTiles.Count > 24)
+            _recentRoamTiles.RemoveAt(0);
+    }
+}

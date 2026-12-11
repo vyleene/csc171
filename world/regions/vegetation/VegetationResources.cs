@@ -8,12 +8,33 @@ namespace Kinfield.Regions;
 
 internal sealed partial class VegetationKernel
 {
+    private const double GrazingRegrowthSeconds = 55;
     // Zero means no plot. The other values are one-based indices in the region type's palette.
     private byte[] _forage = [];
+    private bool[] _grazingPatches = [];
+    private double[] _grazingReadyAt = [];
+
+    internal bool HasForage(Vector2I cell, double now)
+    {
+        if (!_grid.Bounds.HasPoint(cell))
+            return false;
+        int index = _grid.Index(cell);
+        return _grazingPatches[index] && now >= _grazingReadyAt[index];
+    }
+
+    internal bool TryTakeForage(Vector2I cell, double now)
+    {
+        if (!HasForage(cell, now))
+            return false;
+        _grazingReadyAt[_grid.Index(cell)] = now + GrazingRegrowthSeconds;
+        return true;
+    }
 
     private void PlanResources(ReadOnlySpan<byte> regionTypes)
     {
         _forage = new byte[_grid.CellCount];
+        _grazingPatches = new bool[_grid.CellCount];
+        _grazingReadyAt = new double[_grid.CellCount];
         using var rng = new Rng();
         for (int index = 0; index < regionTypes.Length; index++)
         {
@@ -22,19 +43,26 @@ internal sealed partial class VegetationKernel
                 continue;
 
             var forage = Palette(PropKind.Forage, regionType);
+            // Open ground can feed animals even where there is no rendered forage palette.
+            bool canGraze = (RegionType)regionType is RegionType.Forest or RegionType.Savanna
+                or RegionType.BirchWoods or RegionType.Tundra;
             int woodChance = _placementSettings[regionType].FallenWoodChance;
-            if (forage == null && woodChance <= 0)
+            if (forage == null && !canGraze && woodChance <= 0)
                 continue;
 
             var cell = _grid.CellAt(index);
-            if (forage != null)
+            if (forage != null || canGraze)
             {
                 rng.Seed = ForageSeed(cell);
                 if (rng.Randf() < 0.26)
                 {
-                    var patch = FloorCell((Vector2)cell / 7);
-                    _forage[index] = (byte)(SeedHash(new Vector3I(patch.X, patch.Y, _patchSeed)) % forage.Length + 1);
-                    continue;
+                    _grazingPatches[index] = true;
+                    if (forage != null)
+                    {
+                        var patch = FloorCell((Vector2)cell / 7);
+                        _forage[index] = (byte)(SeedHash(new Vector3I(patch.X, patch.Y, _patchSeed)) % forage.Length + 1);
+                        continue;
+                    }
                 }
             }
             if (woodChance > 0 && WoodSeed(cell) % 100 < woodChance)

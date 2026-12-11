@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using Godot;
+using Kinfield.Entities;
 using Kinfield.Regions;
 using Kinfield.Terrain;
 using Profile = Godot.Collections.Dictionary;
@@ -12,23 +13,35 @@ namespace Kinfield.Chunks;
 public sealed partial class WorldChunks : RefCounted
 {
     private Godot.Collections.Array<Profile> _profiles = [];
-    private readonly VegetationKernel _vegetation = new();
+    private Godot.Collections.Array<Profile> _palettes = [];
+    private VegetationKernel _vegetation = null!;
     private TerrainKernel _terrain = null!;
     private RegionTilePlanner _tiles = null!;
+    private WorldAnimals _animals = null!;
 
     public void ConfigureRegions(Godot.Collections.Array<Profile> profiles, Godot.Collections.Array<Profile> palettes)
     {
         _profiles = profiles;
-        _vegetation.ConfigurePalettes(palettes, profiles.Count);
+        _palettes = palettes;
     }
 
     public Rect2I Generate(string seed, Vector2I size)
     {
-        _terrain = new TerrainKernel(seed, size);
-        _tiles = new RegionTilePlanner(_terrain, seed, _profiles);
-        _vegetation.Initialize(seed, _terrain, _profiles);
-        return _terrain.Grid.Bounds;
+        var terrain = new TerrainKernel(seed, size);
+        var tiles = new RegionTilePlanner(terrain, seed, _profiles);
+        var vegetation = new VegetationKernel();
+        vegetation.ConfigurePalettes(_palettes, _profiles.Count);
+        vegetation.Initialize(seed, terrain, _profiles);
+        var animals = new WorldAnimals(seed, terrain, vegetation);
+
+        _terrain = terrain;
+        _tiles = tiles;
+        _vegetation = vegetation;
+        _animals = animals;
+        return terrain.Grid.Bounds;
     }
+
+    public WorldAnimals GetAnimals() => _animals;
 
     public Godot.Collections.Dictionary BuildChunk(Vector2I chunk) => BuildChunkData(chunk, fullDetail: true);
 

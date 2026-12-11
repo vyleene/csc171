@@ -24,13 +24,19 @@ Seed → Terrain → Regions → Chunks → Render
 
 ## How the simulation works
 
-The [C# agent model](./simulation/AgentModel.cs) is a standalone prototype, not yet connected to the map. Humans gather and eat; animals forage and feed. Both draw from a shared food supply.
+Each generated map owns a [wildlife simulation](./world/entities/WorldAnimals.cs) that seeds its ground animals and birds from species profiles, terrain, and vegetation. The [world scene](./world/scene.gd) advances wildlife on physics ticks even when chunk streaming is idle.
 
-1. **Utility AI chooses an action.** Each [agent](./simulation/Agent.cs) scores its options using its energy and the available food. The [utility selector](./ai/Utility/UtilitySelector.cs) picks the highest positive score or keeps the current action if none qualifies.
-2. **The FSM carries out the action.** The [state machine](./ai/Fsm/StateMachine.cs) switches to the chosen behavior and runs it for the current step. Collecting food costs energy; eating restores it.
-3. **The model settles the step.** All agents make decisions from the same food supply. If demand exceeds supply, food is divided in proportion to each agent's request. Newly collected food becomes available on the next step.
+1. **Utility AI chooses an action.** The [decision layer](./agents/animals/ground/GroundAnimalBehavior.Decisions.cs) builds reachable options and scores them from hunger, fatigue, and danger. The [utility selector](./agents/Utility/UtilitySelector.cs) ranks the options, while commitment rules prevent needless switching.
+2. **The FSM executes the action.** The [ground action states](./agents/animals/ground/GroundAnimalBehavior.States.cs) own movement, feeding, rest, and hunt progress. An agent finishes its current safe tile step before switching course.
+3. **Agents interact with the world.** The [ground population](./agents/animals/ground/GroundAnimalPopulation.cs) supplies nearby wildlife and shared forage, retires dead animals, and handles births and hatching. C# publishes [snapshots of animal state](./world/entities/AnimalRenderState.cs) to the [GDScript wildlife renderer](./world/entities/rendering/animal_renderer.gd), which owns sprite placement, layering, and animation.
+
+Robins and songbirds use the same Utility AI and FSM primitives with a separate [perch population](./agents/animals/flying/FlyingAnimalPopulation.cs) and [flight controller](./agents/animals/flying/FlyingAnimalMotion.cs). They share the ground animals' physics clock and [life-history rules](./agents/animals/AnimalLife.cs).
+
+### Entity profiles
+
+Each live species has its own file in [world/entities/profiles](./world/entities/profiles). Edit the species’ display name, preferred habitats, adult and juvenile size, or overrides for movement, needs, and lifecycle. Predators such as the [lion](./world/entities/profiles/LionProfile.cs) also declare which species they hunt and their hunt settings. Shared defaults and units are in [EntityProfile.cs](./world/entities/profiles/EntityProfile.cs): durations are in seconds, speeds in tiles per second, and art heights are relative to one tile. Rebuild and regenerate the world to apply changes. Preferred habitat controls spawning, ordinary roaming, and breeding; it does not make blocked terrain walkable.
 
 ## Planned development
 
-- Connect agents to the generated terrain and model how their interactions give rise to settlements and civilizations.
+- Build on the world model to simulate human settlements and civilizations.
 - Add a **genetic algorithm** so offspring inherit traits that can vary through recombination and mutation. Over generations, selection can change which traits are common in the population. This is separate from Utility AI, which chooses what an individual agent does in the current step.
