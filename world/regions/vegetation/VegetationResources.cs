@@ -17,13 +17,13 @@ internal sealed partial class VegetationKernel
     private readonly HashSet<int> _harvested = [];
     private readonly HashSet<Vector2I> _changedChunks = [];
 
-    internal bool IsClearVillageSite(Vector2I cell)
+    internal bool IsClearVillageSite(Vector2I cell, bool allowForage = false)
     {
         int index = _grid.Index(cell);
         byte props = _placements[index];
         if (_harvested.Contains(index))
             props &= unchecked((byte)~(Tree | Wood));
-        return props == 0 && _forage[index] == 0;
+        return props == 0 && (allowForage || _forage[index] == 0);
     }
 
     internal bool HasMaterial(HumanResource resource, Vector2I cell)

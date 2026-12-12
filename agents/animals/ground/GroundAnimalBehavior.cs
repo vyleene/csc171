@@ -17,9 +17,10 @@ public sealed partial class GroundAnimalBehavior
     private const float ThreatQueryRadius = 5.5f;
     private const double StallPause = 4;
 
-    private readonly GroundAnimalNavigation _navigation;
+    private GroundAnimalNavigation _navigation;
     private readonly GroundAnimalMotion _motion;
     private readonly Random _random;
+    private readonly Random _routeRandom;
     private readonly PredatorHunt? _hunt;
     private readonly List<Vector2I> _recentRoamTiles = [];
     private readonly StateMachine<GroundAnimalBehavior> _machine;
@@ -51,7 +52,9 @@ public sealed partial class GroundAnimalBehavior
         Hunger = Rates.InitialHunger;
         Fatigue = Rates.InitialFatigue;
         _random = random;
-        _decisionRemaining = random.NextDouble() * Rates.DecisionSeconds;
+        double decisionOffset = random.NextDouble();
+        _decisionRemaining = decisionOffset * Rates.DecisionSeconds;
+        _routeRandom = new((int)(decisionOffset * int.MaxValue));
         _machine = new(this, WaitingState.Instance);
     }
 
@@ -61,9 +64,12 @@ public sealed partial class GroundAnimalBehavior
     public string DisplayName => Profile.Name;
     public AnimalLife Life { get; }
     internal GroundAnimalNavigation Navigation => _navigation;
+    internal LivestockPasture? Pasture { get; private set; }
     public Vector2 Position => _motion.Position;
     public Vector2I Tile => _motion.Tile;
     internal Vector2I StepTarget => _motion.Target;
+    internal Vector2I? RouteDestination => Current is RouteState route ? route.Choice.Target : null;
+    internal Vector2I? ForageDestination => Current is GrazeState graze ? graze.Choice.Target : null;
     public bool IsAtTile => _motion.IsAtTile;
     public GroundAnimalAction Action => Current?.Choice.Action ?? GroundAnimalAction.Idle;
     internal bool IsFeeding => Current is GrazeState { IsFeeding: true };
@@ -80,6 +86,16 @@ public sealed partial class GroundAnimalBehavior
     // Consume only after a successful forage claim; relief is also used for managed livestock feeding.
     public void Feed(double relief) => Hunger = Math.Max(0, Hunger - relief);
 
+    internal void SetPasture(LivestockPasture pasture, Vector2I tile)
+    {
+        Finish();
+        Pasture = pasture;
+        _navigation = pasture.Navigation;
+        _motion.Relocate(tile);
+        _recentRoamTiles.Clear();
+        _roamPause = _foodRetry = _outsideSeconds = _decisionRemaining = 0;
+    }
+
     // Continuous positions are in tile units, with integer positions at tile centers.
     // Threats are positions of predators that can hunt this animal. The caller owns the forage.
     public void Tick(double delta, IReadOnlyList<Vector2> threats, Func<Vector2I, bool> hasForage,
@@ -88,7 +104,7 @@ public sealed partial class GroundAnimalBehavior
 
     internal void TickWithWildlife(double delta, IReadOnlyList<Vector2> threats, Func<Vector2I, bool> hasForage,
         Func<Vector2I, bool> tryConsumeForage, IReadOnlyList<GroundAnimalBehavior> animals, Vector2I? herdTarget = null,
-        Func<AnimalSpecies, bool>? canHunt = null)
+        Func<AnimalSpecies, bool>? canHunt = null, Func<Vector2I, int>? foragePenalty = null)
     {
         if (Life.DeathCause != null)
             return;
@@ -114,7 +130,7 @@ public sealed partial class GroundAnimalBehavior
             if (Danger >= EmergencyDanger && Action != GroundAnimalAction.Flee && Escape(threats, nearestThreatSquared) is { } escape)
                 Start(new(GroundAnimalAction.Flee, escape, Danger, [escape]));
             if (_decisionRemaining <= 0)
-                Decide(threats, nearestThreatSquared, hasForage, animals);
+                Decide(threats, nearestThreatSquared, hasForage, animals, foragePenalty);
         }
 
         _consumeForage = tryConsumeForage;

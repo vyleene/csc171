@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://world/scene.gd" id="1_world_scene"]
 [ext_resource type="Script" path="res://world/rendering/chunk_renderer.gd" id="2_world_render"]
@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://world/structures/village_renderer.gd" id="8_villages"]
 [ext_resource type="Script" path="res://world/structures/farm_renderer.gd" id="9_farms"]
 [ext_resource type="Script" path="res://world/structures/path_renderer.gd" id="10_paths"]
+[ext_resource type="Script" path="res://world/structures/pasture_renderer.gd" id="11_pastures"]
 
 [node name="World" type="Node2D"]
 script = ExtResource("1_world_scene")
@@ -66,6 +67,10 @@ script = ExtResource("10_paths")
 [node name="Farms" type="Node2D" parent="WorldRender/WorldObjects"]
 y_sort_enabled = true
 script = ExtResource("9_farms")
+
+[node name="Pastures" type="Node2D" parent="WorldRender/WorldObjects"]
+y_sort_enabled = true
+script = ExtResource("11_pastures")
 
 [node name="Humans" type="Node2D" parent="WorldRender/WorldObjects"]
 y_sort_enabled = true

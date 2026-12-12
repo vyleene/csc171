@@ -12,6 +12,7 @@ internal sealed class HumanMotion
     private readonly GroundAnimalNavigation _terrain;
     private readonly GroundAnimalNavigation _safeTerrain;
     private readonly Action<Vector2I, Vector2I> _onStepChanged;
+    private readonly Random _routeRandom;
     private IReadOnlyList<Vector2> _danger = [];
     private List<Vector2I> _route = [];
     private int _next;
@@ -19,7 +20,7 @@ internal sealed class HumanMotion
     private GroundAnimalNavigation _routeTerrain;
 
     internal HumanMotion(Vector2I start, Func<Vector2I, bool> walkable,
-        Action<Vector2I, Vector2I> onStepChanged = null)
+        Action<Vector2I, Vector2I> onStepChanged = null, int? routeSeed = null)
     {
         Position = Anchor(start);
         Tile = start;
@@ -27,6 +28,7 @@ internal sealed class HumanMotion
         _safeTerrain = new(cell => walkable(cell) && (!HasAvoidance || IsSafe(cell)), _ => true);
         _routeTerrain = _terrain;
         _onStepChanged = onStepChanged;
+        _routeRandom = routeSeed is { } seed ? new Random(seed) : null;
     }
 
     internal Vector2 Position { get; private set; }
@@ -83,6 +85,8 @@ internal sealed class HumanMotion
         if (route.Count == 0)
             return false;
 
+        if (_routeRandom != null)
+            search.Navigation.VaryRoute(Tile, route, _routeRandom);
         _route = route;
         _next = 0;
         _speed = 0.8f * pace;

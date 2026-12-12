@@ -26,7 +26,7 @@ internal sealed partial class HumanAgent
 
     private bool CanPause => !IsIndoors && !HasThreat && Death == HumanDeath.None && Needs.Fatigue < Urgent;
     private bool CanGreet => !IsIndoors && !HasThreat && Death == HumanDeath.None && Needs.Hunger < Urgent
-        && Action is not (Kind.Flee or Kind.Hunt or Kind.OfferFood);
+        && Action is not (Kind.Flee or Kind.Hunt or Kind.TameLivestock or Kind.OfferFood);
     private bool CanCare => Life.Stage == HumanStage.Adult && Death == HumanDeath.None && !HasThreat
         && Needs.Health >= 0.5 && Math.Max(Needs.Hunger, Needs.Fatigue) < Urgent;
 

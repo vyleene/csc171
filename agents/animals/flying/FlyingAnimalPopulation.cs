@@ -172,7 +172,7 @@ internal sealed class FlyingAnimalPopulation(string seed, PopulationLedger? ledg
     {
         var random = new Random(_random.Next());
         double age = staggerAges ? profile.Life.MaturitySeconds + random.NextDouble() * profile.Life.LifespanSeconds * 0.40 : 0;
-        var bird = new FlyingAnimalBehavior(profile, perch, perches, random, age);
+        var bird = new FlyingAnimalBehavior(profile, perch, perches, random, age, IsOccupied);
         if (staggerAges)
             bird.Life.DelayBreeding(8 + random.NextDouble() * 40);
         long id = ledger?.Enter(profile.Name, origin, _elapsed, perch, bird.Life.AgeSeconds, isFemale, mother, father) ?? 0;

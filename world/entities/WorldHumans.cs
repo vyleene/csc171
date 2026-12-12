@@ -22,7 +22,7 @@ public sealed partial class WorldHumans : RefCounted
     private readonly Stack<List<int>> _unusedThreatBuckets = [];
     private readonly List<int> _nearbyThreats = [];
     private readonly List<HumanPrey> _prey = [];
-    private readonly Dictionary<int, GroundAnimalBehavior> _preyById = [];
+    private readonly Dictionary<int, AnimalMember<GroundAnimalBehavior>> _preyById = [];
     private int _nextWildlifeId;
     private readonly HumanEnvironment _environment = null!;
     private readonly WorldAnimals _animals = null!;
@@ -56,22 +56,26 @@ public sealed partial class WorldHumans : RefCounted
             },
             StockpileSiteOpen = VillageSiteOpen,
             BuildingSiteOpen = VillageSiteOpen,
-            FarmSiteOpen = tile => (RegionType)terrain.RegionTypeAt(tile) is
-                (RegionType.Forest or RegionType.BirchWoods or RegionType.Savanna) && VillageSiteOpen(tile),
+            FarmSiteOpen = tile => IsInland(tile) && VillageSiteOpen(tile),
+            PastureSiteOpen = tile => IsInland(tile) && vegetation.IsClearVillageSite(tile, allowForage: true)
+                && !animals.Ground.IsOccupied(tile),
             FarmElevation = FarmLevel,
             BirthSiteOpen = tile => !animals.Ground.IsOccupied(tile),
             Threats = _ => _threats,
             CollectThreats = FindThreats,
             Prey = _ => _prey,
-            ResolvePrey = id => LivePrey(id) is { } prey
-                ? new(id, WorldPosition(prey), HumanEntityProfile.HuntFood(prey.Species)) : null,
+            ResolvePrey = id => LivePrey(id) is { } prey ? Sighting(id, prey) : null,
             CapturePrey = Capture,
+            AdoptPrey = Adopt,
         };
         UpdateWildlife();
         SeedFounders(terrain, vegetation, new Random(humanSeed));
 
         bool VillageSiteOpen(Vector2I tile) => animals.IsWalkable(tile) && vegetation.IsClearVillageSite(tile)
             && !animals.Ground.IsOccupied(tile);
+
+        bool IsInland(Vector2I tile) => (RegionType)terrain.RegionTypeAt(tile) is
+            RegionType.Forest or RegionType.BirchWoods or RegionType.Savanna;
 
         int FarmLevel(Vector2I tile)
         {
@@ -91,7 +95,7 @@ public sealed partial class WorldHumans : RefCounted
     internal HumanEnvironment Environment => _environment;
 
     internal bool IsOccupied(Vector2I tile) => _environment.HasTraffic(tile) || !_environment.SiteOpen(tile, null)
-        || _environment.IsVillageSite(tile) || _environment.IsFarmSite(tile);
+        || _environment.IsVillageSite(tile) || _environment.IsAgriculturalSite(tile);
 
     internal bool TryPlace(Vector2I tile)
     {
@@ -112,6 +116,16 @@ public sealed partial class WorldHumans : RefCounted
 
     public Godot.Collections.Dictionary<Vector2I, int> GetFarmRenderState() =>
         StructureRenderState.FarmPlots(_environment.Farms);
+
+    public int GetPastureRevision() => _environment.Pastures.Count;
+
+    public Godot.Collections.Array<Rect2I> GetPastureRenderState()
+    {
+        Godot.Collections.Array<Rect2I> bounds = [];
+        foreach (var pasture in _environment.Pastures)
+            bounds.Add(pasture.Bounds);
+        return bounds;
+    }
 
     public Godot.Collections.Dictionary<Vector2I, int> GetVillageRenderState() =>
         StructureRenderState.Villages(_environment.Villages);
@@ -170,7 +184,8 @@ public sealed partial class WorldHumans : RefCounted
         return human.Action switch
         {
             Kind.Rest or Kind.ShelterRest => HumanClip.Rest,
-            Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.Harvest when human.IsWorking => HumanClip.Gather,
+            Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.Harvest or Kind.TameLivestock
+                or Kind.FeedLivestock or Kind.HarvestLivestock when human.IsWorking => HumanClip.Gather,
             Kind.GatherStone when human.IsWorking => HumanClip.GatherStone,
             Kind.CraftAxe when human.IsWorking => HumanClip.CraftAxe,
             Kind.Chop when human.IsWorking => HumanClip.Chop,
@@ -179,7 +194,7 @@ public sealed partial class WorldHumans : RefCounted
             Kind.ReceiveFood => HumanClip.Receive,
             Kind.Hunt when human.IsWorking => HumanClip.Hunt,
             Kind.StockpileDeposit or Kind.StockpileWithdraw when human.IsWorking => HumanClip.Stockpile,
-            Kind.BuildStructure when human.IsWorking => HumanClip.Build,
+            Kind.BuildStructure or Kind.BuildPasture when human.IsWorking => HumanClip.Build,
             _ => HumanClip.Idle,
         };
     }
@@ -250,7 +265,7 @@ public sealed partial class WorldHumans : RefCounted
         foreach (var member in _animals.Ground.Members)
         {
             var animal = member.Agent;
-            if (animal.Life.DeathCause != null)
+            if (animal.Life.DeathCause != null || animal.Pasture != null)
                 continue;
             bool threat = HumanEntityProfile.IsThreat(animal.Species);
             int food = HumanEntityProfile.HuntFood(animal.Species);
@@ -271,8 +286,8 @@ public sealed partial class WorldHumans : RefCounted
             }
             else
             {
-                _prey.Add(new(id, position, food));
-                _preyById.Add(id, animal);
+                _prey.Add(Sighting(id, member));
+                _preyById.Add(id, member);
             }
         }
     }
@@ -302,14 +317,25 @@ public sealed partial class WorldHumans : RefCounted
         return new(tile.X >> 3, tile.Y >> 3);
     }
 
-    private GroundAnimalBehavior LivePrey(int id) =>
-        _preyById.TryGetValue(id, out var animal) && animal.Life.DeathCause == null ? animal : null;
+    private AnimalMember<GroundAnimalBehavior> LivePrey(int id) =>
+        _preyById.TryGetValue(id, out var prey) && prey.Agent is { Pasture: null, Life.DeathCause: null } ? prey : null;
+
+    private static HumanPrey Sighting(int id, AnimalMember<GroundAnimalBehavior> prey) =>
+        new(id, WorldPosition(prey.Agent), HumanEntityProfile.HuntFood(prey.Agent.Species), prey.Agent.Species, prey.IsFemale);
 
     private bool Capture(int id)
     {
         if (LivePrey(id) is not { } prey)
             return false;
-        prey.Life.MarkPredation(byHuman: true);
+        prey.Agent.Life.MarkPredation(byHuman: true);
+        _prey.RemoveAll(sighting => sighting.Id == id);
+        return true;
+    }
+
+    private bool Adopt(int id, LivestockPasture pasture)
+    {
+        if (LivePrey(id) is not { } prey || !_animals.Ground.TryAdopt(prey, pasture))
+            return false;
         _prey.RemoveAll(sighting => sighting.Id == id);
         return true;
     }

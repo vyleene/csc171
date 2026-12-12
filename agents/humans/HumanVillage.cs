@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Kinfield.Simulation;
 using Kinfield.Structures;
 
 namespace Kinfield.People;
@@ -76,6 +77,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal Dictionary<Vector2I, (HumanResource Resource, int Priority)> Clearing { get; } = [];
     internal Construction Pending { get; private set; }
     internal int FarmPlotCount { get; set; }
+    internal LivestockPasture Pasture { get; set; }
     internal int Beds => Homes.Sum(home => home.Beds);
     internal bool Specialization { get; set; } = true;
     internal bool IndependentFamily { get; set; }

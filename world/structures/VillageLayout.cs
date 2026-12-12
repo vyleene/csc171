@@ -95,10 +95,10 @@ internal sealed class VillageLayout
             var tile = lot.Access;
             var distance = tile - village.Stockpile;
             if ((tile - village.FoundingSite).LengthSquared() > Radius * Radius || IsRoad(tile) || world.IsVillageSite(tile)
-                || world.IsFarmSite(tile) || !world.SiteOpen(tile, null) || world.HasTraffic(tile))
+                || world.IsAgriculturalSite(tile) || !world.SiteOpen(tile, null) || world.HasTraffic(tile))
                 return;
             // Leave a grass strip around fields and room between larger house sprites.
-            if (HasNeighbor(tile, world.IsFarmSite) || (house && HasNeighbor(tile, world.IsVillageSite)))
+            if (HasNeighbor(tile, world.IsAgriculturalSite) || (house && HasNeighbor(tile, world.IsVillageSite)))
                 return;
             double score = steps + (Math.Abs(distance.X) + Math.Abs(distance.Y)) * 0.25
                 + (frontEntrance ? 0 : 0.8) + (lot.ClearTree ? 4 : 0);
@@ -124,7 +124,7 @@ internal sealed class VillageLayout
             {
                 var tile = from + side;
                 if ((tile - village.FoundingSite).LengthSquared() > Radius * Radius || routes.Cells.ContainsKey(tile)
-                    || world.IsVillageSite(tile) || world.IsFarmSite(tile) || IsRoad(tile) || !world.Walkable(tile))
+                    || world.IsVillageSite(tile) || world.IsAgriculturalSite(tile) || IsRoad(tile) || !world.Walkable(tile))
                     continue;
                 routes.Cells.Add(tile, (from, steps));
                 frontier.Enqueue(tile);

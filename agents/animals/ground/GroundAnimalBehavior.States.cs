@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using Godot;
 using Kinfield.AI.Fsm;
 
@@ -10,6 +11,8 @@ public sealed partial class GroundAnimalBehavior
 {
     private void Start(Choice choice, bool guided = false)
     {
+        if (choice.Route is List<Vector2I> route)
+            _navigation.VaryRoute(Tile, route, _routeRandom, preserveHabitat: true);
         ActiveState next = choice.Action switch
         {
             GroundAnimalAction.Idle => new IdleState(choice),

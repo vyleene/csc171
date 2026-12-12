@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Kinfield.Entities;
 using Kinfield.People;
+using Kinfield.Simulation;
 using Kinfield.Structures;
 using Kinfield.Terrain;
 using Kind = Kinfield.People.HumanActionKind;
@@ -26,6 +28,7 @@ public partial class HumanSimulationCheck : Node
             CheckResourceResume();
             CheckCraftAndChop();
             CheckHunting();
+            CheckLivestockRaising();
             CheckSocial();
             CheckVillage();
             CheckFarming();
@@ -80,10 +83,18 @@ public partial class HumanSimulationCheck : Node
         first.Advance(0.1);
         sameSeed.Advance(0.1);
         Check(first.Action == Kind.Roam && first.Destination == sameSeed.Destination, "Seeded roaming was not repeatable.");
+        var leisureTarget = first.Destination.Value;
+        Check(world.HasRoamTarget(leisureTarget) && world.SiteOpen(leisureTarget, null),
+            "Leisure travel did not reserve its destination, or blocked normal use of the tile.");
+        var peer = new HumanAgent(world, Vector2I.Zero, 17);
+        peer.Advance(0.1);
+        Check(peer.Action == Kind.Roam && peer.Destination != leisureTarget,
+            "Two roamers committed to the same destination.");
         var waypoint = first.Motion.StepTarget;
         var threat = first.Motion.Position - Vector2.Right;
         threats = [new(1, threat)];
         RunUntil(() => first.Action == Kind.Flee, first);
+        Check(!world.HasRoamTarget(leisureTarget), "Interrupted travel leaked a leisure destination.");
         Check(first.Motion.Tile == waypoint, "Flee switched course before the in-flight step finished.");
         Near(first.Motion.Position.DistanceTo(HumanMotion.Anchor(waypoint)), 0.128, "Flee move rate");
         Check(HumanMotion.Anchor(first.Destination.Value).DistanceTo(threat) > first.Motion.Position.DistanceTo(threat),
@@ -232,6 +243,78 @@ public partial class HumanSimulationCheck : Node
         prey = prey with { Position = HumanMotion.Anchor(new(-4, 0)) };
         RunUntil(() => other.Memory.Outcomes.Any(outcome => outcome.Action == Kind.Hunt), other);
         Check(captures == 0 && world.PreyOpen(1), "A lost target was captured or stayed reserved.");
+    }
+
+    private static void CheckLivestockRaising()
+    {
+        var center = new Vector2I(5, 0);
+        var bounds = new Rect2I(center - Vector2I.One, new Vector2I(3, 3));
+        var ledger = new PopulationLedger();
+        bool grazing = true;
+        var animals = new GroundAnimalPopulation("pasture-check", (_, _) => grazing, (_, _) => grazing, ledger);
+        var chicken = EntityProfiles.Get(AnimalSpecies.Chicken);
+        var habitat = new GroundAnimalPopulation.HabitatMap(new(InBounds, InBounds), [new(2, 0)]);
+        animals.SeedProfile(chicken, habitat, habitat, staggerAges: true);
+        var founders = animals.Members.ToArray();
+        var world = new HumanEnvironment(InBounds)
+        {
+            PastureSiteOpen = tile => bounds.HasPoint(tile) && !animals.IsOccupied(tile),
+            Prey = _ => founders.Where(member => member.Agent.Pasture == null).Select(Sighting),
+            ResolvePrey = id => Array.Find(founders, member => member.Id == id && member.Agent.Pasture == null) is { } prey
+                ? Sighting(prey) : null,
+            AdoptPrey = (id, pasture) => animals.TryAdopt(founders.Single(member => member.Id == id), pasture),
+        };
+        var village = new HumanVillage(Vector2I.Zero);
+        village.Homes.Add(new(Vector2I.Left) { Tier = 1 });
+        var farmer = new HumanAgent(world, center, 18) { Village = village };
+
+        StepHumans(() => founders.All(member => member.Agent.Pasture != null));
+        var pasture = village.Pasture;
+        Check(pasture is { Center: var tile } && tile == center && world.IsAgriculturalSite(center + Vector2I.One)
+            && Done(farmer, Kind.BuildPasture) && Done(farmer, Kind.TameLivestock)
+            && founders.All(member => world.PreyOpen((int)member.Id))
+            && ledger.Events.Count == 2 && pasture.Harvest(farmer.Inventory) == 0,
+            "Founders were not tamed into a reserved pasture, or the breeding pair could be harvested.");
+
+        bool sawEgg = false;
+        for (int tick = 0; tick < 3_000 && !pasture.CanHarvest(farmer.Inventory); tick++)
+        {
+            animals.Advance(0.1);
+            sawEgg |= animals.Eggs.Any(egg => egg.Pasture == pasture && bounds.HasPoint(egg.Tile));
+        }
+        Check(sawEgg && pasture.CanHarvest(farmer.Inventory) && animals.Members.Count == 3
+            && animals.Members.All(member => member.Agent.Pasture == pasture && bounds.HasPoint(member.Agent.Tile)),
+            "Managed chickens did not lay eggs, hatch and raise a mature offspring inside the pasture.");
+
+        var full = new HumanInventory(foodCapacity: 3);
+        Check(pasture.Harvest(full) == 0, "Harvest consumed an animal without enough inventory space.");
+        StepHumans(() => Done(farmer, Kind.HarvestLivestock));
+        animals.Advance(0.1);
+        Check(farmer.Inventory.Food == 4 && animals.Members.Count == 2
+            && founders.All(member => member.Agent.Life.DeathCause == null)
+            && ledger.Events.Count(entry => entry.Detail == "LivestockHarvest") == 1
+            && pasture.Harvest(farmer.Inventory) == 0,
+            "Harvest did not supply food exactly once, preserve the breeders, and retire the animal.");
+
+        grazing = false;
+        for (int tick = 0; tick < 1_000 && !pasture.NeedsFeed; tick++)
+            animals.Advance(0.1);
+        StepHumans(() => Done(farmer, Kind.FeedLivestock));
+        Check(!pasture.NeedsFeed && farmer.Inventory.Food == 3,
+            "Tending did not feed hungry livestock using one food unit.");
+
+        static HumanPrey Sighting(AnimalMember<GroundAnimalBehavior> member) =>
+            new((int)member.Id, HumanMotion.Anchor(member.Agent.Tile), 4, AnimalSpecies.Chicken, member.IsFemale);
+
+        void StepHumans(Func<bool> complete)
+        {
+            for (int tick = 0; tick < 600 && !complete(); tick++)
+            {
+                farmer.Needs.Hunger = 0.1;
+                world.Advance(0.1);
+            }
+            Check(complete(), $"Livestock action did not complete. Last action: {farmer.Action}.");
+        }
     }
 
     private static void CheckSocial()

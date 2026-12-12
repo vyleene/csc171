@@ -22,6 +22,7 @@ internal sealed partial class HumanAgent
         internal Phase Phase;
         internal bool ClaimedWork;
         internal bool ClaimedSite;
+        internal bool ClaimedRoamTarget;
         internal bool ClaimedPrey;
         internal bool Inside;
         internal double Elapsed;
@@ -58,7 +59,7 @@ internal sealed partial class HumanAgent
             }
             return;
         }
-        if (plan.Kind == Kind.Hunt)
+        if (PursuesPrey(plan.Kind))
         {
             state.ClaimedPrey = _world.ClaimPrey(plan.Prey, this);
             if (!state.ClaimedPrey)
@@ -68,6 +69,12 @@ internal sealed partial class HumanAgent
         if (plan.Target == Motion.Tile)
         {
             BeginWork(state);
+            return;
+        }
+        if (plan.Kind == Kind.Roam && !(state.ClaimedRoamTarget = _world.ClaimRoamTarget(plan.Target)))
+        {
+            state.Phase = Phase.Wait;
+            Finish(Status.Failure);
             return;
         }
         state.Phase = Phase.Move;
@@ -81,8 +88,8 @@ internal sealed partial class HumanAgent
         state.Elapsed += delta;
         state.PhaseTime += delta;
         var plan = state.Plan;
-        if (plan.Kind == Kind.Hunt)
-            return TickHunt(state);
+        if (PursuesPrey(plan.Kind))
+            return TickPursuit(state);
         if (plan.Kind == Kind.OfferFood)
             return TickOffer(state);
         if (state.Phase == Phase.Move)
@@ -199,6 +206,16 @@ internal sealed partial class HumanAgent
             case Kind.Harvest:
                 state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory);
                 return state.InventoryDelta > 0;
+            case Kind.BuildPasture:
+                return _world.TryBuildPasture(plan.Target, plan.Group, this);
+            case Kind.FeedLivestock:
+                if (Inventory.Food <= HumanVillage.FoodReserve || !plan.Group.Pasture.Feed(Inventory))
+                    return false;
+                state.InventoryDelta = -1;
+                return true;
+            case Kind.HarvestLivestock:
+                state.InventoryDelta = plan.Group.Pasture.Harvest(Inventory);
+                return state.InventoryDelta > 0;
             default:
                 return true;
         }
@@ -220,13 +237,20 @@ internal sealed partial class HumanAgent
                 requests.Remove(cell);
     }
 
-    private Status? TickHunt(ActionState state)
+    private static bool PursuesPrey(Kind kind) => kind is Kind.Hunt or Kind.TameLivestock;
+
+    private Status? TickPursuit(ActionState state)
     {
         const double clip = 16.0 / 12;
         if (state.InventoryDelta > 0)
             return state.PhaseTime >= clip ? Status.Success : null;
+        bool tame = state.Plan.Kind == Kind.TameLivestock;
+        var pasture = state.Plan.Group?.Pasture;
         if (state.Elapsed >= 10 || Needs.Fatigue >= Urgent || _world.ResolvePrey(state.Plan.Prey) is not { } target
-            || !Inventory.CanStoreFood(target.FoodUnits) || Motion.Position.DistanceSquaredTo(target.Position) > 64)
+            || Motion.Position.DistanceSquaredTo(target.Position) > 64)
+            return Status.Failure;
+        if (tame ? pasture == null || target.Species is not { } species || !pasture.Wants(species, target.Female)
+            : !Inventory.CanStoreFood(target.FoodUnits))
             return Status.Failure;
         var prey = target.Position;
         state.Target = HumanMotion.Cell(prey);
@@ -234,7 +258,11 @@ internal sealed partial class HumanAgent
         {
             if (state.PhaseTime < 8.0 / 12)
                 return null;
-            if (!Motion.CanContact(Motion.Position, prey, 1.5) || !_world.CapturePrey(state.Plan.Prey))
+            if (!Motion.CanContact(Motion.Position, prey, 1.5))
+                return Status.Failure;
+            if (tame)
+                return _world.AdoptPrey(state.Plan.Prey, pasture) ? Status.Success : Status.Failure;
+            if (!_world.CapturePrey(state.Plan.Prey))
                 return Status.Failure;
             Inventory.StoreFood(target.FoodUnits);
             state.InventoryDelta = target.FoodUnits;
@@ -292,7 +320,7 @@ internal sealed partial class HumanAgent
         if (state.Inside && Death == HumanDeath.None)
             _world.ReturnToSpace(this);
         var plan = state.Plan;
-        if (plan.Kind == Kind.Hunt)
+        if (PursuesPrey(plan.Kind))
         {
             _huntRetryAt = Memory.Now + 5;
             if (state.ClaimedPrey)
@@ -309,11 +337,13 @@ internal sealed partial class HumanAgent
         }
         if (state.ClaimedSite)
             _world.ReleaseSite(plan.Site.Value);
+        if (state.ClaimedRoamTarget)
+            _world.ReleaseRoamTarget(plan.Target);
         if (state.ClaimedWork)
             plan.Group.Release(plan.Work.Value, this, status == Status.Success);
         if (status == Status.Cancelled && HasThreat && ResourceFor(plan.Kind) is { } resource)
             _resume = (resource, plan.Site.Value, Memory.Now + 24);
-        if (status == Status.Failure && state.Phase == Phase.Move && plan.Kind != Kind.Hunt)
+        if (status == Status.Failure && state.Phase == Phase.Move && !PursuesPrey(plan.Kind))
             Memory.Block(plan.Target);
         if (status == Status.Success && plan.Kind == Kind.Roam)
             _roamHeading = state.Origin.DirectionTo(Motion.Position);

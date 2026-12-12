@@ -78,9 +78,31 @@ public sealed class GroundAnimalNavigation(
     private bool CanEnterDiagonal(Vector2I horizontal, Vector2I vertical, Vector2I to, bool preferredOnly) =>
         CanEnter(to, preferredOnly) && CanStep(horizontal, to) && CanStep(vertical, to);
 
+    // Swap adjacent step directions only if the resulting route is equally long, safe,
+    // and leaves habitat costs unchanged. Forced crossings and the destination stay fixed.
+    internal void VaryRoute(Vector2I start, List<Vector2I> route, Random random, bool preserveHabitat = false)
+    {
+        for (int index = route.Count - 2; index >= 0; index--)
+            TrySwap(index);
+        for (int index = 0; index < route.Count - 1; index++)
+            TrySwap(index);
+
+        void TrySwap(int index)
+        {
+            var before = index == 0 ? start : route[index - 1];
+            var middle = route[index];
+            var after = route[index + 1];
+            var alternate = before + (after - middle);
+            if (alternate != middle && random.Next(2) == 0
+                && CanMove(before, alternate) && CanMove(alternate, after)
+                && (!preserveHabitat || isPreferredHabitat(middle) == isPreferredHabitat(alternate)))
+                route[index] = alternate;
+        }
+    }
+
     // The legacy route search uses FIFO discovery and revisits a tile if it finds a cheaper path.
     internal List<Vector2I>? FindRoute(Vector2I start, Func<Vector2I, bool> isGoal, int maxSteps,
-        double outsidePenalty = 0)
+        double outsidePenalty = 0, Func<Vector2I, int>? goalPenalty = null)
     {
         var scratch = RentScratch();
         try
@@ -103,13 +125,20 @@ public sealed class GroundAnimalNavigation(
                     continue;
                 if (isGoal(step.Tile))
                 {
-                    best = index;
-                    bestCost = step.Cost;
-                    if (outsidePenalty == 0)
-                        break;
-                    continue;
+                    int surcharge = goalPenalty?.Invoke(step.Tile) ?? 0;
+                    if (step.Cost + surcharge < bestCost)
+                    {
+                        best = index;
+                        bestCost = step.Cost + surcharge;
+                    }
+                    if (surcharge == 0)
+                    {
+                        if (outsidePenalty == 0)
+                            break;
+                        continue;
+                    }
                 }
-                if (step.Depth >= maxSteps)
+                if (step.Depth >= maxSteps || step.Cost + 1 >= bestCost)
                     continue;
 
                 foreach (var next in neighbors[..Neighbors(step.Tile, neighbors)])

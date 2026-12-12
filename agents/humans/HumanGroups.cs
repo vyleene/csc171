@@ -135,7 +135,7 @@ internal sealed class HumanGroups
             if (!companion.Contains(cell) || world.HasTraffic(cell, first) || cell == first.Motion.Tile
                 || usedSites.Contains(cell) || _buildingSites.Contains(cell) || Layout.IsRoad(cell)
                 || (_sites.TryGetValue(cell, out var former) && former.Stockpile != cell)
-                || world.IsFarmSite(cell) || VillageLayout.HasNeighbor(cell, world.IsFarmSite) || !world.SiteOpen(cell, null)
+                || world.IsAgriculturalSite(cell) || VillageLayout.HasNeighbor(cell, world.IsAgriculturalSite) || !world.SiteOpen(cell, null)
                 || !world.StockpileSiteOpen(cell))
                 continue;
             double cost = _sites.ContainsKey(cell) ? -1

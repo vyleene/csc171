@@ -12,7 +12,7 @@ internal enum HumanActionKind
 {
     Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
     GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildStructure, ShelterRest, FollowGuardian,
-    Till, Plant, Harvest, HomeDeposit, HomeWithdraw,
+    Till, Plant, Harvest, HomeDeposit, HomeWithdraw, BuildPasture, TameLivestock, FeedLivestock, HarvestLivestock,
 }
 
 internal sealed partial class HumanAgent
@@ -45,7 +45,7 @@ internal sealed partial class HumanAgent
         double curiosity = 0.85 + 0.30 * _random.NextDouble();
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
         Life = new(age, curiosity, 0.90 + 0.20 * _random.NextDouble());
-        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target));
+        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: seed);
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
         Id = world.Register(this);
@@ -247,9 +247,9 @@ internal sealed partial class HumanAgent
             HumanActionKind.CraftAxe or HumanActionKind.GatherWood or HumanActionKind.GatherStone or HumanActionKind.Chop
                 or HumanActionKind.StockpileDeposit or HumanActionKind.HomeDeposit =>
                 Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
-            HumanActionKind.BuildStructure or HumanActionKind.Till or HumanActionKind.Plant =>
+            HumanActionKind.BuildStructure or HumanActionKind.Till or HumanActionKind.Plant or HumanActionKind.BuildPasture =>
                 Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
-            HumanActionKind.Harvest => Needs.Fatigue >= Urgent,
+            HumanActionKind.Harvest or HumanActionKind.HarvestLivestock => Needs.Fatigue >= Urgent,
             HumanActionKind.ShelterRest => Needs.Hunger >= Urgent,
             HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Fatigue >= RestAt
                 || (Needs.Hunger >= Urgent && (Inventory.Food > 0

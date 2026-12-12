@@ -12,7 +12,7 @@ public sealed partial class GroundAnimalBehavior
     private readonly List<Choice> _choices = new(6);
 
     private void Decide(IReadOnlyList<Vector2> threats, float nearestThreatSquared, Func<Vector2I, bool> hasForage,
-        IReadOnlyList<GroundAnimalBehavior> animals)
+        IReadOnlyList<GroundAnimalBehavior> animals, Func<Vector2I, int>? foragePenalty)
     {
         _decisionRemaining = Rates.DecisionSeconds;
         if (_herdTarget is { } herdTarget && Danger < EmergencyDanger)
@@ -37,7 +37,7 @@ public sealed partial class GroundAnimalBehavior
                 && Action != GroundAnimalAction.Graze)
             {
                 double penalty = 2 * (1 - Mathf.SmoothStep(Rates.GrazeHunger, Math.Max(0.9, Rates.GrazeHunger + 0.01), Hunger));
-                var meal = _navigation.FindRoute(Tile, hasForage, 24, penalty);
+                var meal = _navigation.FindRoute(Tile, hasForage, 24, penalty, foragePenalty);
                 foundFood = meal != null;
                 if (meal != null)
                 {

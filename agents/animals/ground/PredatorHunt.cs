@@ -95,7 +95,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         }
         var preyPosition = plan.Prey.Position;
         float distanceSquared = motion.Position.DistanceSquaredTo(preyPosition);
-        if (plan.Prey.Life.DeathCause != null || _elapsed >= profile.TimeoutSeconds
+        if (plan.Prey.Pasture != null || plan.Prey.Life.DeathCause != null || _elapsed >= profile.TimeoutSeconds
             || distanceSquared > profile.LostPreyRadius * profile.LostPreyRadius)
             return false;
 

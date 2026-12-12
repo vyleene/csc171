@@ -12,7 +12,8 @@ namespace Kinfield.Simulation;
 // World-owned population. Members, nests, and forage all use the same tile coordinates and clock.
 internal sealed class GroundAnimalPopulation
 {
-    internal sealed record Egg(Vector2I Tile, double HatchAt, SpawnType Female, SpawnType Male, long Mother, long Father);
+    internal sealed record Egg(Vector2I Tile, double HatchAt, SpawnType Female, SpawnType Male, long Mother, long Father,
+        LivestockPasture? Pasture);
     internal readonly record struct SpawnType(AnimalSpecies Species, GroundAnimalNavigation Navigation);
     internal sealed record HabitatMap(GroundAnimalNavigation Navigation, IReadOnlyList<Vector2I> Tiles);
 
@@ -29,6 +30,8 @@ internal sealed class GroundAnimalPopulation
     private readonly Dictionary<AnimalSpecies, int> _residents = [];
     private readonly Dictionary<AnimalSpecies, int> _pending = [];
     private readonly Func<AnimalSpecies, bool> _canHunt;
+    private readonly Dictionary<Vector2I, int> _forageTargets = [];
+    private readonly Func<Vector2I, int> _foragePenalty;
     private double _elapsed;
 
     internal GroundAnimalPopulation(string seed,
@@ -39,6 +42,8 @@ internal sealed class GroundAnimalPopulation
         _hasForage = tile => hasForage(tile, _elapsed);
         _takeForage = tile => takeForage(tile, _elapsed);
         _canHunt = HasHuntableStock;
+        // A contested patch remains usable if alternatives require a long detour.
+        _foragePenalty = tile => 6 * Math.Min(2, _forageTargets.GetValueOrDefault(tile));
     }
 
     internal IReadOnlyList<AnimalMember<GroundAnimalBehavior>> Members => _members;
@@ -74,12 +79,34 @@ internal sealed class GroundAnimalPopulation
         if (_residents.GetValueOrDefault(group) <= required)
             return false;
         foreach (var member in _members)
-            if (member.Agent.Life.DeathCause == null && BreedingGroup(member.Agent.Profile) == group && --required < 0)
+            if (member.Agent.Pasture == null && member.Agent.Life.DeathCause == null
+                && BreedingGroup(member.Agent.Profile) == group && --required < 0)
                 return true;
         return false;
     }
 
     private static int PreyReserve(int capacity) => Math.Clamp(capacity / 3, 6, 9);
+
+    internal bool TryAdopt(AnimalMember<GroundAnimalBehavior> member, LivestockPasture pasture)
+    {
+        var animal = member.Agent;
+        if (animal.Pasture != null || animal.Life.DeathCause != null
+            || !pasture.Wants(animal.Species, member.IsFemale))
+            return false;
+        var bounds = pasture.Bounds;
+        for (int y = bounds.Position.Y; y < bounds.End.Y; y++)
+            for (int x = bounds.Position.X; x < bounds.End.X; x++)
+            {
+                var tile = new Vector2I(x, y);
+                if (IsOccupied(tile))
+                    continue;
+                animal.SetPasture(pasture, tile);
+                pasture.Add(member);
+                _residents[BreedingGroup(animal.Profile)]--;
+                return true;
+            }
+        return false;
+    }
 
     internal bool TryPlace(EntityProfile profile, Vector2I tile, GroundAnimalNavigation navigation)
     {
@@ -177,7 +204,10 @@ internal sealed class GroundAnimalPopulation
         var animal = member.Agent;
         if (animal.Life.DeathCause is not { } cause)
             return false;
-        _residents[BreedingGroup(animal.Profile)]--;
+        if (animal.Pasture is { } pasture)
+            pasture.Remove(member);
+        else
+            _residents[BreedingGroup(animal.Profile)]--;
         _ledger?.Die(member.Id, animal.DisplayName, cause.ToString(), _elapsed, animal.Tile,
             animal.Life.AgeSeconds, member.IsFemale);
         return true;
@@ -186,12 +216,16 @@ internal sealed class GroundAnimalPopulation
     private void TickMembers(double delta)
     {
         _wildlife.Clear();
+        _forageTargets.Clear();
         foreach (var predators in _predatorsByPrey.Values)
             predators.Clear();
         foreach (var member in _members)
         {
             var animal = member.Agent;
-            _wildlife.Add(animal);
+            if (animal.ForageDestination is { } goal)
+                AddForageTarget(goal);
+            if (animal.Pasture == null)
+                _wildlife.Add(animal);
             if (animal.Profile.Hunt is not { } hunt)
                 continue;
             for (int index = 0; index < hunt.Prey.Count; index++)
@@ -204,18 +238,33 @@ internal sealed class GroundAnimalPopulation
                     predators.Add(animal);
             }
         }
-        foreach (var animal in _wildlife)
+        foreach (var member in _members)
         {
+            var animal = member.Agent;
+            // Temporarily exclude the deciding animal, not animals already on the way.
+            if (animal.ForageDestination is { } before && _forageTargets.TryGetValue(before, out int count))
+            {
+                if (count == 1)
+                    _forageTargets.Remove(before);
+                else
+                    _forageTargets[before] = count - 1;
+            }
             _threats.Clear();
-            if (_predatorsByPrey.TryGetValue(animal.Species, out var predators) && HasBreedingStock(animal.Species))
+            if (animal.Pasture == null && _predatorsByPrey.TryGetValue(animal.Species, out var predators)
+                && HasBreedingStock(animal.Species))
             {
                 // Read live positions in tick order; earlier animals may already have moved or died.
                 foreach (var predator in predators)
                     if (predator.Life.DeathCause == null)
                         _threats.Add(predator.Position);
             }
-            animal.TickWithWildlife(delta, _threats, _hasForage, _takeForage, _wildlife, canHunt: _canHunt);
+            animal.TickWithWildlife(delta, _threats, _hasForage, _takeForage, _wildlife, canHunt: _canHunt,
+                foragePenalty: _foragePenalty);
+            if (animal.Life.DeathCause == null && animal.ForageDestination is { } after)
+                AddForageTarget(after);
         }
+
+        void AddForageTarget(Vector2I tile) => _forageTargets[tile] = _forageTargets.GetValueOrDefault(tile) + 1;
     }
 
     private void HatchEggs()
@@ -227,10 +276,14 @@ internal sealed class GroundAnimalPopulation
                 continue;
             _eggs.RemoveAt(index);
             bool female = egg.Female.Navigation.IsInHabitat(egg.Tile)
-                && (!egg.Male.Navigation.IsInHabitat(egg.Tile) || OffspringIsFemale(egg.Female.Species));
+                && (!egg.Male.Navigation.IsInHabitat(egg.Tile) || OffspringIsFemale(egg.Female.Species, egg.Pasture));
             var hatchling = female ? egg.Female : egg.Male;
-            _pending[BreedingGroup(EntityProfiles.Get(hatchling.Species))]--;
-            Spawn(hatchling.Species, egg.Tile, female, hatchling.Navigation, EntryOrigin.Hatch, egg.Mother, egg.Father);
+            if (egg.Pasture is { } pasture)
+                pasture.Pending--;
+            else
+                _pending[BreedingGroup(EntityProfiles.Get(hatchling.Species))]--;
+            Spawn(hatchling.Species, egg.Tile, female, hatchling.Navigation, EntryOrigin.Hatch, egg.Mother, egg.Father,
+                pasture: egg.Pasture);
         }
     }
 
@@ -242,7 +295,8 @@ internal sealed class GroundAnimalPopulation
             var member = _members[index];
             var mother = member.Agent;
             var group = BreedingGroup(mother.Profile);
-            if (_capacities.TryGetValue(group, out int capacity) && _residents[group] + _pending.GetValueOrDefault(group) >= capacity)
+            if (mother.Pasture is { } pasture ? !pasture.HasRoom
+                : _capacities.TryGetValue(group, out int capacity) && _residents[group] + _pending.GetValueOrDefault(group) >= capacity)
                 continue;
             if (mother.TryBeginBreedingAttempt(member.IsFemale) && FindMate(mother) is { } mate)
                 TryBreed(member, mate);
@@ -259,7 +313,7 @@ internal sealed class GroundAnimalPopulation
         foreach (var member in _members)
         {
             var mate = member.Agent;
-            if (member.IsFemale || mate.Species != mateSpecies || !mate.CanBreed)
+            if (member.IsFemale || mate.Species != mateSpecies || mate.Pasture != mother.Pasture || !mate.CanBreed)
                 continue;
             double distance = mother.Position.DistanceSquaredTo(mate.Position);
             if (distance <= radiusSquared && distance < nearestDistance)
@@ -284,17 +338,23 @@ internal sealed class GroundAnimalPopulation
             if (mother.Life.EggIncubationSeconds is { } incubation)
             {
                 _eggs.Add(new(tile, _elapsed + incubation, new(mother.Species, mother.Navigation),
-                    new(mate.Species, mate.Navigation), motherMember.Id, mateMember.Id));
-                var group = BreedingGroup(mother.Profile);
-                _pending[group] = _pending.GetValueOrDefault(group) + 1;
+                    new(mate.Species, mate.Navigation), motherMember.Id, mateMember.Id, mother.Pasture));
+                if (mother.Pasture is { } pasture)
+                    pasture.Pending++;
+                else
+                {
+                    var group = BreedingGroup(mother.Profile);
+                    _pending[group] = _pending.GetValueOrDefault(group) + 1;
+                }
             }
             else
             {
-                female ??= OffspringIsFemale(mother.Species);
+                female ??= OffspringIsFemale(mother.Species, mother.Pasture);
                 var parent = female.Value ? mother : mate;
                 if (!parent.Navigation.IsInHabitat(tile))
                     continue;
-                Spawn(parent.Species, tile, female.Value, parent.Navigation, EntryOrigin.Birth, motherMember.Id, mateMember.Id);
+                Spawn(parent.Species, tile, female.Value, parent.Navigation, EntryOrigin.Birth, motherMember.Id, mateMember.Id,
+                    pasture: mother.Pasture);
             }
             mother.Life.StartBreedingCooldown();
             mate.Life.StartBreedingCooldown();
@@ -302,19 +362,20 @@ internal sealed class GroundAnimalPopulation
         }
     }
 
-    private bool OffspringIsFemale(AnimalSpecies species)
+    private bool OffspringIsFemale(AnimalSpecies species, LivestockPasture? pasture)
     {
         var group = BreedingGroup(EntityProfiles.Get(species));
         int balance = 0;
         foreach (var member in _members)
-            if (BreedingGroup(member.Agent.Profile) == group)
+            if (member.Agent.Pasture == pasture && BreedingGroup(member.Agent.Profile) == group)
                 balance += member.IsFemale ? 1 : -1;
         // Favor the less common sex after a skew develops; balanced populations still vary.
         return balance <= -2 || (balance < 2 && _random.Next(2) == 0);
     }
 
     private void Spawn(AnimalSpecies species, Vector2I tile, bool isFemale,
-        GroundAnimalNavigation navigation, EntryOrigin origin, long mother = 0, long father = 0, bool staggerAges = false)
+        GroundAnimalNavigation navigation, EntryOrigin origin, long mother = 0, long father = 0, bool staggerAges = false,
+        LivestockPasture? pasture = null)
     {
         var profile = EntityProfiles.Get(species);
         var random = new Random(_random.Next());
@@ -322,10 +383,19 @@ internal sealed class GroundAnimalPopulation
         var animal = new GroundAnimalBehavior(profile, tile, navigation, random, age);
         if (staggerAges)
             animal.Life.DelayBreeding(8 + random.NextDouble() * 40);
-        var group = BreedingGroup(profile);
-        _residents[group] = _residents.GetValueOrDefault(group) + 1;
         long id = _ledger?.Enter(animal.DisplayName, origin, _elapsed, tile, animal.Life.AgeSeconds, isFemale, mother, father) ?? 0;
-        _members.Add(new(animal, isFemale, origin is EntryOrigin.Birth or EntryOrigin.Hatch, id));
+        AnimalMember<GroundAnimalBehavior> member = new(animal, isFemale, origin is EntryOrigin.Birth or EntryOrigin.Hatch, id);
+        if (pasture != null)
+        {
+            animal.SetPasture(pasture, tile);
+            pasture.Add(member);
+        }
+        else
+        {
+            var group = BreedingGroup(profile);
+            _residents[group] = _residents.GetValueOrDefault(group) + 1;
+        }
+        _members.Add(member);
     }
 
     internal bool IsOccupied(Vector2I tile)

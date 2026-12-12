@@ -59,6 +59,7 @@ internal sealed partial class HumanAgent
         {
             AddVillage(options, search, group, members);
             AddFarming(options, search, group, volunteerFood);
+            AddLivestock(options, search, group, volunteerFood, work);
         }
         bool canFeedDependent = AddFoodOffers(options);
         if (work)
@@ -74,7 +75,7 @@ internal sealed partial class HumanAgent
                     Kind.Eat => 0.86 + 0.13 * Needs.Hunger,
                     Kind.StockpileWithdraw or Kind.HomeWithdraw when plan.Transfer == HumanTransfer.WithdrawFood =>
                         (plan.Target == Motion.Tile ? 0.84 : 0.80) + 0.17 * Needs.Hunger,
-                    Kind.Gather or Kind.Harvest => 0.81 + 0.17 * Needs.Hunger,
+                    Kind.Gather or Kind.Harvest or Kind.HarvestLivestock => 0.81 + 0.17 * Needs.Hunger,
                     _ => Math.Clamp(plan.Score, 0, 1) * 0.75,
                 };
                 options[index] = plan with { Score = score };
@@ -82,7 +83,7 @@ internal sealed partial class HumanAgent
         }
     }
 
-    private static bool UrgentFood(Plan option) => option.Kind is Kind.Gather or Kind.Eat or Kind.Harvest
+    private static bool UrgentFood(Plan option) => option.Kind is Kind.Gather or Kind.Eat or Kind.Harvest or Kind.HarvestLivestock
         || option.Transfer == HumanTransfer.WithdrawFood;
 
     private void AddRoutine(List<Plan> options, HumanReachability search, HumanAgent guardian)
@@ -118,7 +119,7 @@ internal sealed partial class HumanAgent
             foreach (var cell in search.Within(18)[1..])
             {
                 if (HumanMotion.Anchor(cell).DistanceSquaredTo(HumanMotion.Anchor(visit)) > 4
-                    || _world.HasTraffic(cell, this) || Memory.IsBlocked(cell))
+                    || !RoamTargetOpen(cell) || _world.HasTraffic(cell, this))
                     continue;
                 options.Add(new(Kind.Roam, cell, 0.62));
                 break;
@@ -133,7 +134,7 @@ internal sealed partial class HumanAgent
             List<Vector2I> local = [];
             foreach (var cell in cells)
             {
-                if (_world.HasTraffic(cell, this) || Memory.IsBlocked(cell))
+                if (!RoamTargetOpen(cell) || _world.HasTraffic(cell, this))
                     continue;
                 double distance = (cell - home).LengthSquared();
                 if (distance <= 4)
@@ -159,7 +160,7 @@ internal sealed partial class HumanAgent
         var position = Motion.Position;
         foreach (var cell in cells)
         {
-            if (Memory.IsBlocked(cell))
+            if (!RoamTargetOpen(cell))
                 continue;
             var point = HumanMotion.Anchor(cell);
             var offset = point - position;
@@ -180,6 +181,8 @@ internal sealed partial class HumanAgent
                 choices[count++] = candidate;
         return count == 0 ? null : choices[_random.Next(count)].Cell;
     }
+
+    private bool RoamTargetOpen(Vector2I cell) => !_world.HasRoamTarget(cell) && !Memory.IsBlocked(cell);
 
     private bool ResourceOpen(Vector2I cell) => Motion.IsSafe(cell) && _world.SiteOpen(cell, this) && !Memory.IsBlocked(cell);
 
@@ -457,7 +460,8 @@ internal sealed partial class HumanAgent
             var plan = options[index];
             HumanWork? task = plan.Kind switch
             {
-                Kind.Gather or Kind.Hunt or Kind.Till or Kind.Plant or Kind.Harvest => HumanWork.Food,
+                Kind.Gather or Kind.Hunt or Kind.Till or Kind.Plant or Kind.Harvest
+                    or Kind.BuildPasture or Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock => HumanWork.Food,
                 Kind.Chop => HumanWork.Materials,
                 Kind.GatherWood when Inventory.HasAxe || Inventory.Wood >= 2 || group.BuildingWoodPriority(members) => HumanWork.Materials,
                 Kind.GatherStone when Inventory.HasAxe => HumanWork.Materials,

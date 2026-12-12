@@ -38,6 +38,8 @@ Open **Population** during play for live counts by species. **Arrived** counts f
 
 Ground wildlife starts in staggered-age breeding pairs, with founder numbers and natural breeding limits based on available habitat. Deer share one limit across does and stags; incubating eggs reserve a space. Predators stop targeting depleted prey populations, foxes can forage when prey is scarce, and lions remain dependent on hunting. Grazed patches regrow at different rates by biome. Birds breed within the limits of their groves, and human founders start near reachable food where possible. Extinction remains possible; the game doesn't automatically reintroduce lost species.
 
+Villagers can fence a pasture and tame nearby cows, sheep, pigs, or chickens. Livestock graze and breed inside the pasture, and villagers can feed them from their surplus. Villagers harvest mature animals for food while keeping at least one mature animal of each sex when available. Livestock harvests are recorded separately from wild hunts.
+
 In matched 30-minute headless runs at 30 ticks/s, surviving species increased from **10 to 18** on `animals-small` (128²), **6 to 17** on `kinfield` (256²), and **8 to 15** on `animals-mainland` (512²). The small map's final population also fell from **346 to 196** despite starting with more founders.
 
 The [recorded lifecycles](./docs/ecosystem-lifecycle.csv) are separate runs at the normal **60 ticks/s**, with one row per event. IDs are unique within each seed/size run.

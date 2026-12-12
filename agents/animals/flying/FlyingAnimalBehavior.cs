@@ -18,7 +18,7 @@ internal sealed class FlyingAnimalBehavior
     private EntityRates Rates => Profile.Rates;
 
     internal FlyingAnimalBehavior(EntityProfile profile, Vector2I perch, IReadOnlyList<Vector2I> perches, Random random,
-        double age = 0)
+        double age = 0, Func<Vector2I, bool> perchOccupied = null)
     {
         Profile = profile;
         Perches = perches;
@@ -26,7 +26,7 @@ internal sealed class FlyingAnimalBehavior
         Life = new(profile.Life, age);
         Hunger = Rates.InitialHunger;
         Fatigue = Rates.InitialFatigue;
-        _flight = new(perch, perches, Settings, Rates.TilesPerSecond, random);
+        _flight = new(perch, perches, Settings, Rates.TilesPerSecond, random, perchOccupied);
         _machine = new(this, new PerchedState(Action.Idle, Draw(Settings.InitialPauseMin, Settings.InitialPauseMax)));
     }
 

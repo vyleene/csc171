@@ -3,12 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using Godot;
 using Kinfield.Entities;
+using Kinfield.Simulation;
 using Kinfield.Structures;
 
 namespace Kinfield.People;
 
 internal readonly record struct HumanSighting(int Id, Vector2 Position);
-internal readonly record struct HumanPrey(int Id, Vector2 Position, int FoodUnits);
+internal readonly record struct HumanPrey(int Id, Vector2 Position, int FoodUnits, AnimalSpecies? Species = null, bool Female = false);
 internal enum HumanTickPhase { Perception, Action, Social, Families }
 
 // A simulation fixture or world adapter supplies terrain and live sites.
@@ -17,9 +18,12 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
 {
     internal const float ThreatSightRadius = 4;
     private readonly Dictionary<Vector2I, HumanAgent> _sites = [];
-    private readonly Dictionary<int, HumanAgent> _hunters = [];
+    private readonly Dictionary<int, HumanAgent> _preyClaims = [];
+    private readonly HashSet<Vector2I> _pastureTiles = [];
+    private readonly List<LivestockPasture> _pastures = [];
     private readonly List<HumanAgent> _humans = [];
     private readonly Dictionary<Vector2I, int> _traffic = [];
+    private readonly HashSet<Vector2I> _roamTargets = [];
     private readonly Dictionary<Vector2I, List<HumanAgent>> _neighborhoods = [];
     private readonly HumanFamilies _families = new(seed);
     private readonly HumanGroups _groups = new();
@@ -39,6 +43,8 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal Func<Vector2, IEnumerable<HumanPrey>> Prey { get; init; } = _ => [];
     internal Func<int, HumanPrey?> ResolvePrey { get; init; } = _ => null;
     internal Func<int, bool> CapturePrey { get; init; } = _ => false;
+    internal Func<int, LivestockPasture, bool> AdoptPrey { get; init; }
+    internal Func<Vector2I, bool> PastureSiteOpen { get; init; }
     internal Func<Vector2I, bool> BirthSiteOpen { get; init; } = _ => true;
     internal Func<Vector2I, bool> StockpileSiteOpen { get; init; }
     internal Func<Vector2I, bool> BuildingSiteOpen { get; init; }
@@ -50,15 +56,49 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
 
     internal bool IsVillageSite(Vector2I cell) => _groups.IsVillageSite(cell);
     internal bool IsFarmSite(Vector2I cell) => Farms.Plots.ContainsKey(cell);
+    internal bool IsAgriculturalSite(Vector2I cell) => IsFarmSite(cell) || _pastureTiles.Contains(cell);
+    internal IReadOnlyList<LivestockPasture> Pastures => _pastures;
+
+    internal bool CanBuildPasture(Vector2I center, HumanVillage village, HumanAgent actor)
+    {
+        if (village.Pasture != null || PastureSiteOpen == null || AdoptPrey == null)
+            return false;
+        int elevation = FarmElevation(center);
+        var bounds = LivestockPasture.AreaAt(center);
+        for (int y = bounds.Position.Y; y < bounds.End.Y; y++)
+            for (int x = bounds.Position.X; x < bounds.End.X; x++)
+            {
+                var tile = new Vector2I(x, y);
+                if (!Walkable(tile) || !AgriculturalGroundOpen(tile, village, PastureSiteOpen)
+                    || !SiteOpen(tile, actor) || HasTraffic(tile, actor) || FarmElevation(tile) != elevation)
+                    return false;
+            }
+        return true;
+    }
+
+    internal bool TryBuildPasture(Vector2I center, HumanVillage village, HumanAgent actor)
+    {
+        if (!CanBuildPasture(center, village, actor))
+            return false;
+        var pasture = village.Pasture = new(center);
+        _pastures.Add(pasture);
+        var bounds = pasture.Bounds;
+        for (int y = bounds.Position.Y; y < bounds.End.Y; y++)
+            for (int x = bounds.Position.X; x < bounds.End.X; x++)
+                _pastureTiles.Add(new(x, y));
+        return true;
+    }
     internal bool CanTill(Vector2I cell, HumanVillage village, HumanAgent actor)
         => SiteOpen(cell, actor) && !HasTraffic(cell, actor) && FarmGroundOpen(cell, village);
 
-    internal bool FarmGroundOpen(Vector2I cell, HumanVillage village)
+    internal bool FarmGroundOpen(Vector2I cell, HumanVillage village) => AgriculturalGroundOpen(cell, village, FarmSiteOpen);
+
+    private bool AgriculturalGroundOpen(Vector2I cell, HumanVillage village, Func<Vector2I, bool> groundOpen)
     {
         int distance = (cell - village.FoundingSite).LengthSquared();
         return distance is >= 9 and <= VillageLayout.Radius * VillageLayout.Radius
-            && !IsVillageSite(cell) && !IsFarmSite(cell) && !Layout.IsRoad(cell)
-            && FarmSiteOpen?.Invoke(cell) == true
+            && !IsVillageSite(cell) && !IsAgriculturalSite(cell) && !Layout.IsRoad(cell)
+            && groundOpen?.Invoke(cell) == true
             && !VillageLayout.HasNeighbor(cell, IsVillageSite);
     }
 
@@ -117,9 +157,12 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
 
     internal bool ClaimSite(Vector2I cell, HumanAgent actor) => _sites.TryAdd(cell, actor);
     internal void ReleaseSite(Vector2I cell) => _sites.Remove(cell);
-    internal bool PreyOpen(int id) => !_hunters.ContainsKey(id);
-    internal bool ClaimPrey(int id, HumanAgent actor) => _hunters.TryAdd(id, actor);
-    internal void ReleasePrey(int id) => _hunters.Remove(id);
+    internal bool HasRoamTarget(Vector2I cell) => _roamTargets.Contains(cell);
+    internal bool ClaimRoamTarget(Vector2I cell) => _roamTargets.Add(cell);
+    internal void ReleaseRoamTarget(Vector2I cell) => _roamTargets.Remove(cell);
+    internal bool PreyOpen(int id) => !_preyClaims.ContainsKey(id);
+    internal bool ClaimPrey(int id, HumanAgent actor) => _preyClaims.TryAdd(id, actor);
+    internal void ReleasePrey(int id) => _preyClaims.Remove(id);
 
     // Route lists outlive the decision; the incremental search itself does not.
     internal HumanReachability RentDecisionSearch(HumanMotion motion, bool avoidDanger)

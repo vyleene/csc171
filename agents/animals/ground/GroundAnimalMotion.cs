@@ -17,6 +17,12 @@ internal sealed class GroundAnimalMotion(Vector2I start, float speedInTiles)
     internal Vector2I Target { get; private set; } = start;
     internal bool IsAtTile => Tile == Target;
 
+    internal void Relocate(Vector2I tile)
+    {
+        Position = Tile = Target = tile;
+        EndRoute();
+    }
+
     internal void BeginStep(Vector2I destination, Vector2I onward)
     {
         _start = Position;

@@ -7,7 +7,8 @@ namespace Kinfield.Simulation;
 
 internal enum FlyingAnimalPose { Idle, Feed, Rest, Takeoff, Fly, Land }
 
-internal sealed class FlyingAnimalMotion(Vector2I start, IReadOnlyList<Vector2I> perches, EntityFlight settings, float speed, Random random)
+internal sealed class FlyingAnimalMotion(Vector2I start, IReadOnlyList<Vector2I> perches, EntityFlight settings, float speed,
+    Random random, Func<Vector2I, bool> perchOccupied = null)
 {
     private readonly List<Vector2I> _best = [];
     private Vector2 _start = start;
@@ -62,7 +63,7 @@ internal sealed class FlyingAnimalMotion(Vector2I start, IReadOnlyList<Vector2I>
     private bool StartLeg()
     {
         _best.Clear();
-        int bestRank = -1;
+        int bestRank = int.MinValue;
         foreach (var perch in perches)
         {
             var offset = (Vector2)perch - Position;
@@ -71,8 +72,10 @@ internal sealed class FlyingAnimalMotion(Vector2I start, IReadOnlyList<Vector2I>
                 continue;
             bool aligned = offset.X == 0 || offset.Y == 0 || Math.Abs(offset.X) == Math.Abs(offset.Y);
             int rank = (aligned ? 2 : 0) + (distance >= settings.PreferredLeg ? 1 : 0);
-            if (!Airborne || (Vector2)perch != _start)
+            if ((Vector2)perch != _start)
                 rank += 4;
+            if (perchOccupied?.Invoke(perch) == true)
+                rank -= 8;
             if (rank > bestRank)
             {
                 _best.Clear();
