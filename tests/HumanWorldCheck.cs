@@ -95,6 +95,7 @@ public partial class HumanWorldCheck : Node
             Check(founder.Life.Age == previousAge && replacement.Environment.Humans[0].Life.Age > HumanLife.AdultAge,
                 "Physics ticks did not switch to the new human generation.");
             CheckThreatLookup(replacement, chunks.GetAnimals());
+            CheckVillageConstruction(main, chunks, size);
 
             GD.Print("Human world rendering checks passed.");
             GetTree().Quit();
@@ -107,6 +108,36 @@ public partial class HumanWorldCheck : Node
             GD.PushError(error.ToString());
             GetTree().Quit(1);
         }
+    }
+
+    private static void CheckVillageConstruction(Node main, WorldChunks chunks, Vector2I size)
+    {
+        main.Call("generate_world", "animals-small", size);
+        main.SetPhysicsProcess(false);
+        var world = chunks.GetHumans();
+        var animals = chunks.GetAnimals();
+        var layer = main.GetNode<Node2D>("WorldRender/WorldObjects/Villages");
+        var stages = new HashSet<int>();
+        const double delta = 1.0 / 60;
+        for (int tick = 0; tick < 180 * 60 && !stages.Contains(2); tick++)
+        {
+            world.Advance(delta);
+            animals.Advance(delta);
+            if (tick % 60 != 0)
+                continue;
+            var sites = world.GetVillageRenderState();
+            stages.UnionWith(sites.Values);
+            main.Call("_physics_process", 0.0);
+            Check(layer.GetChildCount() == sites.Count, "The village renderer did not match the planned sites.");
+        }
+        Check(stages.IsSupersetOf([-1, 0, 1, 2]),
+            "The generated world did not found a village and build its first shelter through both stages.");
+        Check(layer.GetChildren().OfType<Sprite2D>().Any(sprite => sprite.Texture.ResourcePath.EndsWith("house_tier_1_complete.svg")),
+            "The completed shelter did not use its finished art.");
+
+        main.Call("generate_world", "animals-small", size);
+        var regeneratedSites = chunks.GetHumans().GetVillageRenderState();
+        Check(regeneratedSites.Count == 0 && layer.GetChildCount() == 0, "Regeneration retained the previous village.");
     }
 
     private static void CheckThreatLookup(WorldHumans world, WorldAnimals animals)

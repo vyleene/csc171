@@ -19,24 +19,24 @@ internal sealed class HumanFamilies(int seed)
         if (now < _nextCheck)
             return;
         _nextCheck = now + 3;
-        foreach (var group in world.Humans.Where(human => human.Death == HumanDeath.None && human.Settlement != null)
-            .GroupBy(human => human.Settlement).ToArray())
+        foreach (var group in world.Humans.Where(human => human.Death == HumanDeath.None && human.Village != null)
+            .GroupBy(human => human.Village).ToArray())
         {
-            var settlement = group.Key;
+            var village = group.Key;
             var members = group.ToArray();
             foreach (var member in members)
-                member.FamilyHome = VisitHome(member, members, settlement, now);
-            if (settlement.Beds <= members.Length || now - settlement.LastBirth < 12)
+                member.FamilyHome = VisitHome(member, members, village, now);
+            if (village.Beds <= members.Length || now - village.LastBirth < 12)
                 continue;
             foreach (var mother in members.Where(member => member.Female && Ready(member, members.Length, now)))
             {
-                if (TryBirth(world, mother, members, settlement, now))
+                if (TryBirth(world, mother, members, village, now))
                     break;
             }
         }
     }
 
-    private bool TryBirth(HumanEnvironment world, HumanAgent mother, HumanAgent[] members, HumanSettlement group, double now)
+    private bool TryBirth(HumanEnvironment world, HumanAgent mother, HumanAgent[] members, HumanVillage group, double now)
     {
         foreach (var partner in members)
         {
@@ -67,7 +67,7 @@ internal sealed class HumanFamilies(int seed)
             for (int index = 0; index < count; index++)
                 _ = new HumanAgent(world, birthTiles[index], _random.Next(), 0, _random.Next(2) == 0, parents)
                 {
-                    Settlement = group,
+                    Village = group,
                 };
             if (HomePriority(home, mother, partner, group) == 1
                 && !group.Homes.Any(other => HomePriority(other, mother, partner, group) == 2))
@@ -78,7 +78,7 @@ internal sealed class HumanFamilies(int seed)
         return false;
     }
 
-    private Vector2I? VisitHome(HumanAgent member, HumanAgent[] members, HumanSettlement group, double now)
+    private Vector2I? VisitHome(HumanAgent member, HumanAgent[] members, HumanVillage group, double now)
     {
         if (!Ready(member, members.Length, now) || group.Beds == 0)
             return null;
@@ -126,16 +126,16 @@ internal sealed class HumanFamilies(int seed)
         return ancestors;
     }
 
-    private static double Distance(HumanAgent human, HumanSettlement.Shelter home) =>
+    private static double Distance(HumanAgent human, HumanVillage.Shelter home) =>
         human.Motion.Position.DistanceSquaredTo(HumanMotion.Anchor(home.Access));
 
-    private static int HomePriority(HumanSettlement.Shelter home, HumanAgent first, HumanAgent second, HumanSettlement group)
+    private static int HomePriority(HumanVillage.Shelter home, HumanAgent first, HumanAgent second, HumanVillage group)
     {
         if (home.Family is not { } family)
             return 1;
         if ((family.First == first && family.Second == second) || (family.First == second && family.Second == first))
             return 2;
-        return (family.First.Death == HumanDeath.None && family.First.Settlement == group)
-            || (family.Second.Death == HumanDeath.None && family.Second.Settlement == group) ? 0 : 1;
+        return (family.First.Death == HumanDeath.None && family.First.Village == group)
+            || (family.Second.Death == HumanDeath.None && family.Second.Village == group) ? 0 : 1;
     }
 }

@@ -57,5 +57,5 @@ This mode runs the production sprite renderer and checks the sprite count, posit
 
 ## Planned development
 
-- Build on the world model to simulate human settlements and civilizations.
+- Expand human villages into larger civilizations.
 - Add a **genetic algorithm** so offspring inherit traits that can vary through recombination and mutation. Over generations, selection can change which traits are common in the population. This is separate from Utility AI, which chooses what an individual agent does in the current step.

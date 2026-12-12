@@ -95,8 +95,15 @@ func build(chunk: Vector2i, plan: Dictionary, full_detail: bool) -> RenderedChun
 	rendered.full_detail = full_detail
 	rendered.ground = _ground_renderer.build(chunk, plan.region_types, plan.tiles, _ground.global_transform)
 	_ground.add_child(rendered.ground)
-	rendered.foliage = _prop_renderer.build_chunk(plan.props, TILE_SIZE, full_detail)
+	replace_props(rendered, plan.props)
+	return rendered
+
+
+func replace_props(rendered: RenderedChunk, props: PackedFloat32Array) -> void:
+	if rendered.foliage != null:
+		_foliage.remove_child(rendered.foliage)
+		rendered.foliage.queue_free()
+	rendered.foliage = _prop_renderer.build_chunk(props, TILE_SIZE, rendered.full_detail)
 	if rendered.foliage != null:
 		rendered.foliage.position = rendered.ground.position
 		_foliage.add_child(rendered.foliage)
-	return rendered

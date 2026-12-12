@@ -8,7 +8,7 @@ namespace Kinfield.People;
 internal readonly record struct HumanSighting(int Id, Vector2 Position);
 internal enum HumanTickPhase { Perception, Action, Social, Families }
 
-// A simulation fixture or future world adapter supplies terrain and live sites.
+// A simulation fixture or world adapter supplies terrain and live sites.
 // Claims are shared by all humans in the environment; read queries don't mutate sites.
 internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0)
 {
@@ -26,8 +26,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal IReadOnlyList<HumanAgent> Humans => _humans;
     internal Func<Vector2I, bool> Walkable { get; } = walkable;
     internal Func<HumanResource, Vector2I, bool> HasResource { get; init; } = (_, _) => false;
-    // Food-only adapters do not need to probe every reachable tile for materials.
-    internal bool SuppliesMaterials { get; init; } = true;
+    internal Func<HumanAgent, bool> CanGatherMaterials { get; init; } = _ => true;
     // A successful take returns the food kind or a nonempty material marker.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
@@ -37,6 +36,10 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal Func<int, bool> CapturePrey { get; init; } = _ => false;
     internal Func<Vector2I, bool> BirthSiteOpen { get; init; } = _ => true;
     internal Func<Vector2I, bool> StockpileSiteOpen { get; init; }
+    internal Func<Vector2I, bool> ShelterSiteOpen { get; init; }
+    internal IEnumerable<HumanVillage> Villages => _groups.Villages;
+
+    internal bool IsVillageSite(Vector2I cell) => _groups.IsVillageSite(cell);
     // Optional stress instrumentation; values are Stopwatch ticks.
     internal Action<long> RecordDecisionTime { get; set; }
     internal Action<HumanTickPhase, long> RecordTickTime { get; set; }

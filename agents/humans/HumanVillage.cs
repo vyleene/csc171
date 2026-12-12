@@ -9,9 +9,9 @@ internal enum HumanTransfer { DepositFood, WithdrawFood, DepositWood, DepositSto
 internal enum HumanWork { Food, Materials, Construction, Hauling }
 internal enum HumanPriority { FoodSecurity, Safety, Construction, Supplies }
 
-// A settlement supplies physical sites; these rules own material/food accounting
+// A village supplies physical sites; these rules own material/food accounting
 // and the agent-side utility of work. No scene or land-use system is required.
-internal sealed class HumanSettlement(Vector2I stockpile)
+internal sealed class HumanVillage(Vector2I stockpile)
 {
     internal const int FoodReserve = 1;
     private static readonly int[] TierBeds = [3, 3, 5];
@@ -65,7 +65,7 @@ internal sealed class HumanSettlement(Vector2I stockpile)
     internal Shelter Pending => Homes.FirstOrDefault(home => !home.Complete);
     internal int Beds => Homes.Where(home => home.Complete).Sum(home => TierBeds[home.Tier]);
     internal bool Specialization { get; set; } = true;
-    internal bool IndependentFamily { get; init; }
+    internal bool IndependentFamily { get; set; }
     internal HumanPriority Priority { get; private set; }
     internal HumanAgent Leader { get; private set; }
     internal double LeaderScore { get; private set; }
@@ -75,17 +75,21 @@ internal sealed class HumanSettlement(Vector2I stockpile)
     private Vector2I RemainingCost => Pending is { } home ? home.Cost * (2 - home.Stages) : Vector2I.Zero;
     internal Vector2I Shortfall => (RemainingCost - new Vector2I(Shared.Wood, Shared.Stone)).Max(Vector2I.Zero);
 
+    internal bool CanPlanShelter(int residents)
+    {
+        return residents > 0 && Pending == null && (Homes.Count == 0
+            || residents >= (Homes.Count == 1 ? 3 : Math.Ceiling(Beds * 0.60))
+            || CanAfford(Shared, 2 * StageCosts[1]));
+    }
+
     internal bool PlanShelter(Vector2I access, int residents, double now)
     {
-        if (Pending != null || Homes.Any(home => home.Access == access) || residents == 0)
+        if (!CanPlanShelter(residents) || Homes.Any(home => home.Access == access))
             return false;
         int beds = Beds;
         int tier = 0;
         if (Homes.Count != 0)
         {
-            double threshold = Homes.Count == 1 ? 3 : Math.Ceiling(beds * 0.60);
-            if (residents < threshold && !CanAfford(Shared, 2 * StageCosts[1]))
-                return false;
             tier = Homes.Count >= 2 && residents < beds && now - _foodReserveSince >= 6
                 && CanAfford(Shared, 2 * StageCosts[2]) ? 2 : 1;
         }
@@ -215,7 +219,7 @@ internal sealed class HumanSettlement(Vector2I stockpile)
             yield return (HumanTransfer.WithdrawWood, agent.Motion.Tile == Stockpile ? 0.62 : 0.48);
     }
 
-    internal bool BuildingWoodPriority(int members) => members >= 3 && Shortfall.X > 0;
+    internal bool BuildingWoodPriority(int members) => Shortfall.X > 0 && (Homes.Count == 1 || members >= 3);
 
     private int AxeReserve(HumanInventory inventory, int members) =>
         inventory.HasAxe || (BuildingWoodPriority(members) && inventory.Stone < 3) ? 0 : 2;

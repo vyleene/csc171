@@ -61,9 +61,10 @@ internal sealed partial class VegetationKernel
                 int local = localRow + x;
                 int regionType = cells[local];
                 byte flags = _placements[index];
+                bool harvested = _harvested.Contains(index);
                 if (!fullDetail)
                 {
-                    AddLargeProps(plan, local, regionType, flags, canopyRng);
+                    AddLargeProps(plan, local, regionType, flags, canopyRng, harvested);
                     continue;
                 }
 
@@ -78,24 +79,30 @@ internal sealed partial class VegetationKernel
                     detailRng.Randf(); // The plot roll precedes the original sprite draws.
                     AddProp(plan, local, PropKind.Forage, regionType, Palette(PropKind.Forage, regionType), detailRng, forage - 1);
                 }
-                else if (flags == Wood)
+                else if (flags == Wood && !harvested)
                 {
                     detailRng.Seed = WoodSeed(cell);
                     AddProp(plan, local, PropKind.Wood, SharedPalette, Palette(PropKind.Wood, SharedPalette), detailRng);
                 }
                 else if (flags != 0)
                 {
-                    AddLargeProps(plan, local, regionType, flags, canopyRng);
+                    AddLargeProps(plan, local, regionType, flags, canopyRng, harvested);
                 }
             }
         }
         return plan.ToArray();
     }
 
-    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng)
+    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng, bool harvested)
     {
         if ((flags & Tree) != 0)
+        {
+            int start = plan.Count;
             AddProp(plan, local, PropKind.Tree, regionType, Palette(PropKind.Tree, regionType), rng);
+            // Keep consuming the original seeded draws so neighboring plants don't change.
+            if (harvested)
+                plan.RemoveRange(start, plan.Count - start);
+        }
         if ((flags & Brush) != 0)
             AddProp(plan, local, PropKind.Brush, regionType, Palette(PropKind.Brush, regionType), rng);
         if ((flags & Stone) != 0)

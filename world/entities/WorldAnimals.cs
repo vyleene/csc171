@@ -14,7 +14,7 @@ public sealed partial class WorldAnimals : RefCounted
     private readonly VegetationKernel _vegetation;
     private readonly AnimalRenderState _renderState = new();
     private readonly Dictionary<Habitat, GroundAnimalNavigation> _navigation = [];
-    private readonly Dictionary<(AnimalSpecies, Vector2I), Vector2I[]> _birdPerches = [];
+    private readonly Dictionary<(AnimalSpecies, Vector2I), List<Vector2I>> _birdPerches = [];
 
     internal WorldAnimals(string seed, TerrainKernel terrain, VegetationKernel vegetation)
     {
@@ -50,12 +50,20 @@ public sealed partial class WorldAnimals : RefCounted
     internal bool IsPreferredHabitat(AnimalSpecies species, Vector2I cell) =>
         EntityProfiles.Get(species).Prefers((RegionType)_terrain.RegionTypeAt(cell));
 
+    internal void RemovePerch(Vector2I cell)
+    {
+        var chunk = FloorCell((Vector2)cell / ChunkSize);
+        foreach (var profile in EntityProfiles.WorldProfiles)
+            if (_birdPerches.TryGetValue((profile.Species, chunk), out var perches))
+                perches.Remove(cell);
+    }
+
     internal bool TryPlace(EntityProfile profile, Vector2I cell, bool humanOccupied)
     {
         if (profile.Flight != null)
         {
             var key = (profile.Species, FloorCell((Vector2)cell / ChunkSize));
-            return _birdPerches.TryGetValue(key, out var perches) && System.Array.IndexOf(perches, cell) >= 0
+            return _birdPerches.TryGetValue(key, out var perches) && perches.Contains(cell)
                 && Flying.TryPlace(profile, cell, perches);
         }
         return !humanOccupied && IsWalkable(cell) && Ground.TryPlace(profile, cell, NavigationFor(profile));
@@ -130,13 +138,13 @@ public sealed partial class WorldAnimals : RefCounted
                     perches[chunk] = trees = [];
                 trees.Add(tile);
             }
-            var habitats = new Vector2I[perches.Count][];
+            var habitats = new IReadOnlyList<Vector2I>[perches.Count];
             int habitat = 0;
             foreach (var (chunk, trees) in perches)
             {
-                var cells = trees.ToArray();
-                habitats[habitat++] = cells;
-                _birdPerches.TryAdd((profile.Species, chunk), cells);
+                var key = (profile.Species, chunk);
+                _birdPerches.TryAdd(key, trees);
+                habitats[habitat++] = _birdPerches[key];
             }
             for (int round = 0; round < rounds; round++)
                 Flying.Seed(profile, habitats);

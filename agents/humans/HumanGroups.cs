@@ -8,8 +8,13 @@ namespace Kinfield.People;
 internal sealed class HumanGroups
 {
     private readonly Dictionary<HumanAgent, double> _lastNearStockpile = [];
-    private readonly Dictionary<Vector2I, HumanSettlement> _sites = [];
+    private readonly Dictionary<Vector2I, HumanVillage> _sites = [];
+    private readonly HashSet<Vector2I> _shelterSites = [];
+    private readonly List<HumanAgent> _neighbors = [];
     private double _nextScan;
+
+    internal IEnumerable<HumanVillage> Villages => _sites.Values;
+    internal bool IsVillageSite(Vector2I cell) => _sites.ContainsKey(cell) || _shelterSites.Contains(cell);
 
     internal void Advance(HumanEnvironment world, HumanFamilies families, double now)
     {
@@ -21,13 +26,13 @@ internal sealed class HumanGroups
         {
             if (human.Life.Stage == HumanStage.Child)
                 continue;
-            if (human.Settlement is { } own)
+            if (human.Village is { } own)
             {
                 if (DistanceToStockpile(human, own) <= 24 || !_lastNearStockpile.ContainsKey(human))
                     _lastNearStockpile[human] = now;
                 if (now - _lastNearStockpile[human] >= 45)
                 {
-                    human.Settlement = null;
+                    human.Village = null;
                     _lastNearStockpile.Remove(human);
                     continue;
                 }
@@ -36,8 +41,9 @@ internal sealed class HumanGroups
                 continue;
             if (human.Life.SeekingFamily && human.Life.Stage == HumanStage.Adult)
             {
-                var partner = humans.Where(other => other.Life.Stage == HumanStage.Adult && CanAssociate(other)
-                    && families.CanStartFamily(human, other) && Distance(human, other) <= 12)
+                world.FindNearby(human.Motion.Position, 12, _neighbors);
+                var partner = _neighbors.Where(other => other.Life.Stage == HumanStage.Adult && CanAssociate(other)
+                    && families.CanStartFamily(human, other))
                     .MinBy(other => Distance(human, other));
                 if (partner != null && TryFound(world, humans, human, partner, independent: true))
                 {
@@ -47,32 +53,59 @@ internal sealed class HumanGroups
             }
             Associate(world, humans, human, now);
         }
+        if (world.ShelterSiteOpen != null)
+            PlanShelters(world, humans, now);
+    }
+
+    private void PlanShelters(HumanEnvironment world, HumanAgent[] humans, double now)
+    {
+        foreach (var residents in humans.Where(human => human.Village != null).GroupBy(human => human.Village))
+        {
+            var village = residents.Key;
+            int count = residents.Count();
+            if (!village.CanPlanShelter(count))
+                continue;
+            var adult = residents.FirstOrDefault(human => human.Life.Stage == HumanStage.Adult
+                && CanJoin(human, village));
+            if (adult == null)
+                continue;
+            foreach (var cell in adult.Motion.SearchFrom(village.Stockpile).Within(6)[1..])
+            {
+                if (IsVillageSite(cell) || world.HasTraffic(cell) || !world.SiteOpen(cell, null)
+                    || !world.ShelterSiteOpen(cell))
+                    continue;
+                if (village.PlanShelter(cell, count, now))
+                    _shelterSites.Add(cell);
+                break;
+            }
+        }
     }
 
     private void Associate(HumanEnvironment world, HumanAgent[] humans, HumanAgent human, double now)
     {
-        var current = human.Settlement;
-        int members = current == null ? 0 : humans.Count(other => other.Settlement == current);
+        var current = human.Village;
+        int members = current == null ? 0 : humans.Count(other => other.Village == current);
         if (current != null && (current.IndependentFamily || members > 2
             || human.Life.Stage != HumanStage.Adult || !double.IsNegativeInfinity(human.LastBirth)
             || current.Homes.Count > 0))
             return;
         HumanAgent founder = null;
-        foreach (var other in humans)
+        world.FindNearby(human.Motion.Position, 4, _neighbors);
+        foreach (var other in _neighbors)
         {
             if (other == human || other.Life.Stage == HumanStage.Child || !CanAssociate(other)
-                || Distance(human, other) > 4 || human.GreetingsWith(other) < 2)
+                || human.GreetingsWith(other) < 2)
                 continue;
-            if (other.Settlement is not { } group)
+            if (other.Village is not { } group)
             {
                 founder ??= other;
                 continue;
             }
             if (group == current || (current != null
-                && (group.Beds == 0 || humans.Count(member => member.Settlement == group) < members))
+                && (group.Beds == 0 || humans.Count(member => member.Village == group) < members))
                 || !CanJoin(human, group))
                 continue;
-            human.Settlement = group;
+            human.Village = group;
             _lastNearStockpile[human] = now;
             return;
         }
@@ -84,14 +117,15 @@ internal sealed class HumanGroups
     {
         var companion = second.Motion.Search().Within(12).ToArray().ToHashSet();
         var middle = first.Motion.Position.Lerp(second.Motion.Position, 0.5f);
-        var usedSites = members.Where(member => member.Settlement != null)
-            .Select(member => member.Settlement.Stockpile).ToHashSet();
+        var usedSites = members.Where(member => member.Village != null)
+            .Select(member => member.Village.Stockpile).ToHashSet();
         Vector2I? best = null;
         double bestCost = double.PositiveInfinity;
         foreach (var cell in first.Motion.Search().Within(4)[1..])
         {
             if (!companion.Contains(cell) || world.HasTraffic(cell, first) || cell == first.Motion.Tile
-                || usedSites.Contains(cell) || !world.StockpileSiteOpen(cell))
+                || usedSites.Contains(cell) || _shelterSites.Contains(cell) || !world.SiteOpen(cell, null)
+                || !world.StockpileSiteOpen(cell))
                 continue;
             double cost = _sites.ContainsKey(cell) ? -1
                 : HumanMotion.Anchor(cell).DistanceTo(middle) + SupplyCost(world, first, cell);
@@ -102,14 +136,10 @@ internal sealed class HumanGroups
         }
         if (best is not { } site)
             return false;
-        var group = new HumanSettlement(site) { IndependentFamily = independent };
-        if (_sites.TryGetValue(site, out var abandoned))
-        {
-            while (abandoned.Shared.GiveFood(group.Shared, 0)) { }
-            abandoned.Shared.GiveWood(group.Shared, abandoned.Shared.Wood);
-            while (abandoned.Shared.GiveStone(group.Shared)) { }
-        }
-        _sites[site] = first.Settlement = second.Settlement = group;
+        if (!_sites.TryGetValue(site, out var group))
+            group = new HumanVillage(site);
+        group.IndependentFamily = independent;
+        _sites[site] = first.Village = second.Village = group;
         _lastNearStockpile.Remove(first);
         _lastNearStockpile.Remove(second);
         return true;
@@ -133,9 +163,9 @@ internal sealed class HumanGroups
     }
 
     private static bool CanAssociate(HumanAgent human) => !human.HasThreat && human.Needs.Fatigue < 0.8;
-    private static bool CanJoin(HumanAgent human, HumanSettlement group) => DistanceToStockpile(human, group) <= 12
+    private static bool CanJoin(HumanAgent human, HumanVillage group) => DistanceToStockpile(human, group) <= 12
         && human.Motion.Search().Within(12).Contains(group.Stockpile);
-    private static double DistanceToStockpile(HumanAgent human, HumanSettlement group) =>
+    private static double DistanceToStockpile(HumanAgent human, HumanVillage group) =>
         human.Motion.Position.DistanceTo(HumanMotion.Anchor(group.Stockpile));
     private static double Distance(HumanAgent first, HumanAgent second) =>
         first.Motion.Position.DistanceTo(second.Motion.Position);

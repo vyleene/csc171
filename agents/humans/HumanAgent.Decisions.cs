@@ -38,11 +38,11 @@ internal sealed partial class HumanAgent
     {
         var guardian = FindGuardian();
         AddRoutine(options, search, guardian);
-        var group = Settlement;
+        var group = Village;
         int members = 0;
         if (group != null)
         {
-            var residents = _world.Humans.Where(other => other.Settlement == group && other.Death == HumanDeath.None).ToArray();
+            var residents = _world.Humans.Where(other => other.Village == group && other.Death == HumanDeath.None).ToArray();
             members = residents.Length;
             group.UpdatePriority(residents, Memory.Now);
         }
@@ -51,12 +51,12 @@ internal sealed partial class HumanAgent
             && Motion.Position.DistanceTo(HumanMotion.Anchor(group.Stockpile)) <= group.WorkRadius;
         var demand = work ? group.WorkDemand(members) : default;
         bool volunteerFood = work && demand.Food > 0 && group.WorkOpen(HumanWork.Food)
-            && Inventory.HasFoodSpace && Inventory.Food <= HumanSettlement.FoodReserve;
+            && Inventory.HasFoodSpace && Inventory.Food <= HumanVillage.FoodReserve;
         var shortage = group != null && (work || !group.Specialization) ? group.Shortfall : Vector2I.Zero;
         AddResources(options, search, guardian, volunteerFood, shortage);
         AddHunt(options, search, volunteerFood);
         if (group != null)
-            AddSettlement(options, search, group, members);
+            AddVillage(options, search, group, members);
         bool canFeedDependent = AddFoodOffers(options);
         if (work)
             WeighWork(options, group, demand, members, canFeedDependent);
@@ -123,7 +123,7 @@ internal sealed partial class HumanAgent
         }
         var cells = search.Within(steps)[1..];
         Vector2I? roam = null;
-        if (leisure && Settlement is { } group)
+        if (leisure && Village is { } group)
         {
             var home = group.Homes.FirstOrDefault(site => site.Complete)?.Access ?? group.Stockpile;
             double best = Motion.Position.DistanceSquaredTo(HumanMotion.Anchor(home));
@@ -196,21 +196,22 @@ internal sealed partial class HumanAgent
         bool seekFood = volunteerFood || (Inventory.HasFoodSpace && hunger >= GatherAt
             && (guardian == null || (Inventory.Food == 0 && hunger >= Urgent)));
         bool canWork = Life.Stage == HumanStage.Adult && hunger < GatherAt && Needs.Fatigue < RestAt;
-        var shared = Settlement?.Shared;
+        var shared = Village?.Shared;
         bool needWood = shared == null || (shared.HasWoodSpace(1) && (shortage.X > 0 || shared.Wood < 2));
-        bool seekTree = _world.SuppliesMaterials && canWork && needWood
+        bool canGatherMaterials = canWork && _world.CanGatherMaterials(this);
+        bool seekTree = canGatherMaterials && needWood
             && Inventory.HasAxe && Inventory.HasWoodSpace(HumanInventory.ChopYield);
-        double foodFloor = Settlement is { Beds: > 0 } && shared.Food < HumanSettlement.FoodReserve ? 0.44 : 0.18;
+        double foodFloor = Village is { Beds: > 0 } && shared.Food < HumanVillage.FoodReserve ? 0.44 : 0.18;
         if (seekFood)
             FindResource(HumanResource.Food, Kind.Gather, 0.85 * (volunteerFood ? Math.Max(hunger, foodFloor) : hunger));
-        if (canWork)
+        if (canWork && Inventory.CanCraft)
+            options.Add(new(Kind.CraftAxe, Motion.Tile, 0.5, 1));
+        if (canGatherMaterials)
         {
-            if (Inventory.CanCraft)
-                options.Add(new(Kind.CraftAxe, Motion.Tile, 0.5, 1));
-            if (_world.SuppliesMaterials && Inventory.HasWoodSpace(1)
+            if (Inventory.HasWoodSpace(1)
                 && ((!Inventory.HasAxe && Inventory.Wood < 2) || (shortage.X > 0 && needWood)))
                 FindResource(HumanResource.Wood, Kind.GatherWood, 0.4);
-            if (_world.SuppliesMaterials && Inventory.Stone < Inventory.StoneCapacity
+            if (Inventory.Stone < Inventory.StoneCapacity
                 && (!Inventory.HasAxe || (shortage.Y > 0 && shared.Stone < shared.StoneCapacity)))
                 FindResource(HumanResource.Stone, Kind.GatherStone, 0.39);
         }
@@ -236,11 +237,16 @@ internal sealed partial class HumanAgent
             var local = search.Within(18);
             if (_resume is { } goal && goal.Kind == resource && Memory.Now <= goal.Until && ResourceOpen(goal.Tile))
             {
-                bool resume = local.Contains(goal.Tile) ? ObserveResource(resource, goal.Tile)
-                    : Memory.Remembers(resource, goal.Tile) && search.Within(26).Contains(goal.Tile);
-                if (resume)
+                var stand = FindStand(local, goal.Tile);
+                if (stand is { } nearby && ObserveResource(resource, goal.Tile))
                 {
-                    Add(goal.Tile);
+                    Add(nearby, goal.Tile);
+                    return;
+                }
+                if (stand == null && Memory.Remembers(resource, goal.Tile)
+                    && FindStand(search.Within(26), goal.Tile) is { } distant)
+                {
+                    Add(distant, goal.Tile);
                     return;
                 }
                 local = search.Within(18);
@@ -249,8 +255,19 @@ internal sealed partial class HumanAgent
             {
                 if (ResourceOpen(cell) && ObserveResource(resource, cell))
                 {
-                    Add(cell);
+                    Add(cell, cell);
                     return;
+                }
+                if (resource != HumanResource.Stone)
+                    continue;
+                foreach (var offset in Cardinal)
+                {
+                    var rock = cell + offset;
+                    if (!_world.Walkable(rock) && ResourceOpen(rock) && ObserveResource(resource, rock))
+                    {
+                        Add(cell, rock);
+                        return;
+                    }
                 }
             }
             var remembered = Memory.Remembered(resource, Motion.Tile, 26).Where(ResourceOpen).ToHashSet();
@@ -258,16 +275,39 @@ internal sealed partial class HumanAgent
                 return;
             foreach (var cell in search.Within(26))
             {
-                if (!remembered.Contains(cell))
+                if (remembered.Contains(cell))
+                {
+                    Add(cell, cell);
+                    return;
+                }
+                if (resource != HumanResource.Stone)
                     continue;
-                Add(cell);
-                return;
+                foreach (var offset in Cardinal)
+                {
+                    var rock = cell + offset;
+                    if (!_world.Walkable(rock) && remembered.Contains(rock))
+                    {
+                        Add(cell, rock);
+                        return;
+                    }
+                }
             }
             if (!Motion.HasAvoidance)
                 foreach (var cell in remembered)
                     Memory.Block(cell);
 
-            void Add(Vector2I cell) => options.Add(new(action, cell, score, 1.6) { Site = cell });
+            Vector2I? FindStand(ReadOnlySpan<Vector2I> cells, Vector2I site)
+            {
+                if (cells.Contains(site))
+                    return site;
+                if (resource == HumanResource.Stone && !_world.Walkable(site))
+                    foreach (var cell in cells)
+                        if (Math.Abs(cell.X - site.X) + Math.Abs(cell.Y - site.Y) == 1)
+                            return cell;
+                return null;
+            }
+
+            void Add(Vector2I stand, Vector2I site) => options.Add(new(action, stand, score, 1.6) { Site = site });
         }
     }
 
@@ -299,10 +339,10 @@ internal sealed partial class HumanAgent
         return null;
     }
 
-    private int Members(HumanSettlement group) => _world.Humans.Count(other => other.Settlement == group && other.Death == HumanDeath.None);
+    private int Members(HumanVillage group) => _world.Humans.Count(other => other.Village == group && other.Death == HumanDeath.None);
 
-    private void AddSettlement(List<Plan> options, HumanReachability search,
-        HumanSettlement group, int members)
+    private void AddVillage(List<Plan> options, HumanReachability search,
+        HumanVillage group, int members)
     {
         if (ResourceOpen(group.Stockpile))
         {
@@ -339,7 +379,7 @@ internal sealed partial class HumanAgent
         }
     }
 
-    private Plan FindClearing(HumanSettlement group, HumanReachability search)
+    private Plan FindClearing(HumanVillage group, HumanReachability search)
     {
         if (group.Clearing.Count == 0)
             return null;
@@ -378,7 +418,7 @@ internal sealed partial class HumanAgent
         return best;
     }
 
-    private void WeighWork(List<Plan> options, HumanSettlement group, HumanSettlement.Demand demand, int members, bool feeding)
+    private void WeighWork(List<Plan> options, HumanVillage group, HumanVillage.Demand demand, int members, bool feeding)
     {
         var shortage = group.Shortfall;
         for (int index = 0; index < options.Count; index++)

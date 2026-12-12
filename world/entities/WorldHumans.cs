@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Godot;
 using Kinfield.People;
+using Kinfield.Regions;
 using Kinfield.Simulation;
 using Kinfield.Terrain;
 using Batch = Godot.Collections.Dictionary;
@@ -29,17 +30,30 @@ public sealed partial class WorldHumans : RefCounted
     private Vector2[] _renderPositions = [];
     private byte[] _renderPoses = [];
 
-    internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals)
+    internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation)
     {
         _animals = animals;
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
         _placementRandom = new(humanSeed);
         _environment = new(animals.IsWalkable, humanSeed)
         {
-            SuppliesMaterials = false,
-            HasResource = (kind, tile) => kind == HumanResource.Food && animals.Ground.HasForage(tile),
-            TakeResource = (kind, tile) => kind == HumanResource.Food && animals.Ground.TryTakeForage(tile)
-                ? "food_forage_berries" : null,
+            // Until a group has a stockpile, leave founders free to meet and forage.
+            CanGatherMaterials = human => human.Village != null,
+            HasResource = (kind, tile) => kind switch
+            {
+                HumanResource.Food => animals.Ground.HasForage(tile),
+                HumanResource.Tree => vegetation.HasMaterial(kind, tile) && !animals.Flying.IsOccupied(tile),
+                _ => vegetation.HasMaterial(kind, tile),
+            },
+            TakeResource = (kind, tile) => kind switch
+            {
+                HumanResource.Food => animals.Ground.TryTakeForage(tile) ? "food_forage_berries" : null,
+                HumanResource.Tree => HarvestTree(tile),
+                _ => vegetation.TakeMaterial(kind, tile),
+            },
+            StockpileSiteOpen = VillageSiteOpen,
+            ShelterSiteOpen = VillageSiteOpen,
+            BirthSiteOpen = tile => !animals.Ground.IsOccupied(tile),
             Threats = _ => _threats,
             CollectThreats = FindThreats,
             Prey = _ => _prey,
@@ -48,11 +62,23 @@ public sealed partial class WorldHumans : RefCounted
         };
         UpdateWildlife();
         SeedFounders(terrain, new Random(humanSeed));
+
+        bool VillageSiteOpen(Vector2I tile) => animals.IsWalkable(tile) && vegetation.IsClearVillageSite(tile)
+            && !animals.Ground.IsOccupied(tile);
+
+        string HarvestTree(Vector2I tile)
+        {
+            if (animals.Flying.IsOccupied(tile) || vegetation.TakeMaterial(HumanResource.Tree, tile) is not { } wood)
+                return null;
+            animals.RemovePerch(tile);
+            return wood;
+        }
     }
 
     internal HumanEnvironment Environment => _environment;
 
-    internal bool IsOccupied(Vector2I tile) => _environment.HasTraffic(tile) || !_environment.SiteOpen(tile, null);
+    internal bool IsOccupied(Vector2I tile) => _environment.HasTraffic(tile) || !_environment.SiteOpen(tile, null)
+        || _environment.IsVillageSite(tile);
 
     internal bool TryPlace(Vector2I tile)
     {
@@ -66,6 +92,19 @@ public sealed partial class WorldHumans : RefCounted
     {
         UpdateWildlife();
         _environment.Advance(delta);
+    }
+
+    public Godot.Collections.Dictionary<Vector2I, int> GetVillageRenderState()
+    {
+        Godot.Collections.Dictionary<Vector2I, int> sites = new();
+        // A stockpile is -1; a shelter indexes the three textures for its tier.
+        foreach (var village in _environment.Villages)
+        {
+            sites.Add(village.Stockpile, -1);
+            foreach (var home in village.Homes)
+                sites.Add(home.Access, home.Tier * 3 + home.Stages);
+        }
+        return sites;
     }
 
     public Batch GetRenderState()

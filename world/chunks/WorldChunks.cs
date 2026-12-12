@@ -36,7 +36,7 @@ public sealed partial class WorldChunks : RefCounted
         vegetation.ConfigurePalettes(_palettes, _profiles.Count);
         vegetation.Initialize(seed, terrain, _profiles);
         var animals = new WorldAnimals(seed, terrain, vegetation);
-        var humans = new WorldHumans(seed, terrain, animals);
+        var humans = new WorldHumans(seed, terrain, animals, vegetation);
 
         _terrain = terrain;
         _tiles = tiles;
@@ -48,6 +48,10 @@ public sealed partial class WorldChunks : RefCounted
 
     public WorldAnimals GetAnimals() => _animals;
     public WorldHumans GetHumans() => _humans;
+    public Godot.Collections.Array<Vector2I> TakeChangedPropChunks() => _vegetation.TakeChangedChunks();
+
+    public float[] BuildChunkProps(Vector2I chunk, bool fullDetail) =>
+        _vegetation.BuildChunkPlan(chunk, CollectRegionTypes(chunk), fullDetail);
 
     public Godot.Collections.Array<Profile> GetPlacementOptions()
     {

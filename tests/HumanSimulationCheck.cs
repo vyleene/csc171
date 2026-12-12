@@ -26,7 +26,7 @@ public partial class HumanSimulationCheck : Node
             CheckCraftAndChop();
             CheckHunting();
             CheckSocial();
-            CheckSettlement();
+            CheckVillage();
             CheckSiteClearing();
             CheckGroupFormation();
             CheckFamily();
@@ -248,17 +248,17 @@ public partial class HumanSimulationCheck : Node
         Near(right.AffinityWith(left), 0.2, "Reciprocal childhood affinity");
     }
 
-    private static void CheckSettlement()
+    private static void CheckVillage()
     {
         var world = new HumanEnvironment(InBounds);
-        var group = new HumanSettlement(Vector2I.Zero) { Specialization = true };
-        var human = new HumanAgent(world, Vector2I.Zero, 2) { Settlement = group };
+        var group = new HumanVillage(Vector2I.Zero) { Specialization = true };
+        var human = new HumanAgent(world, Vector2I.Zero, 2) { Village = group };
         group.Shared.Wood = 4;
         Check(group.PlanShelter(Vector2I.Zero, 1, 0), "First housing tier was not available.");
         RunUntil(() => group.Beds == 3, human);
         Check(group.Shared.Wood == 0 && group.Homes[0].Stages == 2, "Housing did not pay for both build stages.");
         Check(group.Leader == human && group.Priority == HumanPriority.FoodSecurity
-            && group.WorkPreference(HumanWork.Food) > 1, "Settlement did not elect its eligible adult or prioritize food.");
+            && group.WorkPreference(HumanWork.Food) > 1, "Village did not elect its eligible adult or prioritize food.");
         group.Shared.Store("food_forage_roots");
         human.Needs.Hunger = 0.9;
         RunUntil(() => Done(human, Kind.StockpileWithdraw), human);
@@ -274,13 +274,13 @@ public partial class HumanSimulationCheck : Node
     {
         bool sitesOpen = false;
         var world = new HumanEnvironment(cell => sitesOpen ? InBounds(cell) : cell == Vector2I.Zero, 42);
-        var settlement = new HumanSettlement(Vector2I.Zero);
-        var mother = new HumanAgent(world, Vector2I.Zero, 1, HumanLife.AdultAge - 3.5, female: true) { Settlement = settlement };
-        var father = new HumanAgent(world, Vector2I.Zero, 2, HumanLife.AdultAge - 3.5) { Settlement = settlement };
-        settlement.Shared.Wood = 4;
-        Check(settlement.PlanShelter(Vector2I.Zero, 2, 0), "Test family had no home site.");
-        settlement.Pending.Build(settlement.Shared);
-        settlement.Pending.Build(settlement.Shared);
+        var village = new HumanVillage(Vector2I.Zero);
+        var mother = new HumanAgent(world, Vector2I.Zero, 1, HumanLife.AdultAge - 3.5, female: true) { Village = village };
+        var father = new HumanAgent(world, Vector2I.Zero, 2, HumanLife.AdultAge - 3.5) { Village = village };
+        village.Shared.Wood = 4;
+        Check(village.PlanShelter(Vector2I.Zero, 2, 0), "Test family had no home site.");
+        village.Pending.Build(village.Shared);
+        village.Pending.Build(village.Shared);
         for (int tick = 0; tick < 50; tick++)
             world.Advance(0.1);
         Check(mother.GreetingsWith(father) == 2 && world.Humans.Count == 2,
@@ -290,7 +290,7 @@ public partial class HumanSimulationCheck : Node
             world.Advance(0.1);
         var children = world.Humans.Skip(2).ToArray();
         Check(children.Length is >= 1 and <= 3 && children.All(child => child.Life.Age == 0
-            && child.Settlement == settlement && child.Parents.SequenceEqual(new[] { mother, father })
+            && child.Village == village && child.Parents.SequenceEqual(new[] { mother, father })
             && child.FindGuardian() != null), "Family birth did not produce eligible newborns with parents and guardians.");
         Check(children.Select(child => child.Motion.Tile).Distinct().Count() == children.Length
             && children.All(child => child.Motion.Tile != mother.Motion.Tile && child.Motion.Tile != father.Motion.Tile),
@@ -305,11 +305,11 @@ public partial class HumanSimulationCheck : Node
         var site = Vector2I.Right;
         var patch = new Patch(InBounds);
         patch.Sites.Add((Resource.Wood, site), "log");
-        var group = new HumanSettlement(Vector2I.Zero);
+        var group = new HumanVillage(Vector2I.Zero);
         group.Shared.Wood = 2;
         Check(group.PlanShelter(site, 1, 0), "Expected a housing site that needs clearing.");
         group.Clearing.Add(site, (Resource.Wood, 2));
-        var builder = new HumanAgent(patch.World, Vector2I.Zero, 2) { Settlement = group };
+        var builder = new HumanAgent(patch.World, Vector2I.Zero, 2) { Village = group };
         RunUntil(() => Done(builder, Kind.GatherWood), builder);
         Check(group.Clearing.Count == 0 && group.Pending.Stages == 0, "The builder did not clear the approach before construction.");
         RunUntil(() => Done(builder, Kind.BuildShelter), builder);
@@ -329,12 +329,12 @@ public partial class HumanSimulationCheck : Node
         var second = new HumanAgent(world, Vector2I.Zero, 9, HumanLife.AdultAge - 3.5);
         for (int tick = 0; tick < 45; tick++)
             world.Advance(0.1);
-        Check(first.Settlement == null && first.ChildhoodFriend(second), "Childhood bond or closed settlement constraint was lost.");
+        Check(first.Village == null && first.ChildhoodFriend(second), "Childhood bond or closed village constraint was lost.");
         open = true;
-        for (int tick = 0; tick < 20 && first.Settlement == null; tick++)
+        for (int tick = 0; tick < 20 && first.Village == null; tick++)
             world.Advance(0.1);
-        Check(first.Settlement == second.Settlement && first.Settlement is { IndependentFamily: true }
-            && first.Settlement.Stockpile == site && !first.Life.SeekingFamily && !second.Life.SeekingFamily,
+        Check(first.Village == second.Village && first.Village is { IndependentFamily: true }
+            && first.Village.Stockpile == site && !first.Life.SeekingFamily && !second.Life.SeekingFamily,
             "Mature childhood friends did not start a family at the valid shared site.");
     }
 

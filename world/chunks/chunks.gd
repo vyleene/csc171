@@ -123,6 +123,20 @@ func _has_work() -> bool:
 	return _cache_over_limit() or not _pending.is_empty() or not _retiring.is_empty()
 
 
+func refresh_props(chunk: Vector2i) -> void:
+	for lod in [Lod.SIMPLIFIED, Lod.FULL]:
+		var key := Vector3i(chunk.x, chunk.y, lod)
+		var cached: ChunkRenderer.RenderedChunk = _warm_chunks.get(key)
+		if cached != null:
+			_warm_chunks.erase(key)
+			_warm_plant_count -= cached.plant_count()
+			cached.release()
+	var rendered: ChunkRenderer.RenderedChunk = _loaded.get(chunk)
+	if rendered != null:
+		_renderer.replace_props(rendered, _source.BuildChunkProps(chunk, rendered.full_detail))
+		rendered.update_foliage_view(_foliage_view)
+
+
 func _load_chunk(chunk: Vector2i) -> void:
 	var key := Vector3i(chunk.x, chunk.y, _active_lod)
 	var cached := _warm_chunks.get(key) as ChunkRenderer.RenderedChunk

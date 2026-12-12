@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using Godot;
+using Kinfield.People;
 using Rng = Godot.RandomNumberGenerator;
 using static Kinfield.Terrain.TerrainGrid;
 using static Kinfield.Terrain.TerrainMath;
@@ -13,6 +15,52 @@ internal sealed partial class VegetationKernel
     private byte[] _forage = [];
     private bool[] _grazingPatches = [];
     private double[] _grazingReadyAt = [];
+    private readonly HashSet<int> _harvested = [];
+    private readonly HashSet<Vector2I> _changedChunks = [];
+
+    internal bool IsClearVillageSite(Vector2I cell)
+    {
+        int index = _grid.Index(cell);
+        byte props = _placements[index];
+        if (_harvested.Contains(index))
+            props &= unchecked((byte)~(Tree | Wood));
+        return props == 0 && _forage[index] == 0;
+    }
+
+    internal bool HasMaterial(HumanResource resource, Vector2I cell)
+    {
+        if (!_grid.Bounds.HasPoint(cell))
+            return false;
+        int index = _grid.Index(cell);
+        return resource switch
+        {
+            HumanResource.Tree => HasTreeAtIndex(index),
+            HumanResource.Wood => (_placements[index] & Wood) != 0 && !_harvested.Contains(index),
+            HumanResource.Stone => (_placements[index] & Stone) != 0,
+            _ => false,
+        };
+    }
+
+    internal string TakeMaterial(HumanResource resource, Vector2I cell)
+    {
+        if (!HasMaterial(resource, cell))
+            return null;
+        // Boulders are sites for gathering loose stone; only wood and trees are removed.
+        if (resource == HumanResource.Stone)
+            return "stone";
+        _harvested.Add(_grid.Index(cell));
+        _changedChunks.Add(FloorCell((Vector2)cell / ChunkSize));
+        return "wood";
+    }
+
+    internal Godot.Collections.Array<Vector2I> TakeChangedChunks()
+    {
+        if (_changedChunks.Count == 0)
+            return [];
+        Godot.Collections.Array<Vector2I> chunks = new(_changedChunks);
+        _changedChunks.Clear();
+        return chunks;
+    }
 
     internal bool HasForage(Vector2I cell, double now)
     {

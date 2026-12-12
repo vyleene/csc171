@@ -115,8 +115,9 @@ internal sealed partial class HumanAgent
             };
             if (!hasSpace)
                 return false;
-            var item = _world.TakeResource(resource, plan.Target);
-            Memory.Observe(resource, plan.Target, false);
+            var site = plan.Site.Value;
+            var item = _world.TakeResource(resource, site);
+            Memory.Observe(resource, site, false);
             if (string.IsNullOrEmpty(item))
                 return false;
             if (resource == HumanResource.Food)
@@ -126,7 +127,7 @@ internal sealed partial class HumanAgent
             else
                 Inventory.Stone++;
             if (resource == HumanResource.Wood)
-                ClearWorksite(plan.Target, resource);
+                ClearWorksite(site, resource);
             state.InventoryDelta = 1;
             return true;
         }
@@ -173,7 +174,7 @@ internal sealed partial class HumanAgent
     private void ClearWorksite(Vector2I cell, HumanResource resource)
     {
         foreach (var human in _world.Humans)
-            if (human.Settlement?.Clearing is { } requests
+            if (human.Village?.Clearing is { } requests
                 && requests.TryGetValue(cell, out var request) && request.Resource == resource)
                 requests.Remove(cell);
     }
@@ -267,7 +268,7 @@ internal sealed partial class HumanAgent
         if (state.ClaimedWork)
             plan.Group.Release(plan.Work.Value, this, status == Status.Success);
         if (status == Status.Cancelled && HasThreat && ResourceFor(plan.Kind) is { } resource)
-            _resume = (resource, plan.Target, Memory.Now + 24);
+            _resume = (resource, plan.Site.Value, Memory.Now + 24);
         if (status == Status.Failure && state.Phase == Phase.Move && plan.Kind != Kind.Hunt)
             Memory.Block(plan.Target);
         if (status == Status.Success && plan.Kind == Kind.Roam)

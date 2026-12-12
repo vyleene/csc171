@@ -28,7 +28,7 @@ internal sealed class FlyingAnimalPopulation(string seed)
         return true;
     }
 
-    internal void Seed(EntityProfile profile, IReadOnlyList<Vector2I[]> habitats)
+    internal void Seed(EntityProfile profile, IReadOnlyList<IReadOnlyList<Vector2I>> habitats)
     {
         if (habitats.Count == 0)
             return;
@@ -37,12 +37,12 @@ internal sealed class FlyingAnimalPopulation(string seed)
         for (int index = 0; index < habitats.Count; index++)
         {
             var perches = habitats[(firstHabitat + index) % habitats.Count];
-            if (perches.Length < 2)
+            if (perches.Count < 2)
                 continue;
-            int first = _random.Next(perches.Length);
-            for (int offset = 0; offset < perches.Length; offset++)
+            int first = _random.Next(perches.Count);
+            for (int offset = 0; offset < perches.Count; offset++)
             {
-                var perch = perches[(first + offset) % perches.Length];
+                var perch = perches[(first + offset) % perches.Count];
                 if (IsOccupied(perch))
                     continue;
                 foreach (var other in perches)
@@ -147,7 +147,7 @@ internal sealed class FlyingAnimalPopulation(string seed)
     private void Spawn(EntityProfile profile, Vector2I perch, IReadOnlyList<Vector2I> perches, bool isFemale, bool bornInWorld = true) =>
         _members.Add(new(new FlyingAnimalBehavior(profile, perch, perches, new Random(_random.Next())), isFemale, bornInWorld));
 
-    private bool IsOccupied(Vector2I perch)
+    internal bool IsOccupied(Vector2I perch)
     {
         if (IsOccupiedByBird(perch))
             return true;

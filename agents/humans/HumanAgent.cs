@@ -53,7 +53,7 @@ internal sealed partial class HumanAgent
     internal bool Female { get; }
     internal IReadOnlyList<HumanAgent> Parents { get; }
     internal double LastBirth { get; set; } = double.NegativeInfinity;
-    internal HumanSettlement Settlement { get; set; }
+    internal HumanVillage Village { get; set; }
     internal HumanAgent Guardian { get; set; }
     internal Vector2I? FamilyHome { get; set; }
     internal HumanDeath Death { get; private set; }
@@ -123,7 +123,7 @@ internal sealed partial class HumanAgent
         {
             _lastObserved = Motion.Tile;
             ObserveResource(HumanResource.Food, Motion.Tile);
-            if (_world.SuppliesMaterials)
+            if (_world.CanGatherMaterials(this))
             {
                 ObserveResource(HumanResource.Wood, Motion.Tile);
                 ObserveResource(HumanResource.Stone, Motion.Tile);
@@ -197,11 +197,11 @@ internal sealed partial class HumanAgent
     private bool ShouldInterrupt(ActionState action)
     {
         var plan = action.Plan;
-        if (plan.Work != null && (plan.Group != Settlement || !Settlement.Specialization
+        if (plan.Work != null && (plan.Group != Village || !Village.Specialization
             || Life.Stage != HumanStage.Adult || Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent
-            || (Settlement.WorkRadius < 14 && Motion.Position.DistanceTo(HumanMotion.Anchor(Settlement.Stockpile)) > Settlement.WorkRadius)))
+            || (Village.WorkRadius < 14 && Motion.Position.DistanceTo(HumanMotion.Anchor(Village.Stockpile)) > Village.WorkRadius)))
             return true;
-        if (plan.Group != null && plan.Group != Settlement)
+        if (plan.Group != null && plan.Group != Village)
             return true;
         return plan.Kind switch
         {
@@ -215,7 +215,7 @@ internal sealed partial class HumanAgent
         };
     }
 
-    private bool EmergencyStockpileAvailable() => Settlement is { } group && ResourceOpen(group.Stockpile)
+    private bool EmergencyStockpileAvailable() => Village is { } group && ResourceOpen(group.Stockpile)
         && group.Transfers(this, Members(group), HasHungryDependent()).Any(option => option.Transfer == HumanTransfer.WithdrawFood);
 
     private static int Compare(Plan left, Plan right)
@@ -230,8 +230,8 @@ internal sealed partial class HumanAgent
     private sealed record Plan(HumanActionKind Kind, Vector2I Target, double Score, double Duration = 0)
     {
         internal Vector2I? Site { get; init; }
-        internal HumanSettlement Group { get; init; }
-        internal HumanSettlement.Shelter Shelter { get; init; }
+        internal HumanVillage Group { get; init; }
+        internal HumanVillage.Shelter Shelter { get; init; }
         internal HumanTransfer? Transfer { get; init; }
         internal HumanWork? Work { get; init; }
         internal int Prey { get; init; }

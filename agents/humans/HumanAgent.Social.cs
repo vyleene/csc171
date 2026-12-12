@@ -36,7 +36,7 @@ internal sealed partial class HumanAgent
             return null;
         if (Guardian is { CanCare: true })
             return Guardian;
-        var candidates = Settlement == null ? Parents : _world.Humans.Where(other => other.Settlement == Settlement);
+        var candidates = Village == null ? Parents : _world.Humans.Where(other => other.Village == Village);
         return candidates.Where(other => other.CanCare)
             .MinBy(other => Motion.Position.DistanceSquaredTo(other.Motion.Position));
     }
@@ -57,7 +57,7 @@ internal sealed partial class HumanAgent
 
     private int HandoffReserve(HumanAgent recipient) =>
         recipient.Inventory.Food == 0 && Needs.Hunger < 0.5 * GatherAt && recipient.FindGuardian() == this
-        ? 0 : HumanSettlement.FoodReserve;
+        ? 0 : HumanVillage.FoodReserve;
 
     private bool CanOffer(HumanAgent other, bool starting) => other != this && Life.Stage == HumanStage.Adult
         && CanPause && Needs.Hunger < 0.45 && Inventory.Food > HandoffReserve(other)
@@ -78,7 +78,7 @@ internal sealed partial class HumanAgent
             double affinity = AffinityWith(recipient);
             bool dependent = IsDependent(recipient);
             bool unfed = recipient.Inventory.Food == 0;
-            double surplus = Inventory.Food - HumanSettlement.FoodReserve;
+            double surplus = Inventory.Food - HumanVillage.FoodReserve;
             double score = dependent && recipient.Needs.Hunger >= Urgent && Needs.Fatigue < RestAt ? 0.95
                 : dependent && unfed ? 0.80
                 : 0.75 * recipient.Needs.Hunger * (0.65 + 0.35 * (dependent ? 1 : affinity)) * Math.Min(1, 0.7 + 0.15 * surplus);
