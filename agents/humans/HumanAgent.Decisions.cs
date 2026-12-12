@@ -10,8 +10,36 @@ internal sealed partial class HumanAgent
 {
     private static readonly Vector2I[] Cardinal = [Vector2I.Left, Vector2I.Right, Vector2I.Up, Vector2I.Down];
 
+    private const double FightReach = 1.5;
+
+    private HumanSighting? FightTarget()
+    {
+        if (_world.RepelPredator == null || Life.Stage != HumanStage.Adult || Memory.Now < _fightRetryAt
+            || Needs.Health < 0.65 || Needs.Fatigue >= Urgent || Needs.Hunger >= Urgent)
+            return null;
+
+        HumanSighting? nearest = null;
+        float distance = float.PositiveInfinity;
+        foreach (var threat in _threats)
+        {
+            float candidate = Motion.Position.DistanceSquaredTo(threat.Position);
+            if (candidate < distance && Motion.CanContact(Motion.Position, threat.Position, FightReach))
+            {
+                nearest = threat;
+                distance = candidate;
+            }
+        }
+        return nearest;
+    }
+
     private void AddEscape(List<Plan> options, HumanReachability search)
     {
+        if (FightTarget() is { } opponent)
+        {
+            options.Add(new(Kind.Fight, Motion.Tile, 1, 1) { Opponent = opponent.Id });
+            return;
+        }
+
         var best = Motion.Tile;
         double clearance = Clearance(Motion.Position);
         foreach (var tile in search.Within(6)[1..])

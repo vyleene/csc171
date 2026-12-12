@@ -12,7 +12,7 @@ internal enum HumanActionKind
 {
     Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
     GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildStructure, ShelterRest, FollowGuardian,
-    Till, Plant, Harvest, HomeDeposit, HomeWithdraw, BuildPasture, TameLivestock, FeedLivestock, HarvestLivestock, Water, Weed,
+    Till, Plant, Harvest, HomeDeposit, HomeWithdraw, BuildPasture, TameLivestock, FeedLivestock, HarvestLivestock, Water, Weed, Fight,
 }
 
 internal sealed partial class HumanAgent
@@ -32,6 +32,7 @@ internal sealed partial class HumanAgent
     private readonly List<Vector2> _avoidance = [];
     private (HumanResource Kind, Vector2I Tile, double Until)? _resume;
     private double _huntRetryAt;
+    private double _fightRetryAt;
     private HumanVillage _village;
     private HumanAgent _incomingFood;
     private ActionState _active;
@@ -186,7 +187,8 @@ internal sealed partial class HumanAgent
             _incomingFood = null;
         }
 
-        if (HasThreat && _active?.Plan.Kind != HumanActionKind.Flee)
+        if (HasThreat && _active?.Plan.Kind != HumanActionKind.Fight
+            && (_active?.Plan.Kind != HumanActionKind.Flee || (Motion.AtAnchor && FightTarget() != null)))
         {
             if (!Motion.AtAnchor)
             {
@@ -221,7 +223,7 @@ internal sealed partial class HumanAgent
             else
                 AddNormalOptions(options, search);
             var selected = UtilitySelector.SelectBest(options, option => Math.Clamp(option.Score, 0, 1), idle, Compare);
-            if (selected.Kind is not (HumanActionKind.Idle or HumanActionKind.Rest or HumanActionKind.Flee))
+            if (selected.Kind is not (HumanActionKind.Idle or HumanActionKind.Rest or HumanActionKind.Flee or HumanActionKind.Fight))
                 _resume = null;
             Start(selected, search);
         }
@@ -289,6 +291,7 @@ internal sealed partial class HumanAgent
         internal HumanTransfer? Transfer { get; init; }
         internal HumanWork? Work { get; init; }
         internal int Prey { get; init; }
+        internal int Opponent { get; init; }
         internal HumanAgent Recipient { get; init; }
     }
 }

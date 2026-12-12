@@ -8,6 +8,11 @@ namespace Kinfield.People;
 
 internal sealed partial class HumanAgent
 {
+    internal (bool Left, int Frame)? Fighting =>
+        _active is { Plan.Kind: Kind.Fight } state
+            ? (state.FacingLeft, Math.Clamp((int)(16 * state.Elapsed), 0, 15))
+            : null;
+
     internal bool IsWorking => _active?.Phase == Phase.Work;
     internal bool IsPursuing => _active?.Approach?.Pursuit == true;
     internal bool IsIndoors => _active?.Inside == true;
@@ -30,6 +35,8 @@ internal sealed partial class HumanAgent
         internal bool ClaimedRoamTarget;
         internal bool ClaimedPrey;
         internal bool Inside;
+        internal bool FacingLeft;
+        internal bool Repelled;
         internal double Elapsed;
         internal double PhaseTime;
         internal double Distance;
@@ -97,6 +104,8 @@ internal sealed partial class HumanAgent
             return TickPursuit(state);
         if (plan.Kind == Kind.OfferFood)
             return TickOffer(state);
+        if (plan.Kind == Kind.Fight)
+            return TickFight(state);
         if (state.Phase == Phase.Move)
         {
             if (Motion.IsMoving)
@@ -121,6 +130,29 @@ internal sealed partial class HumanAgent
         if (state.PhaseTime * Traits.WorkRate(plan.Kind) < plan.Duration)
             return null;
         return Commit(state) ? Status.Success : Status.Failure;
+    }
+
+    private Status? TickFight(ActionState state)
+    {
+        if (!state.Repelled)
+        {
+            int index = _threats.FindIndex(t => t.Id == state.Plan.Opponent);
+            if (index < 0 || !Motion.CanContact(Motion.Position, _threats[index].Position, FightReach))
+                return Status.Cancelled;
+            var target = _threats[index];
+            state.FacingLeft = target.Position.X < Motion.Position.X;
+            // Frame six is the first full extension. Finish recovery even if the animal leaves.
+            if (state.Elapsed >= 6.0 / 16)
+            {
+                if (!_world.RepelPredator(target.Id, Motion.Position))
+                    return Status.Failure;
+                state.Repelled = true;
+                state.AttemptFatigue = 0.12 / Traits.Stamina;
+                Needs.Fatigue = Math.Min(1, Needs.Fatigue + state.AttemptFatigue);
+                _fightRetryAt = Memory.Now + 4;
+            }
+        }
+        return state.Elapsed >= state.Plan.Duration ? Status.Success : null;
     }
 
     private void BeginWork(ActionState state)

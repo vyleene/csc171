@@ -90,7 +90,7 @@ public sealed partial class GroundAnimalBehavior
     {
         var position = Position;
         bool atPosition = point == position;
-        float closest = float.PositiveInfinity;
+        float closest = _repelledFor > 0 ? point.DistanceSquaredTo(_defender) : float.PositiveInfinity;
         for (int index = 0; index < threats.Count; index++)
         {
             var threat = threats[index];

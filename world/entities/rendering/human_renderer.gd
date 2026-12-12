@@ -7,8 +7,8 @@ const Atlas = preload("res://world/entities/rendering/sprite_sheet_atlas.gd")
 const ART_MASK := 7
 const CLIP_MASK := 31
 const FLIP_MASK := 256
-const CHOP_FRAME_SHIFT := 9
-const POSE_MASK := (1 << CHOP_FRAME_SHIFT) - 1
+const ACTION_FRAME_SHIFT := 9
+const POSE_MASK := (1 << ACTION_FRAME_SHIFT) - 1
 
 var _sprites: Dictionary[int, HumanSprite] = {}
 var _art: Dictionary[int, HumanArt] = {}
@@ -75,18 +75,18 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 	for index in count:
 		var id := ids[index]
 		var pose := poses[index] & POSE_MASK
-		var chop_frame := (poses[index] >> CHOP_FRAME_SHIFT) - 1
+		var action_frame := (poses[index] >> ACTION_FRAME_SHIFT) - 1
 		var position := positions[index] * tile_size
 		var sprite: HumanSprite = _sprites.get(id)
 		if sprite == null or sprite.pose != pose or resized:
 			sprite = _apply_pose(sprite, id, pose, profiles, batch.species_name, resized)
 			if sprite == null:
 				continue
-		var speed := 0.0 if chop_frame >= 0 else animation_speed
+		var speed := 0.0 if action_frame >= 0 else animation_speed
 		if sprite.speed_scale != speed:
 			sprite.speed_scale = speed
-		if chop_frame >= 0 and sprite.frame != chop_frame:
-			sprite.set_frame_and_progress(chop_frame, 0.0)
+		if action_frame >= 0 and sprite.frame != action_frame:
+			sprite.set_frame_and_progress(action_frame, 0.0)
 		if sprite.synced_position != position:
 			sprite.synced_position = position
 			sprite.position = position

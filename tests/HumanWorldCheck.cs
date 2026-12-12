@@ -54,7 +54,7 @@ public partial class HumanWorldCheck : Node
             using (var batch = world.GetRenderState())
             {
                 var poses = batch["poses"].AsInt32Array();
-                foreach (var clip in new[] { HumanClip.Water, HumanClip.Weed })
+                foreach (var clip in new[] { HumanClip.Water, HumanClip.Weed, HumanClip.Fight })
                 {
                     for (int i = 0; i < humans.Count; i++)
                         poses[i] = HumanEntityProfile.ArtId(HumanStage.Adult, humans[i].Female)
@@ -64,12 +64,12 @@ public partial class HumanWorldCheck : Node
                     for (int i = 0; i < humans.Count; i++)
                     {
                         var actor = Find(humans[i]);
-                        string name = clip == HumanClip.Water ? "water" : "weed";
+                        string name = clip.ToString().ToLowerInvariant();
                         Check(actor.Animation == name && actor.FlipH == (i % 2 == 0)
                             && actor.SpriteFrames.GetFrameCount(name) == 16, $"Invalid {name} animation.");
                         var frame = (AtlasTexture)actor.SpriteFrames.GetFrameTexture(name, 0);
                         Check(frame.Atlas.GetSize() == new Vector2(96, 96) && frame.Region.Size == new Vector2(24, 24),
-                            "Farm work sprites must have sixteen 24px frames.");
+                            "Adult sprites must have sixteen 24px frames.");
                     }
                 }
                 layer.Call("sync", world.GetRenderState(), tileSize);

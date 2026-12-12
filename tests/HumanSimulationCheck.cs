@@ -24,6 +24,7 @@ public partial class HumanSimulationCheck : Node
             CheckMotion();
             CheckPopulationSpace();
             CheckRoamAndEscape();
+            CheckDefense();
             CheckForagingAndClaims();
             CheckRememberedForage();
             CheckResourceResume();
@@ -155,6 +156,51 @@ public partial class HumanSimulationCheck : Node
         Check(motion.Travel(new(2, 2), 1, cached) && motion.StepTarget == new Vector2I(1, 2), "Stale route was not replanned.");
         blocked.Add(new(1, 2));
         Check(motion.Advance(1) == 0 && motion.AtAnchor && !motion.IsMoving, "Movement entered a newly blocked waypoint.");
+    }
+
+    private static void CheckDefense()
+    {
+        var lion = new GroundAnimalBehavior(AnimalSpecies.Lion, Vector2I.Left,
+            new GroundAnimalNavigation(InBounds, _ => true), new Random(4));
+        var position = HumanMotion.Anchor(Vector2I.Left);
+        int hits = 0;
+        var world = new HumanEnvironment(InBounds)
+        {
+            Threats = _ => [new(12, position)],
+            RepelPredator = (id, defender) =>
+            {
+                Check(id == 12, "Wrong predator targeted.");
+                lion.RepelFrom(defender - HumanMotion.Anchor(Vector2I.Zero));
+                hits++;
+                return true;
+            },
+        };
+        var adult = new HumanAgent(world, Vector2I.Zero, 3);
+        adult.Advance(0.25);
+        Check(adult.Fighting is (true, 4) && hits == 0, "Fight windup or facing failed.");
+        adult.Advance(0.125);
+        Check(hits == 1 && adult.Needs.Fatigue > 0.1, "Fight impact or fatigue failed.");
+        lion.Tick(0.1, [], _ => false, _ => false);
+        Check(lion.Action == GroundAnimalAction.Flee && lion.StepTarget.X < -1, "Lion did not retreat.");
+        RunUntil(() => Done(adult, Kind.Fight), adult);
+        adult.Advance(0.1);
+        Check(hits == 1 && adult.Action == Kind.Flee, "Defense repeated during recovery.");
+
+        var other = new HumanAgent(world, Vector2I.Zero, 5, female: true);
+        other.Advance(0.1);
+        Check(other.Action == Kind.Fight, "Female adult did not defend.");
+        position = HumanMotion.Anchor(Vector2I.Left * 3);
+        other.Advance(0.4);
+        Check(hits == 1 && other.Action != Kind.Fight, "Out-of-range predator was hit.");
+        position = HumanMotion.Anchor(Vector2I.Left);
+        foreach (double age in new[] { 0, HumanLife.ElderAge, HumanLife.AdultAge })
+        {
+            var vulnerable = new HumanAgent(world, Vector2I.Zero, 6, age);
+            if (age == HumanLife.AdultAge)
+                vulnerable.Needs.Fatigue = 0.9;
+            vulnerable.Advance(0.1);
+            Check(vulnerable.Action == Kind.Flee, "Vulnerable human failed to flee.");
+        }
     }
 
     private static void CheckRoamAndEscape()

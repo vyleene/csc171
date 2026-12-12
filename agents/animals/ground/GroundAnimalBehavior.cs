@@ -28,6 +28,8 @@ public sealed partial class GroundAnimalBehavior
     private Func<Vector2I, bool> _consumeForage = null!;
     private Func<AnimalSpecies, bool>? _canHunt;
     private Vector2 _roamHeading;
+    private Vector2 _defender;
+    private double _repelledFor;
     private double _decisionRemaining;
     private double _roamPause;
     private double _foodRetry;
@@ -85,6 +87,12 @@ public sealed partial class GroundAnimalBehavior
 
     // Consume only after a successful forage claim; relief is also used for managed livestock feeding.
     public void Feed(double relief) => Hunger = Math.Max(0, Hunger - relief);
+
+    internal void RepelFrom(Vector2 defender)
+    {
+        _defender = defender;
+        _repelledFor = 5;
+    }
 
     internal void SetPasture(LivestockPasture pasture, Vector2I tile)
     {
@@ -153,6 +161,7 @@ public sealed partial class GroundAnimalBehavior
         _returnRetry = Math.Max(0, _returnRetry - delta);
         _outsideSeconds += delta;
         _decisionRemaining -= delta;
+        _repelledFor = Math.Max(0, _repelledFor - delta);
         _hunt?.AdvanceRetry(delta);
     }
 

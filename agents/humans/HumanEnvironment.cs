@@ -39,6 +39,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     // A successful take returns a nonempty marker; forage yields one food unit.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
+    internal Func<int, Vector2, bool> RepelPredator { get; init; }
     internal Action<Vector2, List<HumanSighting>> CollectThreats { get; init; }
     internal Func<Vector2, IEnumerable<HumanPrey>> Prey { get; init; } = _ => [];
     internal Func<int, HumanPrey?> ResolvePrey { get; init; } = _ => null;

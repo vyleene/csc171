@@ -17,6 +17,7 @@ public sealed partial class WorldHumans : RefCounted
 {
     private readonly Batch _art = HumanEntityProfile.BuildArt();
     private readonly ConditionalWeakTable<GroundAnimalBehavior, WildlifeIdentity> _wildlifeIds = new();
+    private readonly Dictionary<int, GroundAnimalBehavior> _predators = [];
     private readonly List<HumanSighting> _threats = [];
     private readonly Dictionary<Vector2I, List<int>> _threatBuckets = [];
     private readonly Stack<List<int>> _unusedThreatBuckets = [];
@@ -63,6 +64,7 @@ public sealed partial class WorldHumans : RefCounted
             BirthSiteOpen = tile => !animals.Ground.IsOccupied(tile),
             Threats = _ => _threats,
             CollectThreats = FindThreats,
+            RepelPredator = RepelPredator,
             Prey = _ => _prey,
             ResolvePrey = id => LivePrey(id) is { } prey ? Sighting(id, prey) : null,
             CapturePrey = Capture,
@@ -189,18 +191,23 @@ public sealed partial class WorldHumans : RefCounted
             _renderIds[count] = human.Id;
             _renderPositions[count] = human.Motion.Position;
             bool facesLeft = human.Motion.FacesLeft;
-            int chopFrame = 0;
+            int actionFrame = 0;
             if (human.ChoppingTree is { } chop)
             {
                 treeHits[chop.Cell] = chop.Frame;
                 if (stage == HumanStage.Adult)
-                    chopFrame = chop.Frame + 1;
+                    actionFrame = chop.Frame + 1;
                 if (chop.Cell.X != human.Motion.Tile.X)
                     facesLeft = chop.Cell.X < human.Motion.Tile.X;
             }
-            // Low 3 bits: art; next 5: clip; bit 8: facing left; upper bits: chop frame + 1.
+            if (human.Fighting is { } fight)
+            {
+                facesLeft = fight.Left;
+                actionFrame = fight.Frame + 1;
+            }
+            // Low 3 bits: art; next 5: clip; bit 8: facing left; upper bits: action frame + 1.
             _renderPoses[count] = HumanEntityProfile.ArtId(stage, human.Female)
-                | ((int)Clip(human, stage) << 3) | (facesLeft ? 256 : 0) | (chopFrame << 9);
+                | ((int)Clip(human, stage) << 3) | (facesLeft ? 256 : 0) | (actionFrame << 9);
             count++;
         }
         // Godot copies these buffers into packed arrays; count excludes spare capacity.
@@ -230,6 +237,7 @@ public sealed partial class WorldHumans : RefCounted
             Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.Harvest or Kind.TameLivestock
                 or Kind.FeedLivestock or Kind.HarvestLivestock when human.IsWorking => HumanClip.Gather,
             Kind.Water when human.IsWorking => HumanClip.Water,
+            Kind.Fight => HumanClip.Fight,
             Kind.Weed when human.IsWorking => HumanClip.Weed,
             Kind.GatherStone when human.IsWorking => HumanClip.GatherStone,
             Kind.CraftAxe when human.IsWorking => HumanClip.CraftAxe,
@@ -305,6 +313,7 @@ public sealed partial class WorldHumans : RefCounted
         }
         _threatBuckets.Clear();
         _threats.Clear();
+        _predators.Clear();
         _prey.Clear();
         _preyById.Clear();
         foreach (var member in _animals.Ground.Members)
@@ -328,6 +337,7 @@ public sealed partial class WorldHumans : RefCounted
                 }
                 bucket.Add(_threats.Count);
                 _threats.Add(new(id, position));
+                _predators.Add(id, animal);
             }
             else
             {
@@ -335,6 +345,14 @@ public sealed partial class WorldHumans : RefCounted
                 _preyById.Add(id, member);
             }
         }
+    }
+
+    private bool RepelPredator(int id, Vector2 defender)
+    {
+        if (!_predators.TryGetValue(id, out var animal) || animal.Life.DeathCause != null)
+            return false;
+        animal.RepelFrom(defender - HumanMotion.Anchor(Vector2I.Zero));
+        return true;
     }
 
     private void FindThreats(Vector2 position, List<HumanSighting> results)
