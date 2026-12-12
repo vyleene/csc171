@@ -23,7 +23,7 @@ internal sealed class FlyingAnimalBehavior
         Profile = profile;
         Perches = perches;
         _random = random;
-        Life = new(profile.Life, age);
+        Life = new(profile, age);
         Hunger = Rates.InitialHunger;
         Fatigue = Rates.InitialFatigue;
         _flight = new(perch, perches, Settings, Rates.TilesPerSecond, random, perchOccupied);

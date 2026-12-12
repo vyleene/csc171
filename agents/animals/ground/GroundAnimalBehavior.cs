@@ -47,7 +47,7 @@ public sealed partial class GroundAnimalBehavior
         Random random, double initialAgeSeconds = 0)
     {
         Profile = profile;
-        Life = new(profile.Life, initialAgeSeconds);
+        Life = new(profile, initialAgeSeconds);
         _navigation = navigation;
         _motion = new(start, Rates.TilesPerSecond);
         if (profile.Hunt is { } hunt)
@@ -77,6 +77,7 @@ public sealed partial class GroundAnimalBehavior
     public GroundAnimalAction Action => Current?.Choice.Action ?? GroundAnimalAction.Idle;
     internal bool IsFeeding => Current is GrazeState { IsFeeding: true };
     internal PredatorHuntStage? HuntStage => Action == GroundAnimalAction.Hunt ? _hunt?.Stage : null;
+    internal bool PursuingHuman => _hunt?.PursuingHuman == true;
     internal float? HuntTargetX => _hunt?.PreyX;
     public double Hunger { get; private set; }
     public double Fatigue { get; private set; }

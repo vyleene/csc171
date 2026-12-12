@@ -3,7 +3,7 @@ using Kinfield.Entities;
 
 namespace Kinfield.Simulation;
 
-public enum AnimalDeathCause { OldAge, Starvation, Predation, HumanHunt, LivestockHarvest }
+public enum AnimalDeathCause { OldAge, Starvation, Predation, HumanHunt, LivestockHarvest, HumanDefense }
 
 // Shared by ground animals and birds; species supply their own life history.
 public sealed class AnimalLife
@@ -11,50 +11,74 @@ public sealed class AnimalLife
     private readonly EntityLife _history;
 
     public AnimalLife(AnimalSpecies species, double initialAgeSeconds = 0)
-        : this(EntityProfiles.Get(species).Life, initialAgeSeconds)
+        : this(EntityProfiles.Get(species), initialAgeSeconds)
     {
     }
 
-    internal AnimalLife(EntityLife history, double initialAgeSeconds)
+    internal AnimalLife(EntityProfile profile, double initialAgeSeconds)
     {
-        _history = history;
+        _history = profile.Life;
+        HP = new(profile.Species switch
+        {
+            AnimalSpecies.Robin or AnimalSpecies.Songbird => 10,
+            AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny or AnimalSpecies.Chicken => 20,
+            AnimalSpecies.RedFox or AnimalSpecies.SnowFox or AnimalSpecies.Penguin => 40,
+            AnimalSpecies.Sheep or AnimalSpecies.Gazelle or AnimalSpecies.Doe => 60,
+            AnimalSpecies.Pig or AnimalSpecies.Stag => 80,
+            AnimalSpecies.Camel or AnimalSpecies.Cow => 110,
+            AnimalSpecies.Lion or AnimalSpecies.BlackBear => 140,
+            AnimalSpecies.BrownBear or AnimalSpecies.PolarBear => 180,
+            _ => 60,
+        });
         AgeSeconds = initialAgeSeconds;
     }
-    private double _starvingSeconds;
+
     private double _breedingCooldown;
     private double _breedingRetry;
 
+    public HitPoints HP { get; }
     public double AgeSeconds { get; private set; }
     public AnimalDeathCause? DeathCause { get; private set; }
     public bool IsMature => AgeSeconds >= _history.MaturitySeconds;
     public double MateRadiusInTiles => _history.MateRadius;
     public double? EggIncubationSeconds => _history.EggIncubationSeconds;
 
-    internal void MarkPredation(bool byHuman = false) =>
-        DeathCause ??= byHuman ? AnimalDeathCause.HumanHunt : AnimalDeathCause.Predation;
+    internal void TakeHit(int damage, AnimalDeathCause cause)
+    {
+        HP.Damage(damage);
+        if (HP.Current == 0)
+            Die(cause);
+    }
 
-    internal void MarkLivestockHarvest() => DeathCause ??= AnimalDeathCause.LivestockHarvest;
+    private void Die(AnimalDeathCause cause)
+    {
+        HP.Damage(HP.Current);
+        DeathCause ??= cause;
+    }
+
+    internal void MarkLivestockHarvest() => Die(AnimalDeathCause.LivestockHarvest);
 
     internal void Advance(double delta, double hungerBefore, double hunger)
     {
+        if (DeathCause != null)
+            return;
         AgeSeconds += delta;
         _breedingCooldown = Math.Max(0, _breedingCooldown - delta);
         _breedingRetry = Math.Max(0, _breedingRetry - delta);
         if (AgeSeconds >= _history.LifespanSeconds)
-            DeathCause = AnimalDeathCause.OldAge;
-        else if (hunger < _history.StarvationHunger)
-            _starvingSeconds = 0;
-        else if (hungerBefore >= _history.StarvationHunger)
+            Die(AnimalDeathCause.OldAge);
+        else if (hunger >= _history.StarvationHunger && hungerBefore >= _history.StarvationHunger)
         {
-            _starvingSeconds += delta;
-            if (_starvingSeconds >= _history.StarvationSeconds)
-                DeathCause = AnimalDeathCause.Starvation;
+            HP.Damage(HP.Maximum * delta / _history.StarvationSeconds, combat: false);
+            if (HP.Current == 0)
+                Die(AnimalDeathCause.Starvation);
         }
+        HP.Recover(delta, hunger < 0.5 ? HP.Maximum * 0.005 : 0);
     }
 
     internal bool CanBreed(double hunger, double fatigue, double danger)
     {
-        return DeathCause == null && IsMature && _breedingCooldown <= 0 && danger == 0
+        return DeathCause == null && HP.Fraction >= 0.75 && IsMature && _breedingCooldown <= 0 && danger == 0
             && hunger <= _history.BreedingMaxHunger && fatigue <= _history.BreedingMaxFatigue;
     }
 

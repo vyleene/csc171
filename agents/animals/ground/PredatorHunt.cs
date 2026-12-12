@@ -21,13 +21,20 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         internal Vector2 Position => Animal?.Position ?? Human!.Motion.Position - HumanMotion.Anchor(Vector2I.Zero);
         internal bool IsAvailable => Animal is { Pasture: null, Life.DeathCause: null } || Human?.CanBeHunted == true;
 
-        internal bool TryCapture(GroundAnimalBehavior hunter)
+        internal bool TryStrike(GroundAnimalBehavior hunter)
         {
+            int damage = hunter.Species switch
+            {
+                AnimalSpecies.RedFox or AnimalSpecies.SnowFox => 22,
+                AnimalSpecies.BlackBear => 32,
+                AnimalSpecies.BrownBear or AnimalSpecies.PolarBear => 45,
+                _ => 38,
+            };
             if (Animal is not { } animal)
-                return Human!.TryMarkPredation();
+                return Human!.TryTakePredatorHit(damage);
             if (!hunter.CanHunt(animal.Species))
                 return false;
-            animal.Life.MarkPredation();
+            animal.Life.TakeHit(damage, AnimalDeathCause.Predation);
             return true;
         }
     }
@@ -40,6 +47,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
     private double _stageTime;
     private double _retry;
     internal PredatorHuntStage Stage { get; private set; }
+    internal bool PursuingHuman => _plan?.Prey.Human != null && Stage != PredatorHuntStage.Feed;
     internal float? PreyX => _plan?.Prey.Position.X;
     internal void AdvanceRetry(double delta) => _retry = Math.Max(0, _retry - delta);
 
@@ -56,7 +64,9 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
             if (profile.Prey.Contains(prey.Species))
                 Consider(new(prey, null));
         }
-        if (humans != null && profile.HumanHungerThreshold is { } threshold && hunter.Hunger >= threshold)
+        // Risk a human encounter only when no reachable wildlife can satisfy the hunt.
+        if (best == null && humans != null && hunter.Life.HP.Fraction >= 0.4
+            && profile.HumanHungerThreshold is { } threshold && hunter.Hunger >= threshold)
         {
             humans.FindNearby(motion.Position + HumanMotion.Anchor(Vector2I.Zero), profile.SearchRadius, _nearbyHumans);
             foreach (var human in _nearbyHumans)
@@ -139,9 +149,11 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         {
             if (_stageTime < profile.AttackSeconds)
                 return true;
-            if (!CanReach(motion.Tile, preyPosition, currentPreyTile) || !plan.Prey.TryCapture(hunter))
+            if (!CanReach(motion.Tile, preyPosition, currentPreyTile) || !plan.Prey.TryStrike(hunter))
                 return false;
-            Stage = PredatorHuntStage.Feed;
+            // A surviving target can escape or retaliate during the next windup.
+            if (!plan.Prey.IsAvailable)
+                Stage = PredatorHuntStage.Feed;
             _stageTime = 0;
             return true;
         }

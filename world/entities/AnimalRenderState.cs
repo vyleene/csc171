@@ -21,6 +21,7 @@ internal sealed class AnimalRenderState
     {
         var members = population.Members;
         var batch = new Batch(members.Count);
+        float[] health = new float[members.Count];
         byte[] flags = new byte[members.Count];
         byte[] actions = new byte[members.Count];
         byte[] huntStages = new byte[members.Count];
@@ -30,6 +31,7 @@ internal sealed class AnimalRenderState
             var member = members[index];
             var animal = member.Agent;
             batch.Add(index, animal, ProfileId(animal.Profile), animal.Position);
+            health[index] = (float)animal.Life.HP.Fraction;
             flags[index] = Flags(member.BornInWorld && !animal.Life.IsMature, animal.IsFeeding);
             actions[index] = (byte)animal.Action;
             huntStages[index] = animal.HuntStage is { } stage ? (byte)((int)stage + 1) : (byte)0;
@@ -37,6 +39,7 @@ internal sealed class AnimalRenderState
         }
 
         var result = batch.Pack(_profiles);
+        result["health"] = health;
         result["flags"] = flags;
         result["actions"] = actions;
         result["hunt_stages"] = huntStages;
@@ -48,6 +51,7 @@ internal sealed class AnimalRenderState
     {
         var members = population.Members;
         var batch = new Batch(members.Count);
+        float[] health = new float[members.Count];
         byte[] flags = new byte[members.Count];
         byte[] poses = new byte[members.Count];
         float[] altitudes = new float[members.Count];
@@ -57,6 +61,7 @@ internal sealed class AnimalRenderState
             var member = members[index];
             var bird = member.Agent;
             batch.Add(index, bird, ProfileId(bird.Profile), bird.Position);
+            health[index] = (float)bird.Life.HP.Fraction;
             flags[index] = Flags(member.BornInWorld && !bird.Life.IsMature, bird.IsPerched);
             poses[index] = (byte)bird.Pose;
             altitudes[index] = bird.Altitude;
@@ -64,6 +69,7 @@ internal sealed class AnimalRenderState
         }
 
         var result = batch.Pack(_profiles);
+        result["health"] = health;
         result["flags"] = flags;
         result["poses"] = poses;
         result["altitudes"] = altitudes;

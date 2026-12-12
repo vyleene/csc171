@@ -139,16 +139,19 @@ internal sealed partial class HumanAgent
         }
     }
 
-    internal bool TryMarkPredation()
+    internal bool TryTakePredatorHit(int damage)
     {
         if (!CanBeHunted)
             return false;
-        Die(HumanDeath.Predation);
+        Needs.HP.Damage(damage);
+        if (Needs.Health == 0)
+            Die(HumanDeath.Predation);
         return true;
     }
 
     private void Die(HumanDeath cause)
     {
+        Needs.HP.Damage(Needs.HP.Current);
         Death = cause;
         _world.Ledger?.Die(PopulationId, HumanEntityProfile.Name, cause.ToString(), _world.Time, Motion.Tile, Life.Age, Female);
         if (!IsIndoors)
@@ -178,6 +181,15 @@ internal sealed partial class HumanAgent
             }
         }
         _world.FindThreats(Motion.Position, _threats);
+        // Adults give passing wildlife space without abandoning work at the edge of sight.
+        if (Life.Stage == HumanStage.Adult && _threats.Count > 0)
+        {
+            double caution = 3 - Traits.Courage / 100.0;
+            for (int i = _threats.Count - 1; i >= 0; i--)
+                if (!_threats[i].PursuingHuman
+                    && Motion.Position.DistanceSquaredTo(_threats[i].Position) > caution * caution)
+                    _threats.RemoveAt(i);
+        }
         foreach (var threat in _threats)
             Memory.ObserveThreat(threat.Id, threat.Position);
         if (HasThreat || Motion.HasAvoidance)

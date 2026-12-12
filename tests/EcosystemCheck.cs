@@ -87,7 +87,7 @@ public partial class EcosystemCheck : Node
             origin: EntryOrigin.Placement);
         var wildlife = world.GetAnimals();
         var prey = wildlife.Ground.Members[0];
-        prey.Agent.Life.MarkPredation(byHuman: true);
+        prey.Agent.Life.TakeHit(prey.Agent.Life.HP.Maximum, AnimalDeathCause.HumanHunt);
         world.AdvanceSimulation(0.02);
         world.AdvanceSimulation(0.02);
         Require(ledger.Events.Count(e => e.Id == elder.PopulationId && e is { Kind: "death", Detail: "OldAge" }) == 1,

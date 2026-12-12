@@ -28,6 +28,7 @@ public sealed partial class WorldHumans : RefCounted
     private readonly HumanEnvironment _environment = null!;
     private readonly WorldAnimals _animals = null!;
     private readonly Random _placementRandom;
+    private float[] _renderHealth = [];
     private int[] _renderIds = [];
     private Vector2[] _renderPositions = [];
     private int[] _renderPoses = [];
@@ -67,7 +68,7 @@ public sealed partial class WorldHumans : RefCounted
             RepelPredator = RepelPredator,
             Prey = _ => _prey,
             ResolvePrey = id => LivePrey(id) is { } prey ? Sighting(id, prey) : null,
-            CapturePrey = Capture,
+            StrikePrey = StrikePrey,
             AdoptPrey = Adopt,
         };
         animals.Ground.Humans = _environment;
@@ -183,6 +184,7 @@ public sealed partial class WorldHumans : RefCounted
             if (count == _renderIds.Length)
             {
                 int capacity = Math.Max(8, count * 2);
+                Array.Resize(ref _renderHealth, capacity);
                 Array.Resize(ref _renderIds, capacity);
                 Array.Resize(ref _renderPositions, capacity);
                 Array.Resize(ref _renderPoses, capacity);
@@ -190,6 +192,7 @@ public sealed partial class WorldHumans : RefCounted
 
             var stage = human.Life.Stage;
             _renderIds[count] = human.Id;
+            _renderHealth[count] = (float)human.Needs.Health;
             _renderPositions[count] = human.Motion.Position;
             bool facesLeft = human.Motion.FacesLeft;
             int actionFrame = 0;
@@ -212,12 +215,13 @@ public sealed partial class WorldHumans : RefCounted
             count++;
         }
         // Godot copies these buffers into packed arrays; count excludes spare capacity.
+        using var health = Variant.CreateFrom(_renderHealth);
         using var ids = Variant.CreateFrom(_renderIds);
         using var positions = Variant.CreateFrom(_renderPositions);
         using var poses = Variant.CreateFrom(_renderPoses);
         return new()
         {
-            ["count"] = count, ["ids"] = ids, ["positions"] = positions, ["poses"] = poses,
+            ["count"] = count, ["health"] = health, ["ids"] = ids, ["positions"] = positions, ["poses"] = poses,
             ["art"] = _art, ["species_name"] = HumanEntityProfile.Name, ["tree_hits"] = treeHits,
         };
     }
@@ -337,7 +341,7 @@ public sealed partial class WorldHumans : RefCounted
                     _threatBuckets.Add(tile, bucket);
                 }
                 bucket.Add(_threats.Count);
-                _threats.Add(new(id, position));
+                _threats.Add(new(id, position, animal.PursuingHuman));
                 _predators.Add(id, animal);
             }
             else
@@ -348,11 +352,13 @@ public sealed partial class WorldHumans : RefCounted
         }
     }
 
-    private bool RepelPredator(int id, Vector2 defender)
+    private bool RepelPredator(int id, Vector2 defender, int damage)
     {
         if (!_predators.TryGetValue(id, out var animal) || animal.Life.DeathCause != null)
             return false;
-        animal.RepelFrom(defender - HumanMotion.Anchor(Vector2I.Zero));
+        animal.Life.TakeHit(damage, AnimalDeathCause.HumanDefense);
+        if (animal.Life.DeathCause == null)
+            animal.RepelFrom(defender - HumanMotion.Anchor(Vector2I.Zero));
         return true;
     }
 
@@ -367,7 +373,8 @@ public sealed partial class WorldHumans : RefCounted
             for (int x = first.X; x <= last.X; x++)
                 if (_threatBuckets.TryGetValue(new(x, y), out var bucket))
                     foreach (int index in bucket)
-                        if (position.DistanceSquaredTo(_threats[index].Position) <= radius * radius)
+                        if (position.DistanceSquaredTo(_threats[index].Position) <= radius * radius
+                            && _predators[_threats[index].Id].Life.DeathCause == null)
                             _nearbyThreats.Add(index);
         // Preserve the tick's wildlife order, including when sightings span buckets.
         _nearbyThreats.Sort();
@@ -387,13 +394,18 @@ public sealed partial class WorldHumans : RefCounted
     private static HumanPrey Sighting(int id, AnimalMember<GroundAnimalBehavior> prey) =>
         new(id, WorldPosition(prey.Agent), HumanEntityProfile.HuntFood(prey.Agent.Species), prey.Agent.Species, prey.IsFemale);
 
-    private bool Capture(int id)
+    private HuntResult StrikePrey(int id, Vector2 hunter, int damage)
     {
         if (LivePrey(id) is not { } prey)
-            return false;
-        prey.Agent.Life.MarkPredation(byHuman: true);
+            return HuntResult.Miss;
+        prey.Agent.Life.TakeHit(damage, AnimalDeathCause.HumanHunt);
+        if (prey.Agent.Life.DeathCause == null)
+        {
+            prey.Agent.RepelFrom(hunter - HumanMotion.Anchor(Vector2I.Zero));
+            return HuntResult.Wounded;
+        }
         _prey.RemoveAll(sighting => sighting.Id == id);
-        return true;
+        return HuntResult.Captured;
     }
 
     private bool Adopt(int id, LivestockPasture pasture)

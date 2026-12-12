@@ -1,5 +1,6 @@
 extends Node2D
 
+const HealthBar = preload("res://world/entities/rendering/health_bar.gd")
 const SpriteSheets = preload("res://world/entities/rendering/animal_sprite_sheets.gd")
 const Atlas = preload("res://world/entities/rendering/sprite_sheet_atlas.gd")
 
@@ -65,6 +66,7 @@ func clear() -> void:
 
 
 func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
+	var health: PackedFloat32Array = batch.health
 	var ids: PackedInt32Array = batch.ids
 	var positions: PackedVector2Array = batch.positions
 	var poses: PackedInt32Array = batch.poses
@@ -82,6 +84,7 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 			sprite = _apply_pose(sprite, id, pose, profiles, batch.species_name, resized)
 			if sprite == null:
 				continue
+		HealthBar.sync(sprite, health[index], tile_size)
 		var speed := 0.0 if action_frame >= 0 else animation_speed
 		if sprite.speed_scale != speed:
 			sprite.speed_scale = speed

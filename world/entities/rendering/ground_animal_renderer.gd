@@ -1,5 +1,6 @@
 extends Node2D
 
+const HealthBar = preload("res://world/entities/rendering/health_bar.gd")
 const SpriteSheets = preload("res://world/entities/rendering/animal_sprite_sheets.gd")
 const AnimalSprites = preload("res://world/entities/rendering/animal_sprites.gd")
 const ViewData = preload("res://world/entities/rendering/animal_view_data.gd")
@@ -9,6 +10,7 @@ var _art: Dictionary[int, SpriteSheets.AnimationSet] = {}
 
 
 func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
+	var health: PackedFloat32Array = batch.health
 	var ids: PackedInt64Array = batch.ids
 	var profile_ids: PackedInt64Array = batch.profile_ids
 	var positions: PackedVector2Array = batch.positions
@@ -54,9 +56,10 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 				sprite.set_frame_and_progress(frame, progress)
 		elif sprite.animation != clip:
 			sprite.play(clip)
-		else:
-			continue
-		sprite.offset = Vector2(0, art.foot_offsets[clip])
+		var offset := Vector2(0, art.foot_offsets[clip])
+		if sprite.offset != offset:
+			sprite.offset = offset
+		HealthBar.sync(sprite, health[index], tile_size)
 	_sprites.remove_missing(self, ids, count)
 
 

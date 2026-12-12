@@ -65,6 +65,7 @@ public partial class AnimalWorldCheck : Node
             CheckProfileOverrides();
             CheckBears();
             CheckLionAndGazelle();
+            CheckHitPoints();
             CheckHumanPredation();
             var matured = CheckBunniesAndFoxes(renderer);
             CheckFlyingAnimals(flyingRenderer, eggRenderer, regenerated.Ground);
@@ -493,6 +494,26 @@ public partial class AnimalWorldCheck : Node
         }
     }
 
+    private static void CheckHitPoints()
+    {
+        foreach (var species in Enum.GetValues<AnimalSpecies>())
+        {
+            var life = new AnimalLife(species);
+            var hp = life.HP;
+            Check(hp.Maximum > 0 && hp.Fraction == 1, $"{species} did not spawn at full health.");
+            life.TakeHit(5, AnimalDeathCause.HumanDefense);
+            life.Advance(8, 0, 0);
+            Check(hp.Current == hp.Maximum - 5, $"{species} healed during combat recovery.");
+            life.Advance(1, 0, 0);
+            Check(hp.Current > hp.Maximum - 5 && hp.Fraction < 1, $"{species} did not recover.");
+            life.TakeHit(hp.Maximum, AnimalDeathCause.HumanDefense);
+            life.TakeHit(1, AnimalDeathCause.Predation);
+            life.Advance(10, 0, 0);
+            Check(hp.Current == 0 && life.DeathCause == AnimalDeathCause.HumanDefense,
+                $"{species} revived or changed death cause.");
+        }
+    }
+
     private static void CheckHumanPredation()
     {
         static bool Walkable(Vector2I tile) => tile.Y == 0 && tile.X is >= 0 and <= 2;
@@ -513,9 +534,14 @@ public partial class AnimalWorldCheck : Node
         Check(human.Death == HumanDeath.None && population.Members.All(member => member.Agent.HuntStage == null),
             "A lion below the human prey threshold started a hunt.");
 
+        for (int tick = 0; tick < 200 && human.Needs.Health == 1; tick++)
+            population.Advance(delta);
+        Check(human.Needs.Health is > 0 and < 1 && human.CanBeHunted
+            && population.Members.All(member => member.Agent.HuntStage != PredatorHuntStage.Feed),
+            "A nonfatal strike killed the human or fed a predator.");
         for (int tick = 0; tick < 200; tick++)
             population.Advance(delta);
-        Check(human.Death == HumanDeath.Predation && !humans.HasTraffic(Vector2I.Right),
+        Check(human.Needs.HP.Current == 0 && human.Death == HumanDeath.Predation && !humans.HasTraffic(Vector2I.Right),
             "A hungry lion did not capture the exposed human and clear its traffic.");
         Check(population.Members.Count(member => member.Agent.Hunger < 0.2) == 1,
             "Exactly one lion should feed from a captured human.");

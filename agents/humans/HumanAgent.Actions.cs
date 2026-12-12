@@ -144,7 +144,7 @@ internal sealed partial class HumanAgent
             // Frame six is the first full extension. Finish recovery even if the animal leaves.
             if (state.Elapsed >= 6.0 / 16)
             {
-                if (!_world.RepelPredator(target.Id, Motion.Position))
+                if (!_world.RepelPredator(target.Id, Motion.Position, Traits.StrikeDamage))
                     return Status.Failure;
                 state.Repelled = true;
                 state.AttemptFatigue = 0.12 / Traits.Stamina;
@@ -302,8 +302,15 @@ internal sealed partial class HumanAgent
                 return Status.Failure;
             if (tame)
                 return _world.AdoptPrey(state.Plan.Prey, pasture) ? Status.Success : Status.Failure;
-            if (!_world.CapturePrey(state.Plan.Prey))
-                return Status.Failure;
+            switch (_world.StrikePrey(state.Plan.Prey, Motion.Position, Traits.StrikeDamage))
+            {
+                case HuntResult.Miss:
+                    return Status.Failure;
+                case HuntResult.Wounded:
+                    state.Phase = Phase.Move;
+                    state.Approach = null;
+                    return null;
+            }
             Inventory.StoreFood(target.FoodUnits);
             state.InventoryDelta = target.FoodUnits;
             return state.PhaseTime >= clip ? Status.Success : null;
@@ -313,8 +320,10 @@ internal sealed partial class HumanAgent
         if (Motion.CanContact(Motion.Position, prey, 1.5))
         {
             Motion.Cancel();
-            state.AttemptFatigue = Math.Min(1 - Needs.Fatigue, 0.10 / Traits.Stamina);
-            Needs.Fatigue += state.AttemptFatigue;
+            double cost = state.AttemptFatigue == 0 ? 0.10 : 0.03;
+            double fatigue = Math.Min(1 - Needs.Fatigue, cost / Traits.Stamina);
+            state.AttemptFatigue += fatigue;
+            Needs.Fatigue += fatigue;
             state.Phase = Phase.Work;
             state.PhaseTime = 0;
             return null;

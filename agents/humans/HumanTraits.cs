@@ -25,6 +25,7 @@ internal readonly record struct HumanTraits(byte Curiosity, byte Endurance, byte
     }
 
     private static double Offset(byte score) => (score - 50) / 50.0;
+    internal int StrikeDamage => 20 + Strength / 5;
     internal double Stamina => 1 + 0.10 * Offset(Endurance);
     internal double GreetingGain => 0.1 * (1 + 0.20 * Offset(Sociability));
     internal double Sharing => 1 + 0.18 * Offset(Generosity) + 0.07 * Offset(Sociability);

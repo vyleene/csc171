@@ -8,8 +8,9 @@ using Kinfield.Structures;
 
 namespace Kinfield.People;
 
-internal readonly record struct HumanSighting(int Id, Vector2 Position);
+internal readonly record struct HumanSighting(int Id, Vector2 Position, bool PursuingHuman = true);
 internal readonly record struct HumanPrey(int Id, Vector2 Position, int FoodUnits, AnimalSpecies? Species = null, bool Female = false);
+internal enum HuntResult { Miss, Wounded, Captured }
 internal enum HumanTickPhase { Perception, Action, Social, Families }
 
 // A simulation fixture or world adapter supplies terrain and live sites.
@@ -39,11 +40,11 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     // A successful take returns a nonempty marker; forage yields one food unit.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
-    internal Func<int, Vector2, bool> RepelPredator { get; init; }
+    internal Func<int, Vector2, int, bool> RepelPredator { get; init; }
     internal Action<Vector2, List<HumanSighting>> CollectThreats { get; init; }
     internal Func<Vector2, IEnumerable<HumanPrey>> Prey { get; init; } = _ => [];
     internal Func<int, HumanPrey?> ResolvePrey { get; init; } = _ => null;
-    internal Func<int, bool> CapturePrey { get; init; } = _ => false;
+    internal Func<int, Vector2, int, HuntResult> StrikePrey { get; init; } = (_, _, _) => HuntResult.Miss;
     internal Func<int, LivestockPasture, bool> AdoptPrey { get; init; }
     internal Func<Vector2I, bool> PastureSiteOpen { get; init; }
     internal Func<Vector2I, bool> BirthSiteOpen { get; init; } = _ => true;

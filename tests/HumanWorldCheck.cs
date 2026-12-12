@@ -50,7 +50,18 @@ public partial class HumanWorldCheck : Node
                 hud.QueueFree();
             }
             var sprite = Find(founder);
-            // Exercise both new clips, including the first clip beyond four bits.
+            using (var injury = world.GetRenderState())
+            {
+                var health = injury["health"].AsFloat32Array();
+                health[0] = 0.45f;
+                injury["health"] = health;
+                layer.Call("sync", injury, tileSize);
+                var bar = sprite.GetNode<Node2D>("HealthBar");
+                Check(bar.Visible && bar.Position.Y < 0, "Injured human has no overhead HP bar.");
+                layer.Call("sync", world.GetRenderState(), tileSize);
+                Check(!bar.Visible, "Full health did not hide the HP bar.");
+            }
+            // Exercise adult clips, including those beyond four bits.
             using (var batch = world.GetRenderState())
             {
                 var poses = batch["poses"].AsInt32Array();
@@ -281,7 +292,10 @@ public partial class HumanWorldCheck : Node
             var prey = world.Environment.Prey(position).Single(target => target.Position.IsEqualApprox(position));
             Check(prey.FoodUnits == expectedFood && world.Environment.ResolvePrey(prey.Id) == prey,
                 $"A live {species} did not offer {expectedFood} food units.");
-            Check(world.Environment.CapturePrey(prey.Id) && !world.Environment.CapturePrey(prey.Id)
+            Check(world.Environment.StrikePrey(prey.Id, position, 10) == HuntResult.Wounded
+                && animal.Life.HP.Current == animal.Life.HP.Maximum - 10, "First hit failed to wound prey.");
+            Check(world.Environment.StrikePrey(prey.Id, position, 120) == HuntResult.Captured
+                && world.Environment.StrikePrey(prey.Id, position, 120) == HuntResult.Miss
                 && world.Environment.ResolvePrey(prey.Id) == null, $"A {species} could not be captured exactly once.");
         }
     }

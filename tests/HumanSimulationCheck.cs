@@ -160,6 +160,18 @@ public partial class HumanSimulationCheck : Node
 
     private static void CheckDefense()
     {
+        bool hunting = false;
+        var sightings = new HumanEnvironment(InBounds)
+        {
+            Threats = _ => [new(1, HumanMotion.Anchor(Vector2I.Left * 3), hunting)],
+        };
+        var observer = new HumanAgent(sightings, Vector2I.Zero, 42, traits: HumanTraits.Neutral);
+        observer.Advance(0.1);
+        Check(!observer.HasThreat, "A passing predator interrupted a distant adult.");
+        hunting = true;
+        observer.Advance(0.1);
+        Check(observer.HasThreat, "An active hunt was ignored.");
+
         var lion = new GroundAnimalBehavior(AnimalSpecies.Lion, Vector2I.Left,
             new GroundAnimalNavigation(InBounds, _ => true), new Random(4));
         var position = HumanMotion.Anchor(Vector2I.Left);
@@ -167,9 +179,10 @@ public partial class HumanSimulationCheck : Node
         var world = new HumanEnvironment(InBounds)
         {
             Threats = _ => [new(12, position)],
-            RepelPredator = (id, defender) =>
+            RepelPredator = (id, defender, damage) =>
             {
                 Check(id == 12, "Wrong predator targeted.");
+                lion.Life.TakeHit(damage, AnimalDeathCause.HumanDefense);
                 lion.RepelFrom(defender - HumanMotion.Anchor(Vector2I.Zero));
                 hits++;
                 return true;
@@ -179,7 +192,7 @@ public partial class HumanSimulationCheck : Node
         adult.Advance(0.25);
         Check(adult.Fighting is (true, 4) && hits == 0, "Fight windup or facing failed.");
         adult.Advance(0.125);
-        Check(hits == 1 && adult.Needs.Fatigue > 0.1, "Fight impact or fatigue failed.");
+        Check(hits == 1 && lion.Life.HP.Fraction < 1 && adult.Needs.Fatigue > 0.1, "Fight impact or fatigue failed.");
         lion.Tick(0.1, [], _ => false, _ => false);
         Check(lion.Action == GroundAnimalAction.Flee && lion.StepTarget.X < -1, "Lion did not retreat.");
         RunUntil(() => Done(adult, Kind.Fight), adult);
@@ -341,17 +354,21 @@ public partial class HumanSimulationCheck : Node
     {
         var prey = new HumanPrey(1, HumanMotion.Anchor(new(3, 0)), 8);
         int captures = 0;
+        int strikes = 0;
         var world = new HumanEnvironment(InBounds)
         {
             Prey = _ => captures == 0 ? [prey] : [],
             ResolvePrey = _ => captures == 0 ? prey : null,
-            CapturePrey = _ => ++captures == 1,
+            StrikePrey = (_, _, _) => ++strikes == 1 ? HuntResult.Wounded
+                : ++captures == 1 ? HuntResult.Captured : HuntResult.Miss,
         };
         var hunter = new HumanAgent(world, Vector2I.Zero, 10);
         hunter.Needs.Hunger = 0.75;
+        RunUntil(() => strikes == 1, hunter);
+        Check(hunter.Inventory.Food == 0 && !world.PreyOpen(1), "Wounding prey yielded food or lost the claim.");
         RunUntil(() => Done(hunter, Kind.Hunt), hunter);
         var result = hunter.Memory.Outcomes.Last(outcome => outcome.Action == Kind.Hunt);
-        Near(result.AttemptFatigue, 0.10 / hunter.Traits.Stamina, "Hunt contact fatigue");
+        Near(result.AttemptFatigue, 0.13 / hunter.Traits.Stamina, "Hunt contact fatigue");
         Check(result.Distance > 0 && captures == 1 && hunter.Inventory.Food == 8 && world.PreyOpen(1),
             "A successful livestock pursuit did not move, award its full yield, and release its prey claim.");
         var village = new HumanVillage(Vector2I.Zero);
