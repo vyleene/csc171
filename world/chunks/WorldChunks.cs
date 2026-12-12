@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using Godot;
 using Kinfield.Entities;
 using Kinfield.Regions;
+using Kinfield.Simulation;
 using Kinfield.Terrain;
 using Profile = Godot.Collections.Dictionary;
 using static Kinfield.Terrain.TerrainGrid;
@@ -12,6 +13,7 @@ namespace Kinfield.Chunks;
 // The Godot boundary: initialize a world once, then request packed plans for visible chunks.
 public sealed partial class WorldChunks : RefCounted
 {
+    private const int HumanPlacementId = -1;
     private Godot.Collections.Array<Profile> _profiles = [];
     private Godot.Collections.Array<Profile> _palettes = [];
     private VegetationKernel _vegetation = null!;
@@ -46,6 +48,38 @@ public sealed partial class WorldChunks : RefCounted
 
     public WorldAnimals GetAnimals() => _animals;
     public WorldHumans GetHumans() => _humans;
+
+    public Godot.Collections.Array<Profile> GetPlacementOptions()
+    {
+        Godot.Collections.Array<Profile> options =
+        [
+            new() { ["id"] = HumanPlacementId, ["name"] = HumanEntityProfile.Name,
+                ["idle_sheet"] = HumanEntityProfile.IdleSheet, ["tree"] = false },
+        ];
+        foreach (var profile in EntityProfiles.WorldProfiles)
+        {
+            if (profile.Art is not { } art)
+                continue;
+            options.Add(new()
+            {
+                ["id"] = (int)profile.Species,
+                ["name"] = profile.Name,
+                ["idle_sheet"] = $"res://assets/animals/{art.Folder}/{art.AdultSheetPrefix}_idle_4x4.svg",
+                ["tree"] = profile.Flight != null,
+            });
+        }
+        return options;
+    }
+
+    public bool TryPlaceEntity(int id, Vector2I tile)
+    {
+        if (_terrain == null || !_terrain.Grid.Bounds.HasPoint(tile))
+            return false;
+        if (id == HumanPlacementId)
+            return _humans.TryPlace(tile);
+        return EntityProfiles.TryGet((AnimalSpecies)id, out var profile) && profile.Art != null
+            && _animals.TryPlace(profile, tile, _humans.IsOccupied(tile));
+    }
 
     public Godot.Collections.Dictionary BuildChunk(Vector2I chunk) => BuildChunkData(chunk, fullDetail: true);
 

@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="PackedScene" path="res://world/world.tscn" id="1_world"]
 [ext_resource type="Script" path="res://ui/main.gd" id="2_main"]
 [ext_resource type="PackedScene" path="res://ui/world_setup.tscn" id="3_setup"]
+[ext_resource type="PackedScene" path="res://ui/world_hud.tscn" id="4_hud"]
 
 [node name="Main" instance=ExtResource("1_world")]
 script = ExtResource("2_main")
@@ -10,3 +11,6 @@ script = ExtResource("2_main")
 [node name="Interface" type="CanvasLayer" parent="." index="2"]
 
 [node name="WorldSetup" parent="Interface" instance=ExtResource("3_setup")]
+
+[node name="WorldHUD" parent="Interface" instance=ExtResource("4_hud")]
+visible = false

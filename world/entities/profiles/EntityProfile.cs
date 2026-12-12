@@ -57,7 +57,11 @@ internal sealed record EntityFlight
 
 internal sealed record EntityArt(string Folder, string YoungFolder, float AdultHeight, float YoungHeight,
     string MoveSheet = "roam", string? AdultPrefix = null, string? YoungPrefix = null, string ForageSheet = "graze",
-    EntityHuntArt? Hunt = null);
+    EntityHuntArt? Hunt = null)
+{
+    internal string AdultSheetPrefix =>
+        string.IsNullOrEmpty(AdultPrefix) ? "animal_" + Folder.Replace('/', '_') : AdultPrefix;
+}
 
 internal sealed record EntityHuntArt(string StalkClip = "move", string PursuitClip = "charge",
     string StrikeClip = "attack", double FeedFramesPerSecond = 6);

@@ -113,7 +113,7 @@ internal sealed class AnimalRenderState
             ["species_name"] = profile.Name,
             ["folder"] = art.Folder,
             ["young_folder"] = art.YoungFolder,
-            ["adult_prefix"] = art.AdultPrefix ?? "",
+            ["adult_prefix"] = art.AdultSheetPrefix,
             ["young_prefix"] = art.YoungPrefix ?? "",
             ["adult_height"] = art.AdultHeight,
             ["young_height"] = art.YoungHeight,

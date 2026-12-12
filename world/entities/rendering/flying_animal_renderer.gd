@@ -9,7 +9,7 @@ var _sprites := AnimalSprites.new()
 var _art: Dictionary[int, SpriteSheets.AnimationSet] = {}
 
 
-func sync(batch: Dictionary, tile_size: float) -> void:
+func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 	var ids: PackedInt64Array = batch.ids
 	var profile_ids: PackedInt64Array = batch.profile_ids
 	var positions: PackedVector2Array = batch.positions
@@ -30,6 +30,8 @@ func sync(batch: Dictionary, tile_size: float) -> void:
 
 		var position := (positions[index] + SpriteSheets.PERCH_ANCHOR) * tile_size
 		var sprite := _sprites.show_sprite(self, ids[index], position, art.species_name, true) as AnimatedSprite2D
+		if sprite.speed_scale != animation_speed:
+			sprite.speed_scale = animation_speed
 		var previous := sprite.position
 		if position != previous:
 			if not is_equal_approx(position.x, previous.x):

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using Godot;
 using Kinfield.Regions;
 using Kinfield.Simulation;
@@ -14,6 +13,8 @@ public sealed partial class WorldAnimals : RefCounted
     private readonly TerrainKernel _terrain;
     private readonly VegetationKernel _vegetation;
     private readonly AnimalRenderState _renderState = new();
+    private readonly Dictionary<Habitat, GroundAnimalNavigation> _navigation = [];
+    private readonly Dictionary<(AnimalSpecies, Vector2I), Vector2I[]> _birdPerches = [];
 
     internal WorldAnimals(string seed, TerrainKernel terrain, VegetationKernel vegetation)
     {
@@ -49,6 +50,27 @@ public sealed partial class WorldAnimals : RefCounted
     internal bool IsPreferredHabitat(AnimalSpecies species, Vector2I cell) =>
         EntityProfiles.Get(species).Prefers((RegionType)_terrain.RegionTypeAt(cell));
 
+    internal bool TryPlace(EntityProfile profile, Vector2I cell, bool humanOccupied)
+    {
+        if (profile.Flight != null)
+        {
+            var key = (profile.Species, FloorCell((Vector2)cell / ChunkSize));
+            return _birdPerches.TryGetValue(key, out var perches) && System.Array.IndexOf(perches, cell) >= 0
+                && Flying.TryPlace(profile, cell, perches);
+        }
+        return !humanOccupied && IsWalkable(cell) && Ground.TryPlace(profile, cell, NavigationFor(profile));
+    }
+
+    private GroundAnimalNavigation NavigationFor(EntityProfile profile)
+    {
+        if (!_navigation.TryGetValue(profile.Habitats, out var navigation))
+        {
+            navigation = new(IsWalkable, cell => profile.Prefers((RegionType)_terrain.RegionTypeAt(cell)));
+            _navigation.Add(profile.Habitats, navigation);
+        }
+        return navigation;
+    }
+
     internal void SeedGround(int rounds = 1)
     {
         List<(Vector2I Tile, RegionType Region)> walkable = [];
@@ -78,8 +100,7 @@ public sealed partial class WorldAnimals : RefCounted
             if (maps.TryGetValue(profile.Habitats, out var existing))
                 return existing;
 
-            var navigation = new GroundAnimalNavigation(IsWalkable,
-                cell => profile.Prefers((RegionType)_terrain.RegionTypeAt(cell)));
+            var navigation = NavigationFor(profile);
             List<Vector2I> tiles = [];
             foreach (var (tile, region) in walkable)
                 if (profile.Prefers(region))
@@ -109,7 +130,14 @@ public sealed partial class WorldAnimals : RefCounted
                     perches[chunk] = trees = [];
                 trees.Add(tile);
             }
-            var habitats = perches.Values.Select(trees => trees.ToArray()).ToArray();
+            var habitats = new Vector2I[perches.Count][];
+            int habitat = 0;
+            foreach (var (chunk, trees) in perches)
+            {
+                var cells = trees.ToArray();
+                habitats[habitat++] = cells;
+                _birdPerches.TryAdd((profile.Species, chunk), cells);
+            }
             for (int round = 0; round < rounds; round++)
                 Flying.Seed(profile, habitats);
         }

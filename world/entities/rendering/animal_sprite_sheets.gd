@@ -23,8 +23,6 @@ class AnimationSet:
 		var folder: String = profile.folder
 		var default_prefix := "animal_" + folder.replace("/", "_")
 		var prefix: String = profile.adult_prefix
-		if prefix.is_empty():
-			prefix = default_prefix
 		if young:
 			var young_folder: String = profile.young_folder
 			var young_prefix: String = profile.young_prefix

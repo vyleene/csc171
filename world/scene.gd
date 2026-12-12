@@ -23,6 +23,7 @@ var _animals: WorldAnimals
 var _humans: WorldHumans
 var _map := Rect2()
 var _view_dirty := false
+var _simulation_speed := 1
 
 
 func _ready() -> void:
@@ -42,15 +43,14 @@ func generate_world(seed_text: String, size: Vector2i) -> void:
 func _present_world(bounds: Rect2i) -> void:
 	_chunks.reset(bounds)
 	_animals = _world.GetAnimals()
-	_animal_renderer.sync(_animals, TILE_SIZE)
 	_humans = _world.GetHumans()
 	_human_renderer.clear()
-	_human_renderer.sync(_humans.GetRenderState(), TILE_SIZE)
+	_sync_entities()
 	_map = Rect2(Vector2(bounds.position * TILE_SIZE), Vector2(bounds.size * TILE_SIZE))
 	_camera.zoom = Vector2.ONE * _fit_zoom()
 	_camera.position = _map.get_center()
 	_constrain_camera()
-	set_physics_process(true)
+	set_physics_process(_simulation_speed > 0)
 
 
 func _process(_delta: float) -> void:
@@ -63,10 +63,24 @@ func _process(_delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	# Entities keep moving even when the camera and chunk streamer are idle.
-	_humans.Advance(delta)
-	_animals.Advance(delta)
-	_animal_renderer.sync(_animals, TILE_SIZE)
-	_human_renderer.sync(_humans.GetRenderState(), TILE_SIZE)
+	# Keep the same step size at higher speeds so behavior does not change.
+	for step in _simulation_speed:
+		_humans.Advance(delta)
+		_animals.Advance(delta)
+	_sync_entities()
+
+
+func _set_simulation_speed(speed: int) -> void:
+	_simulation_speed = speed
+	if not _map.has_area():
+		return
+	set_physics_process(speed > 0)
+	_sync_entities()
+
+
+func _sync_entities() -> void:
+	_animal_renderer.sync(_animals, TILE_SIZE, float(_simulation_speed))
+	_human_renderer.sync(_humans.GetRenderState(), TILE_SIZE, float(_simulation_speed))
 
 
 func _update_chunk_view() -> void:

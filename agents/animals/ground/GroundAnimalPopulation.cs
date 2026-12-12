@@ -38,6 +38,16 @@ internal sealed class GroundAnimalPopulation
     internal bool HasForage(Vector2I tile) => _hasForage(tile);
     internal bool TryTakeForage(Vector2I tile) => _takeForage(tile);
 
+    internal bool TryPlace(EntityProfile profile, Vector2I tile, GroundAnimalNavigation navigation)
+    {
+        if (IsOccupied(tile))
+            return false;
+        bool female = profile.Species != AnimalSpecies.Stag
+            && (profile.Species == AnimalSpecies.Doe || _random.Next(2) == 0);
+        Spawn(profile.Species, tile, female, navigation, bornInWorld: false);
+        return true;
+    }
+
     internal void SeedProfile(EntityProfile profile, HabitatMap habitat, HabitatMap mateHabitat)
     {
         var mate = profile.MateSpecies ?? profile.Species;
@@ -211,7 +221,7 @@ internal sealed class GroundAnimalPopulation
         GroundAnimalNavigation navigation, bool bornInWorld = true) =>
         _members.Add(new(new GroundAnimalBehavior(species, tile, navigation, new Random(_random.Next())), isFemale, bornInWorld));
 
-    private bool IsOccupied(Vector2I tile)
+    internal bool IsOccupied(Vector2I tile)
     {
         if (IsOccupiedByAnimal(tile))
             return true;

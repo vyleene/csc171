@@ -24,6 +24,7 @@ public sealed partial class WorldHumans : RefCounted
     private int _nextWildlifeId;
     private readonly HumanEnvironment _environment = null!;
     private readonly WorldAnimals _animals = null!;
+    private readonly Random _placementRandom;
     private int[] _renderIds = [];
     private Vector2[] _renderPositions = [];
     private byte[] _renderPoses = [];
@@ -32,6 +33,7 @@ public sealed partial class WorldHumans : RefCounted
     {
         _animals = animals;
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
+        _placementRandom = new(humanSeed);
         _environment = new(animals.IsWalkable, humanSeed)
         {
             SuppliesMaterials = false,
@@ -49,6 +51,16 @@ public sealed partial class WorldHumans : RefCounted
     }
 
     internal HumanEnvironment Environment => _environment;
+
+    internal bool IsOccupied(Vector2I tile) => _environment.HasTraffic(tile) || !_environment.SiteOpen(tile, null);
+
+    internal bool TryPlace(Vector2I tile)
+    {
+        if (!_environment.Walkable(tile) || IsOccupied(tile) || _animals.Ground.IsOccupied(tile))
+            return false;
+        _ = new HumanAgent(_environment, tile, _placementRandom.Next(), female: _placementRandom.Next(2) == 0);
+        return true;
+    }
 
     public void Advance(double delta)
     {

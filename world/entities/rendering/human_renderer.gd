@@ -62,7 +62,7 @@ func clear() -> void:
 	_sprites.clear()
 
 
-func sync(batch: Dictionary, tile_size: float) -> void:
+func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 	var ids: PackedInt32Array = batch.ids
 	var positions: PackedVector2Array = batch.positions
 	var poses: PackedByteArray = batch.poses
@@ -79,6 +79,8 @@ func sync(batch: Dictionary, tile_size: float) -> void:
 			sprite = _apply_pose(sprite, id, pose, profiles, batch.species_name, resized)
 			if sprite == null:
 				continue
+		if sprite.speed_scale != animation_speed:
+			sprite.speed_scale = animation_speed
 		if sprite.synced_position != position:
 			sprite.synced_position = position
 			sprite.position = position

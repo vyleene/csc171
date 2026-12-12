@@ -36,4 +36,7 @@ internal static class EntityProfiles
     ]).ToDictionary(profile => profile.Species);
 
     internal static EntityProfile Get(AnimalSpecies species) => BySpecies[species];
+
+    internal static bool TryGet(AnimalSpecies species, out EntityProfile profile) =>
+        BySpecies.TryGetValue(species, out profile);
 }

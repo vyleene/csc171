@@ -20,6 +20,14 @@ internal sealed class FlyingAnimalPopulation(string seed)
     internal IReadOnlyList<AnimalMember<FlyingAnimalBehavior>> Members => _members;
     internal IReadOnlyList<Egg> Eggs => _eggs;
 
+    internal bool TryPlace(EntityProfile profile, Vector2I perch, IReadOnlyList<Vector2I> perches)
+    {
+        if (IsOccupied(perch))
+            return false;
+        Spawn(profile, perch, perches, _random.Next(2) == 0, bornInWorld: false);
+        return true;
+    }
+
     internal void Seed(EntityProfile profile, IReadOnlyList<Vector2I[]> habitats)
     {
         if (habitats.Count == 0)

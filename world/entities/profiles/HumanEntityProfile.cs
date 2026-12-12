@@ -29,6 +29,8 @@ internal static class HumanEntityProfile
 
     internal static int ArtId(HumanStage stage, bool female) => 2 * (int)stage + (female ? 1 : 0);
 
+    internal static string IdleSheet => SheetPath(AdultArt(female: false), "idle");
+
     internal static Profile BuildArt()
     {
         Profile profiles = new();
@@ -49,7 +51,7 @@ internal static class HumanEntityProfile
         {
             HumanStage.Child => ($"children/{child}/human_{child}", 0.60),
             HumanStage.Elder => ($"elders/{sex}/human_elder_{sex}", 0.78),
-            _ => ($"adults/{sex}/human_{sex}", 0.84),
+            _ => (AdultArt(female), 0.84),
         };
         bool adult = stage == HumanStage.Adult;
         Profile clips = new();
@@ -79,7 +81,15 @@ internal static class HumanEntityProfile
         void Add(HumanClip clip, string animation, string sheet, double fps, bool loop = true) =>
             clips[(int)clip] = new Profile
             {
-                ["name"] = animation, ["path"] = $"res://assets/humans/{path}_{sheet}_4x4.svg", ["fps"] = fps, ["loop"] = loop,
+                ["name"] = animation, ["path"] = SheetPath(path, sheet), ["fps"] = fps, ["loop"] = loop,
             };
     }
+
+    private static string AdultArt(bool female)
+    {
+        string sex = female ? "female" : "male";
+        return $"adults/{sex}/human_{sex}";
+    }
+
+    private static string SheetPath(string path, string clip) => $"res://assets/humans/{path}_{clip}_4x4.svg";
 }
