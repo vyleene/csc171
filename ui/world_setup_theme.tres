@@ -1,0 +1,243 @@
+[gd_resource type="Theme" load_steps=16 format=3]
+
+[ext_resource type="FontFile" path="res://assets/ui/black-chancery.ttf" id="1"]
+
+[sub_resource type="SystemFont" id="SystemFont_display"]
+font_names = PackedStringArray("Georgia", "Liberation Serif", "Noto Serif")
+font_weight = 700
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
+content_margin_left = 32.0
+content_margin_top = 30.0
+content_margin_right = 32.0
+content_margin_bottom = 30.0
+bg_color = Color(0.042, 0.085, 0.109, 0.98)
+border_width_left = 1
+border_width_top = 2
+border_width_right = 1
+border_width_bottom = 3
+border_color = Color(0.48, 0.38, 0.24, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0.012, 0.025, 0.040, 0.68)
+shadow_size = 24
+shadow_offset = Vector2(0, 10)
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_button"]
+content_margin_left = 16.0
+content_margin_top = 10.0
+content_margin_right = 16.0
+content_margin_bottom = 10.0
+bg_color = Color(0.079, 0.15, 0.17, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 2
+border_color = Color(0.30, 0.40, 0.40, 1)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_hover"]
+content_margin_left = 16.0
+content_margin_top = 10.0
+content_margin_right = 16.0
+content_margin_bottom = 10.0
+bg_color = Color(0.13, 0.24, 0.25, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 2
+border_color = Color(0.57, 0.51, 0.36, 1)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_pressed"]
+content_margin_left = 16.0
+content_margin_top = 10.0
+content_margin_right = 16.0
+content_margin_bottom = 10.0
+bg_color = Color(0.058, 0.12, 0.14, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.68, 0.57, 0.37, 1)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_selected"]
+content_margin_left = 16.0
+content_margin_top = 10.0
+content_margin_right = 16.0
+content_margin_bottom = 10.0
+bg_color = Color(0.17, 0.25, 0.24, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 3
+border_color = Color(0.87, 0.72, 0.44, 1)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_focus"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.93, 0.71, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+expand_margin_left = 3.0
+expand_margin_top = 3.0
+expand_margin_right = 3.0
+expand_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_primary"]
+content_margin_left = 16.0
+content_margin_top = 10.0
+content_margin_right = 16.0
+content_margin_bottom = 10.0
+bg_color = Color(0.89, 0.72, 0.44, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 3
+border_color = Color(0.59, 0.42, 0.24, 1)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+shadow_color = Color(0.008, 0.02, 0.035, 0.54)
+shadow_size = 5
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_primary_hover"]
+content_margin_left = 16.0
+content_margin_top = 10.0
+content_margin_right = 16.0
+content_margin_bottom = 10.0
+bg_color = Color(0.98, 0.81, 0.53, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 3
+border_color = Color(0.68, 0.49, 0.26, 1)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+shadow_color = Color(0.008, 0.02, 0.035, 0.54)
+shadow_size = 5
+shadow_offset = Vector2(0, 3)
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_primary_pressed"]
+content_margin_left = 16.0
+content_margin_top = 10.0
+content_margin_right = 16.0
+content_margin_bottom = 10.0
+bg_color = Color(0.76, 0.60, 0.37, 1)
+border_width_left = 1
+border_width_top = 3
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.48, 0.33, 0.19, 1)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_input"]
+content_margin_left = 13.0
+content_margin_right = 13.0
+bg_color = Color(0.028, 0.059, 0.081, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.30, 0.42, 0.43, 1)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxLine" id="StyleBox_panel_rule"]
+color = Color(0.48, 0.37, 0.23, 0.8)
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_activity_track"]
+bg_color = Color(0.15, 0.22, 0.24, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_activity_fill"]
+bg_color = Color(0.93, 0.75, 0.44, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
+[resource]
+default_font_size = 18
+Button/colors/font_color = Color(0.93, 0.94, 0.86, 1)
+Button/colors/font_focus_color = Color(0.93, 0.94, 0.86, 1)
+Button/colors/font_hover_color = Color(1, 1, 0.94, 1)
+Button/colors/font_hover_pressed_color = Color(1, 1, 0.94, 1)
+Button/colors/font_pressed_color = Color(1, 1, 0.94, 1)
+Button/styles/focus = SubResource("StyleBox_focus")
+Button/styles/hover = SubResource("StyleBox_hover")
+Button/styles/hover_pressed = SubResource("StyleBox_pressed")
+Button/styles/normal = SubResource("StyleBox_button")
+Button/styles/pressed = SubResource("StyleBox_pressed")
+DisplayLabel/base_type = &"Label"
+DisplayLabel/colors/font_color = Color(1, 0.96, 0.81, 1)
+DisplayLabel/font_sizes/font_size = 44
+DisplayLabel/fonts/font = SubResource("SystemFont_display")
+HSeparator/constants/separation = 1
+HSeparator/styles/separator = SubResource("StyleBox_panel_rule")
+Label/colors/font_color = Color(0.88, 0.91, 0.82, 1)
+LineEdit/colors/caret_color = Color(1, 0.95, 0.76, 1)
+LineEdit/colors/font_color = Color(0.95, 0.96, 0.9, 1)
+LineEdit/colors/font_placeholder_color = Color(0.67, 0.75, 0.69, 1)
+LineEdit/colors/selection_color = Color(0.29, 0.43, 0.32, 1)
+LineEdit/styles/focus = SubResource("StyleBox_focus")
+LineEdit/styles/normal = SubResource("StyleBox_input")
+MastheadLabel/base_type = &"Label"
+MastheadLabel/colors/font_color = Color(1, 0.91, 0.68, 1)
+MastheadLabel/colors/font_outline_color = Color(0.21, 0.13, 0.07, 0.83)
+MastheadLabel/colors/font_shadow_color = Color(0.02, 0.04, 0.07, 0.87)
+MastheadLabel/constants/outline_size = 3
+MastheadLabel/constants/shadow_offset_x = 2
+MastheadLabel/constants/shadow_offset_y = 5
+MastheadLabel/constants/shadow_outline_size = 7
+MastheadLabel/font_sizes/font_size = 132
+MastheadLabel/fonts/font = ExtResource("1")
+PanelContainer/styles/panel = SubResource("StyleBox_panel")
+PrimaryButton/base_type = &"Button"
+PrimaryButton/colors/font_color = Color(0.075, 0.126, 0.079, 1)
+PrimaryButton/colors/font_focus_color = Color(0.075, 0.126, 0.079, 1)
+PrimaryButton/colors/font_hover_color = Color(0.075, 0.126, 0.079, 1)
+PrimaryButton/colors/font_hover_pressed_color = Color(0.075, 0.126, 0.079, 1)
+PrimaryButton/colors/font_pressed_color = Color(0.075, 0.126, 0.079, 1)
+PrimaryButton/styles/hover = SubResource("StyleBox_primary_hover")
+PrimaryButton/styles/hover_pressed = SubResource("StyleBox_primary_pressed")
+PrimaryButton/styles/normal = SubResource("StyleBox_primary")
+PrimaryButton/styles/pressed = SubResource("StyleBox_primary_pressed")
+ProgressBar/styles/background = SubResource("StyleBox_activity_track")
+ProgressBar/styles/fill = SubResource("StyleBox_activity_fill")
+SizeButton/base_type = &"Button"
+SizeButton/styles/hover_pressed = SubResource("StyleBox_selected")
+SizeButton/styles/pressed = SubResource("StyleBox_selected")

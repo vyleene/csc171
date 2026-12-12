@@ -1,0 +1,59 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://ui/world_setup.gd" id="1"]
+[ext_resource type="PackedScene" path="res://ui/main_menu.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://ui/world_settings.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://ui/loading.tscn" id="4"]
+[ext_resource type="Script" path="res://ui/parallax_backdrop.gd" id="5"]
+
+[sub_resource type="Gradient" id="Gradient_scrim"]
+offsets = PackedFloat32Array(0, 0.38, 0.76)
+colors = PackedColorArray(0.019, 0.047, 0.082, 0.83, 0.019, 0.047, 0.082, 0.55, 0.019, 0.047, 0.082, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture_scrim"]
+gradient = SubResource("Gradient_scrim")
+width = 512
+height = 2
+
+[node name="WorldSetup" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Backdrop" type="Control" parent="."]
+clip_contents = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture_filter = 1
+script = ExtResource("5")
+
+[node name="Scrim" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = SubResource("GradientTexture_scrim")
+expand_mode = 1
+
+[node name="MainMenu" parent="." instance=ExtResource("2")]
+layout_mode = 1
+
+[node name="WorldSettings" parent="." instance=ExtResource("3")]
+visible = false
+layout_mode = 1
+
+[node name="Loading" parent="." instance=ExtResource("4")]
+visible = false
+layout_mode = 1

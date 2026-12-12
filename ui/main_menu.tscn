@@ -1,0 +1,77 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Theme" path="res://ui/world_setup_theme.tres" id="1"]
+[ext_resource type="Script" path="res://ui/animated_button.gd" id="2"]
+
+[sub_resource type="Gradient" id="Gradient_masthead_rule"]
+offsets = PackedFloat32Array(0, 0.42, 0.58, 1)
+colors = PackedColorArray(0.84, 0.65, 0.36, 0, 0.84, 0.65, 0.36, 0.9, 0.84, 0.65, 0.36, 0.9, 0.84, 0.65, 0.36, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture_masthead_rule"]
+gradient = SubResource("Gradient_masthead_rule")
+width = 320
+height = 2
+
+[node name="MainMenu" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("1")
+
+[node name="TitleArea" type="CenterContainer" parent="."]
+layout_mode = 1
+anchor_right = 0.52
+anchor_bottom = 1.0
+
+[node name="Content" type="VBoxContainer" parent="TitleArea"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="Title" type="Label" parent="TitleArea/Content"]
+layout_mode = 2
+theme_type_variation = &"MastheadLabel"
+text = "Kinfield"
+horizontal_alignment = 1
+
+[node name="TitleRule" type="Control" parent="TitleArea/Content"]
+custom_minimum_size = Vector2(270, 10)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+
+[node name="Line" type="TextureRect" parent="TitleArea/Content/TitleRule"]
+layout_mode = 1
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_top = -1.0
+offset_bottom = 1.0
+mouse_filter = 2
+texture = SubResource("GradientTexture_masthead_rule")
+expand_mode = 1
+
+[node name="Diamond" type="ColorRect" parent="TitleArea/Content/TitleRule"]
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -4.0
+offset_top = -4.0
+offset_right = 4.0
+offset_bottom = 4.0
+rotation = 0.7853982
+pivot_offset = Vector2(4, 4)
+mouse_filter = 2
+color = Color(0.96, 0.79, 0.5, 1)
+
+[node name="Play" type="Button" parent="TitleArea/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 58)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_type_variation = &"PrimaryButton"
+text = "Play"
+script = ExtResource("2")

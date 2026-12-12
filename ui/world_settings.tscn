@@ -1,0 +1,148 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Theme" path="res://ui/world_setup_theme.tres" id="1"]
+[ext_resource type="Script" path="res://ui/world_settings.gd" id="2"]
+[ext_resource type="Script" path="res://ui/animated_button.gd" id="3"]
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_size"]
+resource_local_to_scene = true
+
+[node name="WorldSettings" type="ScrollContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+follow_focus = true
+theme = ExtResource("1")
+script = ExtResource("2")
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Card" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(700, 0)
+layout_mode = 2
+
+[node name="Form" type="VBoxContainer" parent="Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="Title" type="Label" parent="Center/Card/Form"]
+layout_mode = 2
+theme_type_variation = &"DisplayLabel"
+text = "World Settings"
+
+[node name="TitleRule" type="HSeparator" parent="Center/Card/Form"]
+layout_mode = 2
+
+[node name="SeedField" type="VBoxContainer" parent="Center/Card/Form"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Label" type="Label" parent="Center/Card/Form/SeedField"]
+layout_mode = 2
+text = "Seed"
+
+[node name="Row" type="HBoxContainer" parent="Center/Card/Form/SeedField"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Seed" type="LineEdit" parent="Center/Card/Form/SeedField/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+accessibility_name = "World seed"
+placeholder_text = "Enter a number or phrase"
+keep_editing_on_text_submit = true
+tooltip_text = "The same seed and size recreate the same terrain."
+
+[node name="Randomize" type="Button" parent="Center/Card/Form/SeedField/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Randomize"
+
+[node name="SeedError" type="Label" parent="Center/Card/Form/SeedField"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.72, 0.62, 1)
+theme_override_font_sizes/font_size = 15
+
+[node name="SizeField" type="VBoxContainer" parent="Center/Card/Form"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Label" type="Label" parent="Center/Card/Form/SizeField"]
+layout_mode = 2
+text = "World size"
+
+[node name="Sizes" type="HBoxContainer" parent="Center/Card/Form/SizeField"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Small" type="Button" parent="Center/Card/Form/SizeField/Sizes"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 82)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SizeButton"
+toggle_mode = true
+button_group = SubResource("ButtonGroup_size")
+text = "Small
+128 × 128"
+accessibility_name = "Small, 128 by 128 tiles"
+script = ExtResource("3")
+
+[node name="Default" type="Button" parent="Center/Card/Form/SizeField/Sizes"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 82)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SizeButton"
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_size")
+text = "Default
+256 × 256"
+accessibility_name = "Default, 256 by 256 tiles"
+script = ExtResource("3")
+
+[node name="Large" type="Button" parent="Center/Card/Form/SizeField/Sizes"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 82)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SizeButton"
+toggle_mode = true
+button_group = SubResource("ButtonGroup_size")
+text = "Large
+512 × 512"
+accessibility_name = "Large, 512 by 512 tiles"
+script = ExtResource("3")
+
+[node name="Actions" type="HBoxContainer" parent="Center/Card/Form"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Back" type="Button" parent="Center/Card/Form/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(100, 48)
+layout_mode = 2
+text = "Back"
+
+[node name="Spacer" type="Control" parent="Center/Card/Form/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="LoadWorld" type="Button" parent="Center/Card/Form/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(158, 48)
+layout_mode = 2
+theme_type_variation = &"PrimaryButton"
+text = "Load World"
+script = ExtResource("3")

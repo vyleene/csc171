@@ -17,7 +17,7 @@ public partial class HumanStressCheck : Node
     {
         try
         {
-            var main = GD.Load<PackedScene>("res://Main.tscn").Instantiate();
+            var main = GD.Load<PackedScene>("res://world/world.tscn").Instantiate();
             AddChild(main);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             var chunks = main.Get("_world").As<WorldChunks>();

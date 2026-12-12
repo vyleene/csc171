@@ -70,6 +70,11 @@ var _wildlife_snapshot_us := PackedFloat64Array()
 var _wildlife_sprite_us := PackedFloat64Array()
 
 
+func _ready() -> void:
+	super._ready()
+	_start.call_deferred()
+
+
 func _start() -> void:
 	for argument in OS.get_cmdline_user_args():
 		var pair := argument.split("=", true, 1)
@@ -97,15 +102,12 @@ func _start() -> void:
 		_fail("Use a rendered window and valid stress-test options.")
 		return
 
-	_seed.text = _options.get("seed", "kinfield")
-	if _seed.text.strip_edges().is_empty():
+	var seed_text := String(_options.get("seed", "kinfield")).strip_edges()
+	if seed_text.is_empty():
 		_fail("Provide a non-empty world seed.")
 		return
-	# _generate() applies the SpinBox editor text before reading its value.
-	_width.get_line_edit().text = str(side)
-	_height.get_line_edit().text = str(side)
 	var started := Time.get_ticks_usec()
-	_generate()
+	generate_world(seed_text, Vector2i(side, side))
 	set_physics_process(false)
 	var generation_ms := (Time.get_ticks_usec() - started) / 1000.0
 	var bounds := Rect2i(Vector2i(_map.position / TILE_SIZE), Vector2i(_map.size / TILE_SIZE))
@@ -132,7 +134,7 @@ func _start() -> void:
 		_fail("Stress run did not spawn at least 200 animals.")
 		return
 	_results = {
-		"seed": _seed.text, "size": side, "view": _view, "foliage_mode": _foliage,
+		"seed": seed_text, "size": side, "view": _view, "foliage_mode": _foliage,
 		"resolution": str(DisplayServer.window_get_size()), "camera_zoom": _camera.zoom.x,
 		"foliage_culling": _cull_foliage, "panning": _pan,
 		"gpu": RenderingServer.get_video_adapter_name(), "driver": RenderingServer.get_video_adapter_api_version(),
@@ -155,7 +157,7 @@ func _update_chunk_view() -> void:
 	_renderer.update_backdrop(viewport_world)
 	if _view == "zoom":
 		# Control: production view and LOD, but no coarse foliage culling.
-		var area := (inverse * _map_viewport()).intersection(_map)
+		var area := viewport_world.intersection(_map)
 		var screen_canvas := viewport.get_stretch_transform() * canvas
 		_chunks.update(area, TILE_SIZE * screen_canvas.x.length())
 	else:

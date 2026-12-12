@@ -19,9 +19,11 @@ public partial class AnimalWorldCheck : Node
         try
         {
             bool simulationOnly = OS.GetCmdlineUserArgs().Contains("--simulation-only");
-            var main = GD.Load<PackedScene>("res://Main.tscn").Instantiate();
+            var main = GD.Load<PackedScene>("res://world/world.tscn").Instantiate();
             AddChild(main);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var size = new Vector2I(256, 256);
+            main.Call("generate_world", "kinfield", size);
             var world = main.Get("_world").As<WorldChunks>();
             var wildlife = world.GetAnimals();
             const string views = "WorldRender/WorldObjects/Wildlife";
@@ -41,8 +43,7 @@ public partial class AnimalWorldCheck : Node
                 Check(CheckSprites(wildlife.Ground, renderer).Values.Any(sprite => sprite.Animation == "move"),
                     "No movement animation played while the camera streamer was idle.");
 
-            main.GetNode<LineEdit>("Interface/Toolbar/Row/Seed").Text = "kinfield";
-            main.GetNode<Button>("Interface/Toolbar/Row/Generate").EmitSignal(BaseButton.SignalName.Pressed);
+            main.Call("generate_world", "kinfield", size);
             var regenerated = world.GetAnimals();
             Check(regenerated != wildlife, "The scene reused its previous animal simulation after generation.");
             Check(initialSprites.Values.All(sprite => !GodotObject.IsInstanceValid(sprite) || sprite.GetParent() == null),

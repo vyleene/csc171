@@ -1,0 +1,42 @@
+extends ScrollContainer
+
+signal back_requested
+signal world_submitted(seed_text: String, size: Vector2i)
+
+@onready var _seed: LineEdit = %Seed
+@onready var _seed_error: Label = %SeedError
+@onready var _small: Button = %Small
+@onready var _large: Button = %Large
+
+
+func _ready() -> void:
+	%Back.pressed.connect(func() -> void: back_requested.emit())
+	%Randomize.pressed.connect(_randomize_seed)
+	%LoadWorld.pressed.connect(_submit)
+	_seed.text_changed.connect(func(_value: String) -> void: _seed_error.text = "")
+	_seed.text_submitted.connect(func(_value: String) -> void: _submit())
+
+
+func focus_seed() -> void:
+	_seed.grab_focus()
+	_seed.caret_column = _seed.text.length()
+
+
+func _randomize_seed() -> void:
+	_seed.text = str(randi())
+	_seed_error.text = ""
+
+
+func _submit() -> void:
+	var seed_text := _seed.text.strip_edges()
+	if seed_text.is_empty():
+		_seed_error.text = "Enter a seed or choose Randomize."
+		focus_seed()
+		return
+
+	var tiles := 256
+	if _small.button_pressed:
+		tiles = 128
+	elif _large.button_pressed:
+		tiles = 512
+	world_submitted.emit(seed_text, Vector2i(tiles, tiles))

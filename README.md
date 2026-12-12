@@ -10,8 +10,8 @@ Kinfield is a WorldBox-inspired civilization simulator in development, built wit
 
 ## Explore the world
 
-- **Generate a map:** Each seed creates one main landmass with coves, bays, and gulfs. Some coastlines have a sandy connection to a smaller landform or a small detached patch close to shore. Set the width and height independently from 32 to 512 tiles (default: 256 × 256).
-- **Reuse a world:** Enter a number or phrase as the seed, then click **Generate** or press **Enter**. The same seed and dimensions reproduce the same terrain. **Randomize** generates a new seed using the current dimensions.
+- **Generate a map:** From the main menu, choose **Play**, then enter a number or phrase as the seed. Pick **Small** (128 × 128), **Default** (256 × 256), or **Large** (512 × 512) tiles and select **Load World**. **Randomize** fills in a seed without loading the world.
+- **Reuse a world:** The same seed and size reproduce the same terrain. Each map has one main landmass with coves, bays, and gulfs, sometimes with a nearby islet or a sandy connection to a smaller landform.
 - **Inspect the terrain:** Scroll over the map to zoom toward the pointer. Left- or middle-drag to pan when zoomed in. At a distance, the map uses a lightweight overview; zoom in to see individual plants, resources, and animated water.
 
 ### World pipeline
@@ -20,7 +20,7 @@ Seed → Terrain → Regions → Chunks → Render
 
 - [Terrain](./world/terrain/TerrainKernel.cs) takes only a seed and map size. It shapes the mainland and its coastline, keeps inlets open to the sea without inland lakes, assigns region types, and computes elevation and terraces without loading region assets.
 - [Regions](./world/regions/region_catalog.gd) define the tile and prop assets. The [tile planner](./world/regions/RegionTilePlanner.cs) resolves transitions and variants, and the [vegetation generator](./world/regions/vegetation/VegetationKernel.cs) places plants and resources in connected areas of each region type.
-- [Chunks](./world/chunks/WorldChunks.cs) package tile and prop plans on demand. The [streamer](./world/chunks/chunks.gd) keeps nearby chunks ready for reuse, and the [renderer](./world/rendering/chunk_renderer.gd) owns the resulting nodes under `WorldRender` in the [main scene](./Main.tscn).
+- [Chunks](./world/chunks/WorldChunks.cs) package tile and prop plans on demand. The [streamer](./world/chunks/chunks.gd) keeps nearby chunks ready for reuse, and the [renderer](./world/rendering/chunk_renderer.gd) owns the resulting nodes in the [world scene](./world/world.tscn), which the [main scene](./Main.tscn) extends.
 
 ## How the simulation works
 

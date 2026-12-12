@@ -14,17 +14,14 @@ public partial class HumanWorldCheck : Node
     {
         try
         {
-            var main = GD.Load<PackedScene>("res://Main.tscn").Instantiate();
+            var main = GD.Load<PackedScene>("res://world/world.tscn").Instantiate();
             AddChild(main);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            main.SetPhysicsProcess(false);
             var chunks = main.Get("_world").As<WorldChunks>();
             var layer = main.GetNode<Node2D>("WorldRender/WorldObjects/Humans");
-            var toolbar = main.GetNode<Control>("Interface/Toolbar/Row");
             var tileSize = main.GetNode<Node2D>("WorldRender").GetScript().As<Script>().GetScriptConstantMap()["TILE_SIZE"].AsSingle();
-            toolbar.GetNode<SpinBox>("Width").Value = 64;
-            toolbar.GetNode<SpinBox>("Height").Value = 48;
-            Generate();
+            var size = new Vector2I(128, 128);
+            main.Call("generate_world", "kinfield", size);
             main.SetPhysicsProcess(false);
 
             var world = chunks.GetHumans();
@@ -87,7 +84,7 @@ public partial class HumanWorldCheck : Node
                 "Reusing packing buffers changed an earlier snapshot.");
 
             double previousAge = founder.Life.Age;
-            Generate();
+            main.Call("generate_world", "kinfield", size);
             var replacement = chunks.GetHumans();
             Check(replacement != world && replacement.Environment.Humans.Select(human => human.Motion.Tile).SequenceEqual(spawns),
                 "Regeneration did not rebuild the same seeded human population.");
@@ -101,12 +98,6 @@ public partial class HumanWorldCheck : Node
 
             GD.Print("Human world rendering checks passed.");
             GetTree().Quit();
-
-            void Generate()
-            {
-                toolbar.GetNode<LineEdit>("Seed").Text = "kinfield";
-                toolbar.GetNode<Button>("Generate").EmitSignal(BaseButton.SignalName.Pressed);
-            }
 
             AnimatedSprite2D Find(HumanAgent human) => layer.GetChildren().OfType<AnimatedSprite2D>()
                 .Single(candidate => candidate.GetMeta("human_id").AsInt32() == human.Id);
