@@ -3,7 +3,7 @@ using Kinfield.Entities;
 
 namespace Kinfield.Simulation;
 
-public enum AnimalDeathCause { OldAge, Starvation, Predation }
+public enum AnimalDeathCause { OldAge, Starvation, Predation, HumanHunt }
 
 // Shared by ground animals and birds; species supply their own life history.
 public sealed class AnimalLife
@@ -30,7 +30,8 @@ public sealed class AnimalLife
     public double MateRadiusInTiles => _history.MateRadius;
     public double? EggIncubationSeconds => _history.EggIncubationSeconds;
 
-    internal void MarkPredation() => DeathCause = AnimalDeathCause.Predation;
+    internal void MarkPredation(bool byHuman = false) =>
+        DeathCause ??= byHuman ? AnimalDeathCause.HumanHunt : AnimalDeathCause.Predation;
 
     internal void Advance(double delta, double hungerBefore, double hunger)
     {
@@ -63,5 +64,7 @@ public sealed class AnimalLife
         return true;
     }
 
-    public void StartBreedingCooldown() => _breedingCooldown = _history.BreedingCooldownSeconds;
+    public void StartBreedingCooldown() => DelayBreeding(_history.BreedingCooldownSeconds);
+
+    internal void DelayBreeding(double seconds) => _breedingCooldown = seconds;
 }

@@ -10,6 +10,7 @@ internal sealed partial class HumanAgent
 {
     internal bool IsWorking => _active?.Phase == Phase.Work;
     internal bool IsPursuing => _active?.Approach?.Pursuit == true;
+    internal bool IsIndoors => _active?.Inside == true;
 
     private enum Phase { Move, Work, Wait }
 
@@ -22,6 +23,7 @@ internal sealed partial class HumanAgent
         internal bool ClaimedWork;
         internal bool ClaimedSite;
         internal bool ClaimedPrey;
+        internal bool Inside;
         internal double Elapsed;
         internal double PhaseTime;
         internal double Distance;
@@ -65,7 +67,7 @@ internal sealed partial class HumanAgent
         }
         if (plan.Target == Motion.Tile)
         {
-            state.Phase = Phase.Work;
+            BeginWork(state);
             return;
         }
         state.Phase = Phase.Move;
@@ -89,17 +91,36 @@ internal sealed partial class HumanAgent
                 return null;
             if (Motion.Tile != plan.Target)
                 return Status.Failure;
-            if (plan.Duration == 0)
+            if (plan.Duration == 0 && plan.Kind != Kind.ShelterRest)
                 return Status.Success;
-            state.PhaseTime = 0;
-            state.Phase = Phase.Work;
+            BeginWork(state);
             return null;
+        }
+        if (plan.Kind == Kind.ShelterRest)
+        {
+            Needs.Rest(HomeRecoveryPerSecond * delta);
+            if (Needs.Fatigue > HomeRested)
+                return null;
+            StoreSurplusAtHome(state);
+            return Status.Success;
         }
         if (plan.Kind == Kind.Rest)
             Needs.Rest(0.22 * Math.Min(delta, Math.Max(0, plan.Duration - state.PhaseTime + delta)));
         if (state.PhaseTime < plan.Duration)
             return null;
         return Commit(state) ? Status.Success : Status.Failure;
+    }
+
+    private void BeginWork(ActionState state)
+    {
+        state.Phase = Phase.Work;
+        state.PhaseTime = 0;
+        var plan = state.Plan;
+        if (plan.Home == null && !((plan.Kind is Kind.StockpileDeposit or Kind.StockpileWithdraw)
+            && plan.Group.TownHall is { Complete: true } hall && hall.Access == plan.Target))
+            return;
+        _world.RemoveFromSpace(this);
+        state.Inside = true;
     }
 
     private bool Commit(ActionState state)
@@ -121,7 +142,7 @@ internal sealed partial class HumanAgent
             if (string.IsNullOrEmpty(item))
                 return false;
             if (resource == HumanResource.Food)
-                Inventory.Store(item);
+                Inventory.StoreFood(1);
             else if (resource == HumanResource.Wood)
                 Inventory.Wood++;
             else
@@ -143,6 +164,7 @@ internal sealed partial class HumanAgent
                 return Inventory.Craft();
             case Kind.Chop:
                 if (!Inventory.HasAxe || !Inventory.HasWoodSpace(HumanInventory.ChopYield)
+                    || !CanChop(plan.Site.Value)
                     || string.IsNullOrEmpty(_world.TakeResource(HumanResource.Tree, plan.Site.Value)))
                     return false;
                 Inventory.Wood += HumanInventory.ChopYield;
@@ -152,33 +174,42 @@ internal sealed partial class HumanAgent
             case Kind.StockpileDeposit or Kind.StockpileWithdraw:
                 var group = plan.Group;
                 int members = Members(group);
-                if (!group.Transfers(this, members, HasHungryDependent()).Any(option => option.Transfer == plan.Transfer))
+                if (plan.Target != group.Stockpile
+                    || !group.Transfers(this, members, HasHungryDependent()).Any(option => option.Transfer == plan.Transfer))
                     return false;
                 state.InventoryDelta = group.Transfer(Inventory, plan.Transfer.Value, members);
                 if (state.InventoryDelta < 0)
                     plan.Group.RecordSupplies(this, plan.Transfer.Value, -state.InventoryDelta);
                 return state.InventoryDelta != 0;
-            case Kind.BuildStructure:
-                return plan.Group.BuildStage(plan.Construction);
-            case Kind.Till:
-                if (!_world.CanTill(plan.Target, plan.Group, this))
+            case Kind.HomeDeposit or Kind.HomeWithdraw:
+                if (plan.Home != Home || !plan.Group.HomeTransfers(this, Home, Members(plan.Group), HasHungryDependent())
+                    .Contains(plan.Transfer.Value))
                     return false;
-                _world.Farms.Till(plan.Target, plan.Group);
+                state.InventoryDelta = HumanVillage.TransferAtHome(Inventory, Home, plan.Transfer.Value);
+                return state.InventoryDelta != 0;
+            case Kind.BuildStructure:
+                if (!plan.Group.BuildStage(plan.Construction))
+                    return false;
+                _world.Layout.EnsureHub(_world, plan.Group);
                 return true;
+            case Kind.Till:
+                return _world.TryTill(plan.Target, plan.Group, this);
             case Kind.Plant:
                 return _world.Farms.Plant(plan.Target, plan.Group);
             case Kind.Harvest:
                 state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory);
                 return state.InventoryDelta > 0;
-            case Kind.ShelterRest:
-                if (!plan.Group.Homes.Exists(home => home.Complete && home.Access == plan.Target)
-                    || Needs.Hunger >= Urgent)
-                    return false;
-                Needs.Rest(0.66);
-                return true;
             default:
                 return true;
         }
+    }
+
+    private void StoreSurplusAtHome(ActionState state)
+    {
+        var plan = state.Plan;
+        foreach (var transfer in plan.Group.HomeTransfers(this, plan.Home, Members(plan.Group), HasHungryDependent()))
+            if (transfer is HumanTransfer.DepositFood or HumanTransfer.DepositWood or HumanTransfer.DepositStone)
+                state.InventoryDelta += HumanVillage.TransferAtHome(Inventory, plan.Home, transfer);
     }
 
     private void ClearWorksite(Vector2I cell, HumanResource resource)
@@ -194,9 +225,10 @@ internal sealed partial class HumanAgent
         const double clip = 16.0 / 12;
         if (state.InventoryDelta > 0)
             return state.PhaseTime >= clip ? Status.Success : null;
-        if (state.Elapsed >= 10 || Needs.Fatigue >= Urgent || !Inventory.HasFoodSpace
-            || _world.ResolvePrey(state.Plan.Prey) is not { } prey || Motion.Position.DistanceSquaredTo(prey) > 64)
+        if (state.Elapsed >= 10 || Needs.Fatigue >= Urgent || _world.ResolvePrey(state.Plan.Prey) is not { } target
+            || !Inventory.CanStoreFood(target.FoodUnits) || Motion.Position.DistanceSquaredTo(target.Position) > 64)
             return Status.Failure;
+        var prey = target.Position;
         state.Target = HumanMotion.Cell(prey);
         if (state.Phase == Phase.Work)
         {
@@ -204,8 +236,8 @@ internal sealed partial class HumanAgent
                 return null;
             if (!Motion.CanContact(Motion.Position, prey, 1.5) || !_world.CapturePrey(state.Plan.Prey))
                 return Status.Failure;
-            Inventory.Store("item_raw_game");
-            state.InventoryDelta = 1;
+            Inventory.StoreFood(target.FoodUnits);
+            state.InventoryDelta = target.FoodUnits;
             return state.PhaseTime >= clip ? Status.Success : null;
         }
         if (!Motion.AtAnchor)
@@ -240,7 +272,7 @@ internal sealed partial class HumanAgent
                 return Status.Failure;
             if (state.Elapsed < 8.0 / 12)
                 return null;
-            if (!Inventory.GiveFood(recipient.Inventory, HandoffReserve(recipient)))
+            if (Inventory.GiveFood(recipient.Inventory, HandoffReserve(recipient)) == 0)
                 return Status.Failure;
             RelationshipWith(recipient).FoodGiven++;
             var bond = recipient.RelationshipWith(this);
@@ -257,6 +289,8 @@ internal sealed partial class HumanAgent
         if (_active is not { } state)
             return;
         _active = null;
+        if (state.Inside && Death == HumanDeath.None)
+            _world.ReturnToSpace(this);
         var plan = state.Plan;
         if (plan.Kind == Kind.Hunt)
         {

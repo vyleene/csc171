@@ -8,8 +8,9 @@ const WorldAnimals = preload("res://world/entities/WorldAnimals.cs")
 const AnimalRenderer = preload("res://world/entities/rendering/animal_renderer.gd")
 const WorldHumans = preload("res://world/entities/WorldHumans.cs")
 const HumanRenderer = preload("res://world/entities/rendering/human_renderer.gd")
-const VillageRenderer = preload("res://world/entities/rendering/village_renderer.gd")
-const FarmRenderer = preload("res://world/entities/rendering/farm_renderer.gd")
+const VillageRenderer = preload("res://world/structures/village_renderer.gd")
+const FarmRenderer = preload("res://world/structures/farm_renderer.gd")
+const PathRenderer = preload("res://world/structures/path_renderer.gd")
 const TILE_SIZE := ChunkRenderer.TILE_SIZE
 const ZOOM_STEP := 1.25
 const MAX_ZOOM := 2.0
@@ -19,6 +20,7 @@ const MAX_ZOOM := 2.0
 @onready var _human_renderer: HumanRenderer = $WorldRender/WorldObjects/Humans
 @onready var _village_renderer: VillageRenderer = $WorldRender/WorldObjects/Villages
 @onready var _farm_renderer: FarmRenderer = $WorldRender/WorldObjects/Farms
+@onready var _path_renderer: PathRenderer = $WorldRender/WorldObjects/Paths
 @onready var _camera: Camera2D = $WorldCamera
 
 var _chunks: ChunkStream
@@ -51,6 +53,7 @@ func _present_world(bounds: Rect2i) -> void:
 	_human_renderer.clear()
 	_village_renderer.clear()
 	_farm_renderer.clear()
+	_path_renderer.clear()
 	_sync_entities()
 	_map = Rect2(Vector2(bounds.position * TILE_SIZE), Vector2(bounds.size * TILE_SIZE))
 	_camera.zoom = Vector2.ONE * _fit_zoom()
@@ -71,8 +74,7 @@ func _physics_process(delta: float) -> void:
 	# Entities keep moving even when the camera and chunk streamer are idle.
 	# Keep the same step size at higher speeds so behavior does not change.
 	for step in _simulation_speed:
-		_humans.Advance(delta)
-		_animals.Advance(delta)
+		_world.AdvanceSimulation(delta)
 	for chunk in _world.TakeChangedPropChunks():
 		_chunks.refresh_props(chunk)
 	_sync_entities()
@@ -91,6 +93,7 @@ func _sync_entities() -> void:
 	_human_renderer.sync(_humans.GetRenderState(), TILE_SIZE, float(_simulation_speed))
 	_village_renderer.sync(_humans.GetVillageRenderState(), TILE_SIZE)
 	_farm_renderer.sync(_humans, TILE_SIZE)
+	_path_renderer.sync(_humans, TILE_SIZE)
 
 
 func _update_chunk_view() -> void:

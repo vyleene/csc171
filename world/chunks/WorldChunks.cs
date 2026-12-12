@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.IO;
 using Godot;
 using Kinfield.Entities;
 using Kinfield.Regions;
@@ -21,6 +22,7 @@ public sealed partial class WorldChunks : RefCounted
     private RegionTilePlanner _tiles = null!;
     private WorldAnimals _animals = null!;
     private WorldHumans _humans = null!;
+    internal PopulationLedger Population { get; private set; } = null!;
 
     public void ConfigureRegions(Godot.Collections.Array<Profile> profiles, Godot.Collections.Array<Profile> palettes)
     {
@@ -35,19 +37,52 @@ public sealed partial class WorldChunks : RefCounted
         var vegetation = new VegetationKernel();
         vegetation.ConfigurePalettes(_palettes, _profiles.Count);
         vegetation.Initialize(seed, terrain, _profiles);
-        var animals = new WorldAnimals(seed, terrain, vegetation);
-        var humans = new WorldHumans(seed, terrain, animals, vegetation);
+        var population = new PopulationLedger();
+        var animals = new WorldAnimals(seed, terrain, vegetation, population);
+        var humans = new WorldHumans(seed, terrain, animals, vegetation, population);
 
         _terrain = terrain;
         _tiles = tiles;
         _vegetation = vegetation;
         _animals = animals;
         _humans = humans;
+        Population = population;
         return terrain.Grid.Bounds;
     }
 
     public WorldAnimals GetAnimals() => _animals;
     public WorldHumans GetHumans() => _humans;
+    public Godot.Collections.Array<Profile> GetPopulationCensus() => Population?.Snapshot() ?? [];
+    public int GetPopulationRevision() => Population?.Events.Count ?? 0;
+
+    public void AdvanceSimulation(double delta)
+    {
+        _humans.Advance(delta);
+        _animals.Advance(delta);
+    }
+
+    public string ExportPopulationLog()
+    {
+        if (Population == null)
+            return "";
+        try
+        {
+            string filename = $"kinfield-population-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.csv";
+            string path = ProjectSettings.GlobalizePath("user://" + filename);
+            using var writer = new StreamWriter(path);
+            Population.WriteCsv(writer);
+            return path;
+        }
+        catch (IOException error)
+        {
+            GD.PushWarning(error.Message);
+        }
+        catch (UnauthorizedAccessException error)
+        {
+            GD.PushWarning(error.Message);
+        }
+        return "";
+    }
     public Godot.Collections.Array<Vector2I> TakeChangedPropChunks() => _vegetation.TakeChangedChunks();
 
     public float[] BuildChunkProps(Vector2I chunk, bool fullDetail) =>

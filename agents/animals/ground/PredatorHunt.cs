@@ -35,7 +35,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         foreach (var prey in animals)
         {
             if (!profile.Prey.Contains(prey.Species) || prey.Life.DeathCause != null
-                || motion.Position.DistanceSquaredTo(prey.Position) > searchRadiusSquared)
+                || motion.Position.DistanceSquaredTo(prey.Position) > searchRadiusSquared || !hunter.CanHunt(prey.Species))
                 continue;
             var preyTile = PreyTile(prey);
             var route = FindRoute(prey.Position, preyTile, penalty);
@@ -104,7 +104,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         {
             if (_stageTime < profile.AttackSeconds)
                 return true;
-            if (!CanReach(motion.Tile, preyPosition, currentPreyTile))
+            if (!CanReach(motion.Tile, preyPosition, currentPreyTile) || !hunter.CanHunt(plan.Prey.Species))
                 return false;
             plan.Prey.Life.MarkPredation();
             Stage = PredatorHuntStage.Feed;

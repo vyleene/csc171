@@ -43,6 +43,62 @@ theme_override_styles/panel = SubResource("StyleBox_dock")
 layout_mode = 2
 theme_override_constants/separation = 4
 
+[node name="PopulationButton" type="Button" parent="."]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -148.0
+offset_top = 16.0
+offset_right = -18.0
+offset_bottom = 55.0
+grow_horizontal = 0
+theme_type_variation = &"SizeButton"
+toggle_mode = true
+text = "Population"
+mouse_default_cursor_shape = 2
+
+[node name="PopulationPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -438.0
+offset_top = 64.0
+offset_right = -18.0
+offset_bottom = -88.0
+grow_horizontal = 0
+theme_override_styles/panel = SubResource("StyleBox_dock")
+
+[node name="Contents" type="VBoxContainer" parent="PopulationPanel"]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="PopulationTable" type="Tree" parent="PopulationPanel/Contents"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 15
+columns = 5
+column_titles_visible = true
+hide_root = true
+
+[node name="Export" type="Button" parent="PopulationPanel/Contents"]
+layout_mode = 2
+theme_type_variation = &"SizeButton"
+text = "Export lifecycle CSV"
+mouse_default_cursor_shape = 2
+
+[node name="ExportStatus" type="Label" parent="PopulationPanel/Contents"]
+visible = false
+layout_mode = 2
+mouse_filter = 0
+theme_override_font_sizes/font_size = 14
+text_overrun_behavior = 3
+
+[node name="PopulationRefresh" type="Timer" parent="."]
+wait_time = 0.5
+
 [node name="PlacementDock" type="VBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 7

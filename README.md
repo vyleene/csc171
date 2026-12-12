@@ -32,6 +32,31 @@ Each generated map owns a [wildlife simulation](./world/entities/WorldAnimals.cs
 
 Robins and songbirds use the same Utility AI and FSM primitives with a separate [perch population](./agents/animals/flying/FlyingAnimalPopulation.cs) and [flight controller](./agents/animals/flying/FlyingAnimalMotion.cs). They share the ground animals' physics clock and [life-history rules](./agents/animals/AnimalLife.cs).
 
+### Ecosystem and lifecycle records
+
+Open **Population** during play for live counts by species. **Arrived** counts founders and manually placed entities; **Born** counts live births and successful hatches. Use **Export lifecycle CSV** to save the current world's full history to the Godot user-data folder. The CSV gives each individual a world-local ID and records species, simulation time, tile, age, sex, parent IDs where applicable, and cause of death. An unhatched egg isn't counted as a living individual. Generating a world starts a new ledger, so export first if you want to keep the previous history.
+
+Ground wildlife starts in staggered-age breeding pairs, with founder numbers and natural breeding limits based on available habitat. Deer share one limit across does and stags; incubating eggs reserve a space. Predators stop targeting depleted prey populations, foxes can forage when prey is scarce, and lions remain dependent on hunting. Grazed patches regrow at different rates by biome. Birds breed within the limits of their groves, and human founders start near reachable food where possible. Extinction remains possible; the game doesn't automatically reintroduce lost species.
+
+In matched 30-minute headless runs at 30 ticks/s, surviving species increased from **10 to 18** on `animals-small` (128²), **6 to 17** on `kinfield` (256²), and **8 to 15** on `animals-mainland` (512²). The small map's final population also fell from **346 to 196** despite starting with more founders.
+
+The [recorded lifecycles](./docs/ecosystem-lifecycle.csv) are separate runs at the normal **60 ticks/s**, with one row per event. IDs are unique within each seed/size run.
+
+| Seed | Map | Species alive / introduced | Individuals alive | Births and hatches | Deaths |
+|---|---:|---:|---:|---:|---:|
+| `animals-small` | 128² | 18 / 18 | 206 | 437 | 331 |
+| `kinfield` | 256² | 18 / 18 | 278 | 461 | 289 |
+| `animals-mainland` | 512² | 16 / 16 | 313 | 519 | 306 |
+
+In a longer 60-minute `kinfield` run, 14 of 18 introduced species remained. Black bears, lions, snow foxes, and humans died out in that run, so the 30-minute survival results do not imply a permanent equilibrium.
+
+To replay a run and check the ledger against the live agents:
+
+```sh
+dotnet build
+godot --headless res://tests/EcosystemCheck.tscn -- seed=kinfield size=256 seconds=1800 hz=60 csv=ecosystem.csv
+```
+
 ### Entity profiles
 
 Each live species has its own file in [world/entities/profiles](./world/entities/profiles). Edit the species’ display name, preferred habitats, adult and juvenile size, or overrides for movement, needs, and lifecycle. Predators such as the [lion](./world/entities/profiles/LionProfile.cs) also declare which species they hunt and their hunt settings. Shared defaults and units are in [EntityProfile.cs](./world/entities/profiles/EntityProfile.cs): durations are in seconds, speeds in tiles per second, and art heights are relative to one tile. Rebuild and regenerate the world to apply changes. Preferred habitat controls spawning, ordinary roaming, and breeding; it does not make blocked terrain walkable.

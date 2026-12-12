@@ -72,7 +72,7 @@ internal sealed partial class HumanAgent
                 double score = plan.Kind switch
                 {
                     Kind.Eat => 0.86 + 0.13 * Needs.Hunger,
-                    Kind.StockpileWithdraw when plan.Transfer == HumanTransfer.WithdrawFood =>
+                    Kind.StockpileWithdraw or Kind.HomeWithdraw when plan.Transfer == HumanTransfer.WithdrawFood =>
                         (plan.Target == Motion.Tile ? 0.84 : 0.80) + 0.17 * Needs.Hunger,
                     Kind.Gather or Kind.Harvest => 0.81 + 0.17 * Needs.Hunger,
                     _ => Math.Clamp(plan.Score, 0, 1) * 0.75,
@@ -227,7 +227,7 @@ internal sealed partial class HumanAgent
                 foreach (var offset in Cardinal)
                 {
                     var tree = stand + offset;
-                    if (!ResourceOpen(tree) || !_world.HasResource(HumanResource.Tree, tree))
+                    if (!ResourceOpen(tree) || !_world.HasResource(HumanResource.Tree, tree) || !CanChop(tree))
                         continue;
                     options.Add(new(Kind.Chop, stand, 0.42, 16.0 / 12) { Site = tree });
                     return;
@@ -314,6 +314,9 @@ internal sealed partial class HumanAgent
         }
     }
 
+    private bool CanChop(Vector2I tree) => Village?.Clearing.ContainsKey(tree) == true
+        || !_world.Layout.IsDecorativeTree(_world, tree);
+
     private void AddHunt(List<Plan> options, HumanReachability search, bool volunteerFood)
     {
         if (Life.Stage != HumanStage.Adult || Memory.Now < _huntRetryAt || Needs.Fatigue >= RestAt || !Inventory.HasFoodSpace
@@ -323,11 +326,14 @@ internal sealed partial class HumanAgent
         foreach (var prey in _world.Prey(Motion.Position))
         {
             double distance = Motion.Position.DistanceTo(prey.Position);
-            if (distance > 6 || !_world.PreyOpen(prey.Id) || Approach(prey.Position, search) == null)
+            if (distance > 6 || !Inventory.CanStoreFood(prey.FoodUnits)
+                || !_world.PreyOpen(prey.Id) || Approach(prey.Position, search) == null)
                 continue;
             double effort = Math.Clamp(0.55 * distance / 6 + 0.25 * Needs.Fatigue, 0, 1);
             double motivation = volunteerFood ? Math.Max(Needs.Hunger, 0.25) : Needs.Hunger;
-            options.Add(new(Kind.Hunt, HumanMotion.Cell(prey.Position), 0.85 * motivation * (1 - effort) * (forage ? 0.30 : 1))
+            double preference = forage && prey.FoodUnits == 1 ? 0.30 : 1;
+            double value = 1 + (prey.FoodUnits - 1) * 0.10;
+            options.Add(new(Kind.Hunt, HumanMotion.Cell(prey.Position), 0.85 * motivation * (1 - effort) * preference * value)
             {
                 Prey = prey.Id,
             });
@@ -347,9 +353,10 @@ internal sealed partial class HumanAgent
     private void AddVillage(List<Plan> options, HumanReachability search,
         HumanVillage group, int members)
     {
+        bool caring = HasHungryDependent();
         if (ResourceOpen(group.Stockpile))
         {
-            foreach (var (transfer, score) in group.Transfers(this, members, HasHungryDependent()))
+            foreach (var (transfer, score) in group.Transfers(this, members, caring))
             {
                 bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood;
                 options.Add(new(withdraw ? Kind.StockpileWithdraw : Kind.StockpileDeposit, group.Stockpile, score, 16.0 / 12)
@@ -369,16 +376,37 @@ internal sealed partial class HumanAgent
             {
                 Group = group, Construction = pending, Site = pending.Access,
             });
-        if (Needs.Fatigue < 0.45 || Needs.Hunger >= Urgent || group.Beds == 0)
+        AddHome(options, search, group, members, caring);
+    }
+
+    private void AddHome(List<Plan> options, HumanReachability search, HumanVillage group, int members, bool caring)
+    {
+        if (Home is not { Complete: true } home || !ResourceOpen(home.Access))
             return;
-        double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), Life.Endurance);
-        int budget = Math.Clamp((int)Math.Floor((0.85 - Needs.Fatigue) / stepFatigue), 0, 10);
-        foreach (var cell in search.Within(budget))
+        double distance = Motion.Position.DistanceTo(HumanMotion.Anchor(home.Access));
+        if (Needs.Fatigue >= HomeRestAt && Needs.Hunger < 0.70)
         {
-            if (!ResourceOpen(cell) || !group.Homes.Any(home => home.Complete && home.Access == cell))
-                continue;
-            options.Add(new(Kind.ShelterRest, cell, Needs.Fatigue + 0.12, 1.7) { Group = group, Site = cell });
-            break;
+            double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), Life.Endurance);
+            int budget = Math.Clamp((int)Math.Floor((0.88 - Needs.Fatigue) / stepFatigue), 0, 10);
+            if (distance <= budget * Math.Sqrt(2) && search.Within(budget).Contains(home.Access))
+                options.Add(new(Kind.ShelterRest, home.Access, Needs.Fatigue + 0.20 - distance * 0.018)
+                    { Group = group, Home = home });
+        }
+        if (distance > 10)
+            return;
+        foreach (var transfer in group.HomeTransfers(this, home, members, caring))
+        {
+            if (!search.Within(10).Contains(home.Access))
+                return;
+            bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood or HumanTransfer.WithdrawStone;
+            double score = transfer switch
+            {
+                HumanTransfer.WithdrawFood => caring ? 0.79 : Needs.Hunger + 0.06,
+                HumanTransfer.WithdrawWood or HumanTransfer.WithdrawStone => 0.49,
+                _ => 0.46,
+            };
+            options.Add(new(withdraw ? Kind.HomeWithdraw : Kind.HomeDeposit, home.Access, score - distance * 0.018, 1)
+                { Group = group, Home = home, Transfer = transfer });
         }
     }
 

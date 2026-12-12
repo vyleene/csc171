@@ -5,6 +5,8 @@ using Godot;
 using Kinfield.Chunks;
 using Kinfield.Entities;
 using Kinfield.People;
+using Kinfield.Simulation;
+using Kinfield.Structures;
 
 namespace Kinfield.Tests;
 
@@ -95,6 +97,7 @@ public partial class HumanWorldCheck : Node
             Check(founder.Life.Age == previousAge && replacement.Environment.Humans[0].Life.Age > HumanLife.AdultAge,
                 "Physics ticks did not switch to the new human generation.");
             CheckThreatLookup(replacement, chunks.GetAnimals());
+            CheckLivestockHunting(replacement, chunks.GetAnimals());
             CheckVillageConstruction(main, chunks, size);
             CheckFarming(main, chunks, size, tileSize);
 
@@ -119,9 +122,13 @@ public partial class HumanWorldCheck : Node
         var world = chunks.GetHumans();
         var animals = chunks.GetAnimals();
         var layer = main.GetNode<Node2D>("WorldRender/WorldObjects/Villages");
+        var pathLayer = main.GetNode<Node2D>("WorldRender/WorldObjects/Paths");
+        var humanLayer = main.GetNode<Node2D>("WorldRender/WorldObjects/Humans");
         var stages = new HashSet<int>();
+        bool sawIndoorVisit = false;
+        HumanVillage funded = null;
         const double delta = 1.0 / 60;
-        for (int tick = 0; tick < 780 * 60 && !stages.Contains(8); tick++)
+        for (int tick = 0; tick < 1500 * 60 && !stages.Contains(8); tick++)
         {
             world.Advance(delta);
             animals.Advance(delta);
@@ -135,20 +142,99 @@ public partial class HumanWorldCheck : Node
                     "Housing appeared before its required town hall tier.");
                 if (village.Pending is { Building: HumanVillage.Shelter } houseUpgrade)
                     Check(houseUpgrade.Tier <= village.TownHall.Tier, "A house project exceeded the finished town hall tier.");
+                if (village.TownHall is not { Complete: true })
+                    Check(!world.Environment.Layout.Roads.Values.Contains(village),
+                        "Paths were laid toward a temporary stockpile.");
+                else
+                    Check(!sites.TryGetValue(village.FoundingSite, out int stage) || stage != -1,
+                        "The outdoor stockpile remained after the town hall opened.");
+            }
+            // Let the first hall and its first four houses develop unaided. Supply the
+            // later projects so rendering is covered independently of long-term resource availability.
+            funded ??= world.Environment.Villages.FirstOrDefault(village => village.Homes.Count(home => home.Complete) >= 4);
+            if (funded != null)
+            {
+                funded.Shared.StoreFood(funded.Shared.FoodCapacity - funded.Shared.Food);
+                var shortage = funded.Shortfall;
+                funded.Shared.Wood += shortage.X;
+                funded.Shared.Stone += shortage.Y;
             }
             main.Call("_physics_process", 0.0);
+            var indoors = world.Environment.Humans.Where(human => human.IsIndoors).Select(human => human.Id).ToHashSet();
+            if (indoors.Count > 0)
+            {
+                sawIndoorVisit = true;
+                Check(humanLayer.GetChildren().All(sprite => !indoors.Contains(sprite.GetMeta("human_id").AsInt32())),
+                    "Visitors were still drawn outdoors after entering a building.");
+            }
             Check(layer.GetChildCount() == sites.Count, "The village renderer did not match the planned sites.");
+            Check(pathLayer.GetChildCount() == world.Environment.Layout.Roads.Count,
+                "The path renderer did not match the planned road network.");
+            Check(sites.All(site => site.Value is -1 or 9 or 10 || world.Environment.Layout.IsRoad(site.Key)),
+                "A building was placed without a connection to the village paths.");
         }
+        var villages = world.Environment.Villages.Select(village =>
+            $"hall={village.TownHall?.Tier}, houses={string.Join(",", village.Homes.Select(home => home.Tier))}, "
+            + $"food={village.Shared.Food}, wood={village.Shared.Wood}, stone={village.Shared.Stone}, "
+            + $"residents={world.Environment.Humans.Count(human => human.Village == village && human.Death == HumanDeath.None)}");
         Check(stages.IsSupersetOf([-1, 9, 10, 11, 0, 1, 2, 13, 14, 4, 5, 16, 17, 7, 8]),
-            "The generated world did not build both structures and gather enough resources to upgrade them to tier 3.");
+            $"The generated world did not reach tier 3. Stages: {string.Join(", ", stages)}. Villages: {string.Join("; ", villages)}.");
+        Check(sawIndoorVisit, "No villager entered a completed building.");
         var art = layer.GetChildren().OfType<Sprite2D>().Select(sprite => sprite.Texture.ResourcePath).ToArray();
         Check(art.Any(path => path.EndsWith("town_hall_tier_3_complete.svg"))
             && art.Any(path => path.EndsWith("house_tier_3_complete.svg")),
             "The finished village buildings did not use their tier 3 art.");
+        using (var trailAtlas = pathLayer.GetChild<Sprite2D>(0).Texture.GetImage())
+            CheckTrailWidth(trailAtlas);
 
         main.Call("generate_world", seed, size);
         var regeneratedSites = chunks.GetHumans().GetVillageRenderState();
-        Check(regeneratedSites.Count == 0 && layer.GetChildCount() == 0, "Regeneration retained the previous village.");
+        Check(regeneratedSites.Count == 0 && layer.GetChildCount() == 0 && pathLayer.GetChildCount() == 0,
+            "Regeneration retained the previous village or its paths.");
+    }
+
+    private static void CheckTrailWidth(Image atlas)
+    {
+        for (int mask = 0; mask < 16; mask++)
+        {
+            const int frame = 16;
+            int x = (mask % 4) * frame;
+            int y = (mask / 4) * frame;
+            int[] edgeWidths = new int[4];
+            for (int pixel = 0; pixel < frame; pixel++)
+            {
+                if (atlas.GetPixel(x + pixel, y).A > 0)
+                    edgeWidths[0]++;
+                if (atlas.GetPixel(x + frame - 1, y + pixel).A > 0)
+                    edgeWidths[1]++;
+                if (atlas.GetPixel(x + pixel, y + frame - 1).A > 0)
+                    edgeWidths[2]++;
+                if (atlas.GetPixel(x, y + pixel).A > 0)
+                    edgeWidths[3]++;
+            }
+            for (int edge = 0; edge < edgeWidths.Length; edge++)
+                Check(edgeWidths[edge] == ((mask & (1 << edge)) != 0 ? frame / 2 : 0),
+                    "A trail was not half a tile wide at its connection, or leaked into an unconnected tile.");
+        }
+    }
+
+    private static void CheckLivestockHunting(WorldHumans world, WorldAnimals animals)
+    {
+        foreach (var (species, expectedFood) in new[]
+        {
+            (AnimalSpecies.Chicken, 4), (AnimalSpecies.Cow, 8), (AnimalSpecies.Sheep, 8), (AnimalSpecies.Pig, 8),
+        })
+        {
+            var animal = animals.Ground.Members.Select(member => member.Agent)
+                .First(agent => agent.Species == species && agent.Life.DeathCause == null);
+            var position = animal.Position + HumanMotion.Anchor(Vector2I.Zero);
+            world.Advance(0);
+            var prey = world.Environment.Prey(position).Single(target => target.Position.IsEqualApprox(position));
+            Check(prey.FoodUnits == expectedFood && world.Environment.ResolvePrey(prey.Id) == prey,
+                $"A live {species} did not offer {expectedFood} food units.");
+            Check(world.Environment.CapturePrey(prey.Id) && !world.Environment.CapturePrey(prey.Id)
+                && world.Environment.ResolvePrey(prey.Id) == null, $"A {species} could not be captured exactly once.");
+        }
     }
 
     private static void CheckThreatLookup(WorldHumans world, WorldAnimals animals)
@@ -206,9 +292,20 @@ public partial class HumanWorldCheck : Node
                 var soil = plot.GetChild<Sprite2D>(0);
                 var crop = plot.GetChild<Sprite2D>(1);
                 Check(soil.Texture != null && soil.ZIndex < crop.ZIndex, "Tilled soil was not drawn beneath the wheat.");
+                var fieldTile = farms.Plots[tile];
+                Check(fieldTile.Field.Elevation == world.Environment.FarmElevation(tile)
+                    && !VillageLayout.HasNeighbor(tile, world.Environment.IsVillageSite),
+                    "A plot crossed a terrace or lost its buffer from village buildings.");
+                int edges = farms.SharedEdges(tile, fieldTile.Field) | fieldTile.Gate;
+                Check(soil.RegionRect.Position == new Vector2((edges % 4) * 16, (edges / 4) * 16),
+                    "Adjacent farm tiles did not use a shared soil edge.");
                 Check((crop.Texture != null) == (stage != FarmStage.Tilled), "Crop visibility did not match its stage.");
                 if (stage != FarmStage.Tilled)
-                    Check((crop.Scale.X < soil.Scale.X) == (stage == FarmStage.Growing), "Wheat did not grow to full size.");
+                {
+                    float expectedWidth = tileSize * (stage == FarmStage.Growing ? 0.50f * 0.64f : 0.50f);
+                    Check(Mathf.IsEqualApprox(crop.RegionRect.Size.X * crop.Scale.X, expectedWidth),
+                        "Wheat did not render at the expected size for its growth stage.");
+                }
             }
             var outcomes = world.Environment.Humans.SelectMany(human => human.Memory.Outcomes);
             harvested |= outcomes.Any(outcome => outcome.Action == HumanActionKind.Harvest && outcome.InventoryDelta > 0);

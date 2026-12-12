@@ -26,11 +26,16 @@ internal sealed record EntityProfile(AnimalSpecies Species, string Name, Habitat
     internal EntityHunt? Hunt { get; init; }
     internal EntityFlight? Flight { get; init; }
     internal EntityEggArt? EggArt { get; init; }
+    internal GroundEcology Ecology { get; init; } = new();
     internal AnimalSpecies? MateSpecies { get; init; }
     internal bool SeedsFounders { get; init; } = true;
 
     internal bool Prefers(RegionType region) => (Habitats & (Habitat)(1 << (int)region)) != 0;
 }
+
+// Ground breeding capacity is shared by alternate-sex profiles, such as Doe and Stag.
+internal sealed record GroundEcology(int FounderPairs = 4, int HabitatTilesPerAnimal = 160,
+    int MaxPopulation = 36, int MinimumCapacity = 8);
 
 internal sealed record EntityEggArt(int Frame, float HeightInTiles = 0.14f);
 
@@ -52,7 +57,7 @@ internal sealed record EntityFlight
     internal double IdleTailSeconds { get; init; } = 0.4;
     internal double FlightUtility { get; init; } = 0.68;
     internal double IdleUtility { get; init; } = 0.01;
-    internal int HabitatCapacity { get; init; } = 4;
+    internal int HabitatCapacity { get; init; } = 6;
 }
 
 internal sealed record EntityArt(string Folder, string YoungFolder, float AdultHeight, float YoungHeight,
@@ -79,7 +84,7 @@ internal sealed record EntityRates
     internal float TilesPerSecond { get; init; } = 0.7f;
     internal float FleeSpeedMultiplier { get; init; } = 1.6f;
     internal double DecisionSeconds { get; init; } = 0.85;
-    internal double GrazeHunger { get; init; } = 0.55;
+    internal double GrazeHunger { get; init; } = 0.48;
     internal double GrazeSeconds { get; init; } = 1.4;
     internal double GrazeRelief { get; init; } = 0.55;
     internal double RestFatigue { get; init; } = 0.52;
@@ -97,7 +102,7 @@ internal sealed record EntityLife
     internal double BreedingRetrySeconds { get; init; } = 6;
     internal double BreedingMaxHunger { get; init; } = 0.5;
     internal double BreedingMaxFatigue { get; init; } = 0.5;
-    internal double MateRadius { get; init; } = 5;
+    internal double MateRadius { get; init; } = 12;
     internal double? EggIncubationSeconds { get; init; }
 }
 

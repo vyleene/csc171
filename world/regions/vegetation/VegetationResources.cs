@@ -10,11 +10,10 @@ namespace Kinfield.Regions;
 
 internal sealed partial class VegetationKernel
 {
-    private const double GrazingRegrowthSeconds = 55;
     // Zero means no plot. The other values are one-based indices in the region type's palette.
     private byte[] _forage = [];
-    private bool[] _grazingPatches = [];
     private double[] _grazingReadyAt = [];
+    private byte[] _grazingRegrowth = [];
     private readonly HashSet<int> _harvested = [];
     private readonly HashSet<Vector2I> _changedChunks = [];
 
@@ -67,22 +66,23 @@ internal sealed partial class VegetationKernel
         if (!_grid.Bounds.HasPoint(cell))
             return false;
         int index = _grid.Index(cell);
-        return _grazingPatches[index] && now >= _grazingReadyAt[index];
+        return _grazingRegrowth[index] != 0 && now >= _grazingReadyAt[index];
     }
 
     internal bool TryTakeForage(Vector2I cell, double now)
     {
         if (!HasForage(cell, now))
             return false;
-        _grazingReadyAt[_grid.Index(cell)] = now + GrazingRegrowthSeconds;
+        int index = _grid.Index(cell);
+        _grazingReadyAt[index] = now + _grazingRegrowth[index];
         return true;
     }
 
     private void PlanResources(ReadOnlySpan<byte> regionTypes)
     {
         _forage = new byte[_grid.CellCount];
-        _grazingPatches = new bool[_grid.CellCount];
         _grazingReadyAt = new double[_grid.CellCount];
+        _grazingRegrowth = new byte[_grid.CellCount];
         using var rng = new Rng();
         for (int index = 0; index < regionTypes.Length; index++)
         {
@@ -104,7 +104,12 @@ internal sealed partial class VegetationKernel
                 rng.Seed = ForageSeed(cell);
                 if (rng.Randf() < 0.26)
                 {
-                    _grazingPatches[index] = true;
+                    _grazingRegrowth[index] = (RegionType)regionType switch
+                    {
+                        RegionType.Tundra => 55,
+                        RegionType.Savanna => 46,
+                        _ => 38,
+                    };
                     if (forage != null)
                     {
                         var patch = FloorCell((Vector2)cell / 7);

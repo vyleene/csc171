@@ -6,6 +6,7 @@ using Godot;
 using Kinfield.People;
 using Kinfield.Regions;
 using Kinfield.Simulation;
+using Kinfield.Structures;
 using Kinfield.Terrain;
 using Batch = Godot.Collections.Dictionary;
 using Kind = Kinfield.People.HumanActionKind;
@@ -20,7 +21,7 @@ public sealed partial class WorldHumans : RefCounted
     private readonly Dictionary<Vector2I, List<int>> _threatBuckets = [];
     private readonly Stack<List<int>> _unusedThreatBuckets = [];
     private readonly List<int> _nearbyThreats = [];
-    private readonly List<HumanSighting> _prey = [];
+    private readonly List<HumanPrey> _prey = [];
     private readonly Dictionary<int, GroundAnimalBehavior> _preyById = [];
     private int _nextWildlifeId;
     private readonly HumanEnvironment _environment = null!;
@@ -30,13 +31,15 @@ public sealed partial class WorldHumans : RefCounted
     private Vector2[] _renderPositions = [];
     private byte[] _renderPoses = [];
 
-    internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation)
+    internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
+        PopulationLedger ledger)
     {
         _animals = animals;
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
         _placementRandom = new(humanSeed);
         _environment = new(animals.IsWalkable, humanSeed)
         {
+            Ledger = ledger,
             // Until a group has a stockpile, leave founders free to meet and forage.
             CanGatherMaterials = human => human.Village != null,
             HasResource = (kind, tile) => kind switch
@@ -55,18 +58,26 @@ public sealed partial class WorldHumans : RefCounted
             BuildingSiteOpen = VillageSiteOpen,
             FarmSiteOpen = tile => (RegionType)terrain.RegionTypeAt(tile) is
                 (RegionType.Forest or RegionType.BirchWoods or RegionType.Savanna) && VillageSiteOpen(tile),
+            FarmElevation = FarmLevel,
             BirthSiteOpen = tile => !animals.Ground.IsOccupied(tile),
             Threats = _ => _threats,
             CollectThreats = FindThreats,
             Prey = _ => _prey,
-            ResolvePrey = id => LivePrey(id) is { } prey ? WorldPosition(prey) : null,
+            ResolvePrey = id => LivePrey(id) is { } prey
+                ? new(id, WorldPosition(prey), HumanEntityProfile.HuntFood(prey.Species)) : null,
             CapturePrey = Capture,
         };
         UpdateWildlife();
-        SeedFounders(terrain, new Random(humanSeed));
+        SeedFounders(terrain, vegetation, new Random(humanSeed));
 
         bool VillageSiteOpen(Vector2I tile) => animals.IsWalkable(tile) && vegetation.IsClearVillageSite(tile)
             && !animals.Ground.IsOccupied(tile);
+
+        int FarmLevel(Vector2I tile)
+        {
+            var chunk = TerrainGrid.FloorCell((Vector2)tile / TerrainGrid.ChunkSize);
+            return terrain.Terraces.ChunkAt(chunk).LevelAt(tile - chunk * TerrainGrid.ChunkSize);
+        }
 
         string HarvestTree(Vector2I tile)
         {
@@ -86,7 +97,8 @@ public sealed partial class WorldHumans : RefCounted
     {
         if (!_environment.Walkable(tile) || IsOccupied(tile) || _animals.Ground.IsOccupied(tile))
             return false;
-        _ = new HumanAgent(_environment, tile, _placementRandom.Next(), female: _placementRandom.Next(2) == 0);
+        _ = new HumanAgent(_environment, tile, _placementRandom.Next(), female: _placementRandom.Next(2) == 0,
+            origin: EntryOrigin.Placement);
         return true;
     }
 
@@ -98,36 +110,16 @@ public sealed partial class WorldHumans : RefCounted
 
     public int GetFarmRevision() => _environment.Farms.Revision;
 
-    public Godot.Collections.Dictionary<Vector2I, int> GetFarmRenderState()
-    {
-        Godot.Collections.Dictionary<Vector2I, int> plots = new();
-        foreach (var (tile, plot) in _environment.Farms.Plots)
-            plots.Add(tile, (int)plot.Stage);
-        return plots;
-    }
+    public Godot.Collections.Dictionary<Vector2I, int> GetFarmRenderState() =>
+        StructureRenderState.FarmPlots(_environment.Farms);
 
-    public Godot.Collections.Dictionary<Vector2I, int> GetVillageRenderState()
-    {
-        Godot.Collections.Dictionary<Vector2I, int> sites = new();
-        // A stockpile is -1. Houses use 0–8 and town halls 9–17, with three textures per tier.
-        foreach (var village in _environment.Villages)
-        {
-            sites.Add(village.Stockpile, -1);
-            if (village.TownHall is { } hall)
-                sites.Add(hall.Access, 9 + BuildingTexture(hall, village.Pending));
-            foreach (var home in village.Homes)
-                sites.Add(home.Access, BuildingTexture(home, village.Pending));
-        }
-        return sites;
-    }
+    public Godot.Collections.Dictionary<Vector2I, int> GetVillageRenderState() =>
+        StructureRenderState.Villages(_environment.Villages);
 
-    private static int BuildingTexture(HumanVillage.Building building, HumanVillage.Construction project)
-    {
-        // An upgrade leaves the completed building visible until the new frame is built.
-        if (project?.Building == building && (!building.Complete || project.Stages > 0))
-            return (project.Tier - 1) * 3 + project.Stages;
-        return (building.Tier - 1) * 3 + 2;
-    }
+    public int GetPathRevision() => _environment.Layout.Revision;
+
+    public Godot.Collections.Dictionary<Vector2I, int> GetPathRenderState() =>
+        StructureRenderState.Paths(_environment.Layout);
 
     public Batch GetRenderState()
     {
@@ -136,7 +128,7 @@ public sealed partial class WorldHumans : RefCounted
         for (int index = 0; index < humans.Count; index++)
         {
             var human = humans[index];
-            if (human.Death != HumanDeath.None)
+            if (human.Death != HumanDeath.None || human.IsIndoors)
                 continue;
             if (count == _renderIds.Length)
             {
@@ -172,7 +164,7 @@ public sealed partial class WorldHumans : RefCounted
             {
                 Kind.Flee => HumanClip.Flee,
                 Kind.Hunt when human.IsPursuing => HumanClip.Flee,
-                Kind.StockpileDeposit when stage == HumanStage.Adult => HumanClip.Carry,
+                Kind.StockpileDeposit or Kind.HomeDeposit when stage == HumanStage.Adult => HumanClip.Carry,
                 _ => HumanClip.Move,
             };
         return human.Action switch
@@ -192,7 +184,7 @@ public sealed partial class WorldHumans : RefCounted
         };
     }
 
-    private void SeedFounders(TerrainKernel terrain, Random random)
+    private void SeedFounders(TerrainKernel terrain, VegetationKernel vegetation, Random random)
     {
         var occupied = _animals.Ground.Members.Select(member => member.Agent.Tile).ToHashSet();
         List<(Vector2I Tile, int Rank)> candidates = [];
@@ -209,11 +201,26 @@ public sealed partial class WorldHumans : RefCounted
         }
         // Keep the first group near the center of the starting view, without
         // sacrificing safer inland placement when the center is blocked.
-        var ordered = candidates.OrderBy(candidate => candidate.Rank).ThenBy(candidate => candidate.Tile.LengthSquared())
+        var centered = candidates.OrderBy(candidate => candidate.Rank).ThenBy(candidate => candidate.Tile.LengthSquared())
             .Select(candidate => candidate.Tile).ToArray();
+        if (centered.Length == 0)
+            return;
+        // A patch across a river or behind a cliff cannot sustain the first settlement.
+        var center = centered.FirstOrDefault(tile => HasStartingFood(tile), centered[0]);
+        var ordered = centered.OrderBy(tile => (tile - center).LengthSquared());
         List<Vector2I> founders = [];
         Place(HumanEntityProfile.FounderSpacing);
         Place(1);
+
+        bool HasStartingFood(Vector2I tile)
+        {
+            var scout = new HumanMotion(tile, _environment.Walkable, (_, _) => { });
+            int patches = 0;
+            foreach (var reachable in scout.Search().Within(6))
+                if (vegetation.HasForage(reachable, 0) && ++patches >= 10)
+                    return true;
+            return false;
+        }
 
         void Place(int spacing)
         {
@@ -246,24 +253,25 @@ public sealed partial class WorldHumans : RefCounted
             if (animal.Life.DeathCause != null)
                 continue;
             bool threat = HumanEntityProfile.IsThreat(animal.Species);
-            if (!threat && !HumanEntityProfile.IsPrey(animal.Species))
+            int food = HumanEntityProfile.HuntFood(animal.Species);
+            if (!threat && food == 0)
                 continue;
             int id = _wildlifeIds.GetValue(animal, _ => new WildlifeIdentity(++_nextWildlifeId)).Id;
-            var sighting = new HumanSighting(id, WorldPosition(animal));
+            var position = WorldPosition(animal);
             if (threat)
             {
-                var tile = ThreatBucket(sighting.Position);
+                var tile = ThreatBucket(position);
                 if (!_threatBuckets.TryGetValue(tile, out var bucket))
                 {
                     bucket = _unusedThreatBuckets.TryPop(out var reuse) ? reuse : [];
                     _threatBuckets.Add(tile, bucket);
                 }
                 bucket.Add(_threats.Count);
-                _threats.Add(sighting);
+                _threats.Add(new(id, position));
             }
             else
             {
-                _prey.Add(sighting);
+                _prey.Add(new(id, position, food));
                 _preyById.Add(id, animal);
             }
         }
@@ -301,7 +309,7 @@ public sealed partial class WorldHumans : RefCounted
     {
         if (LivePrey(id) is not { } prey)
             return false;
-        prey.Life.MarkPredation();
+        prey.Life.MarkPredation(byHuman: true);
         _prey.RemoveAll(sighting => sighting.Id == id);
         return true;
     }

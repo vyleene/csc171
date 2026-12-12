@@ -3,19 +3,35 @@ extends Control
 signal speed_requested(speed: int)
 
 const SpriteSheets = preload("res://world/entities/rendering/animal_sprite_sheets.gd")
+const WorldChunks = preload("res://world/chunks/WorldChunks.cs")
 const SPEED_LABELS := {0: "Pause", 1: "×1", 2: "×2", 4: "×4"}
 const INVALID_COLOR := Color(1.0, 0.72, 0.56)
+const POPULATION_FIELDS := ["alive", "introduced", "born", "died"]
 
 @onready var _speeds: HBoxContainer = $SpeedDock/Speeds
 @onready var _entities: HBoxContainer = $PlacementDock/Palette/Contents/Entities
 @onready var _hint: PanelContainer = $PlacementDock/Hint
 @onready var _message: Label = $PlacementDock/Hint/Message
+@onready var _population_button: Button = $PopulationButton
+@onready var _population_panel: PanelContainer = $PopulationPanel
+@onready var _population_table: Tree = $PopulationPanel/Contents/PopulationTable
+@onready var _export_status: Label = $PopulationPanel/Contents/ExportStatus
+@onready var _population_timer: Timer = $PopulationRefresh
 
 var _entity_group := ButtonGroup.new()
 var _selection: Dictionary = {}
+var _population_world: WorldChunks
+var _population_revision := -1
 
 
 func _ready() -> void:
+	var columns := ["Species", "Alive", "Arrived", "Born", "Died"]
+	for index in columns.size():
+		_population_table.set_column_title(index, columns[index])
+		_population_table.set_column_expand_ratio(index, 4 if index == 0 else 2)
+	_population_button.toggled.connect(_toggle_population)
+	_population_timer.timeout.connect(_refresh_population)
+	$PopulationPanel/Contents/Export.pressed.connect(_export_population)
 	_entity_group.allow_unpress = true
 	var speed_group := ButtonGroup.new()
 	for speed: int in SPEED_LABELS:
@@ -25,6 +41,50 @@ func _ready() -> void:
 		button.button_pressed = speed == 1
 		button.pressed.connect(func() -> void: speed_requested.emit(speed))
 		_speeds.add_child(button)
+
+
+func bind_population(world: WorldChunks) -> void:
+	_population_world = world
+	_population_revision = -1
+	_export_status.hide()
+	_refresh_population()
+
+
+func _toggle_population(open: bool) -> void:
+	_population_panel.visible = open
+	if open:
+		_refresh_population()
+		_population_timer.start()
+	else:
+		_population_timer.stop()
+
+
+func _refresh_population() -> void:
+	if _population_world == null or not _population_panel.visible:
+		return
+	var revision := _population_world.GetPopulationRevision()
+	if revision == _population_revision:
+		return
+	_population_revision = revision
+	_population_table.clear()
+	var root := _population_table.create_item()
+	for count: Dictionary in _population_world.GetPopulationCensus():
+		var row := _population_table.create_item(root)
+		row.set_text(0, count.species)
+		for index in POPULATION_FIELDS.size():
+			row.set_text(index + 1, str(count[POPULATION_FIELDS[index]]))
+			row.set_text_alignment(index + 1, HORIZONTAL_ALIGNMENT_RIGHT)
+		for index in 5:
+			row.set_selectable(index, false)
+
+
+func _export_population() -> void:
+	if _population_world == null:
+		return
+	var path := _population_world.ExportPopulationLog()
+	_export_status.text = "Could not export CSV." if path.is_empty() else "Saved: " + path.get_file()
+	_export_status.tooltip_text = path
+	_export_status.show()
 
 
 func populate(options: Array[Dictionary]) -> void:

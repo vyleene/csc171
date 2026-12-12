@@ -17,12 +17,13 @@ internal sealed class FlyingAnimalBehavior
     private EntityFlight Settings => Profile.Flight!;
     private EntityRates Rates => Profile.Rates;
 
-    internal FlyingAnimalBehavior(EntityProfile profile, Vector2I perch, IReadOnlyList<Vector2I> perches, Random random)
+    internal FlyingAnimalBehavior(EntityProfile profile, Vector2I perch, IReadOnlyList<Vector2I> perches, Random random,
+        double age = 0)
     {
         Profile = profile;
         Perches = perches;
         _random = random;
-        Life = new(profile.Life, 0);
+        Life = new(profile.Life, age);
         Hunger = Rates.InitialHunger;
         Fatigue = Rates.InitialFatigue;
         _flight = new(perch, perches, Settings, Rates.TilesPerSecond, random);

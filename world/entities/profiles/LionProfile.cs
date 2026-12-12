@@ -8,7 +8,9 @@ internal static class LionProfile
         new("lion", "cub", 0.75f, 0.75f * 0.68f, YoungPrefix: "animal_lion_savannah_cub", ForageSheet: "feed",
             Hunt: new(StalkClip: "stalk", PursuitClip: "chase", FeedFramesPerSecond: 8)))
     {
-        Rates = new() { EatsForage = false, InitialHunger = 0 },
-        Hunt = new([Gazelle, Doe, Stag, Camel, Cow]) { HungerThreshold = 0.55, SearchRadius = 10, StalkSeconds = 2, ChaseSpeed = 1.9f },
+        Ecology = new(1, 650, 5, MinimumCapacity: 4),
+        Rates = new() { EatsForage = false, InitialHunger = 0, HungerPerSecond = 0.0045 },
+        Hunt = new([Gazelle, Doe, Stag, Camel, Cow]) { HungerThreshold = 0.50, SearchRadius = 18, RouteLimit = 21, StalkSeconds = 2, ChaseSpeed = 1.9f, FeedRelief = 0.92 },
+        Life = new() { BreedingCooldownSeconds = 240, BreedingMaxHunger = 0.60, MateRadius = 20 },
     };
 }

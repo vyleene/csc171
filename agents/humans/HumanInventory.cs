@@ -1,11 +1,9 @@
-using System.Collections.Generic;
+using System;
 
 namespace Kinfield.People;
 
-internal sealed class HumanInventory(int foodCapacity = 3, int woodCapacity = 8, int stoneCapacity = 3)
+internal sealed class HumanInventory(int foodCapacity = 8, int woodCapacity = 8, int stoneCapacity = 3)
 {
-    private readonly OrderedDictionary<string, int> _food = new();
-
     internal int FoodCapacity => foodCapacity;
     internal int WoodCapacity => woodCapacity;
     internal int StoneCapacity => stoneCapacity;
@@ -13,7 +11,8 @@ internal sealed class HumanInventory(int foodCapacity = 3, int woodCapacity = 8,
     internal int Wood { get; set; }
     internal int Stone { get; set; }
     internal bool HasAxe { get; private set; }
-    internal bool HasFoodSpace => Food < FoodCapacity;
+    internal bool HasFoodSpace => CanStoreFood(1);
+    internal bool CanStoreFood(int units) => units > 0 && units <= FoodCapacity - Food;
     internal bool HasWoodSpace(int amount) => Wood + amount <= WoodCapacity;
     internal bool CanCraft => !HasAxe && Wood >= 2 && Stone >= 3;
     internal const int ChopYield = 4;
@@ -28,32 +27,30 @@ internal sealed class HumanInventory(int foodCapacity = 3, int woodCapacity = 8,
         return true;
     }
 
-    internal bool Store(string kind)
+    internal bool StoreFood(int units)
     {
-        if (string.IsNullOrEmpty(kind) || !HasFoodSpace)
+        if (!CanStoreFood(units))
             return false;
-        _food[kind] = _food.GetValueOrDefault(kind) + 1;
-        Food++;
+        Food += units;
         return true;
     }
 
-    internal bool TakeMeal() => TakeFood() is not null;
-
-    private string TakeFood()
+    internal bool TakeMeal()
     {
         if (Food == 0)
-            return null;
-        var (kind, count) = _food.GetAt(0);
-        if (count == 1)
-            _food.RemoveAt(0);
-        else
-            _food[kind] = count - 1;
+            return false;
         Food--;
-        return kind;
+        return true;
     }
 
-    internal bool GiveFood(HumanInventory recipient, int reserve) =>
-        recipient != this && Food > reserve && recipient.HasFoodSpace && recipient.Store(TakeFood());
+    internal int GiveFood(HumanInventory recipient, int reserve, int limit = 1)
+    {
+        int units = Math.Min(limit, Math.Min(Food - reserve, recipient.FoodCapacity - recipient.Food));
+        if (recipient == this || !recipient.StoreFood(units))
+            return 0;
+        Food -= units;
+        return units;
+    }
 
     internal bool GiveWood(HumanInventory recipient, int amount)
     {

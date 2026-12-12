@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Kinfield.Structures;
 
 namespace Kinfield.People;
 
-internal enum HumanTransfer { DepositFood, WithdrawFood, DepositWood, DepositStone, WithdrawWood }
+internal enum HumanTransfer { DepositFood, WithdrawFood, DepositWood, DepositStone, WithdrawWood, WithdrawStone }
 internal enum HumanWork { Food, Materials, Construction, Hauling }
 internal enum HumanPriority { FoodSecurity, Safety, Construction, Supplies }
 
@@ -15,8 +16,11 @@ internal sealed class HumanVillage(Vector2I stockpile)
 {
     internal const int FoodReserve = 1;
     private static readonly int[] TierBeds = [0, 3, 4, 5];
-    private static readonly Vector2I[] HouseStageCosts = [new(2, 0), new(3, 1), new(4, 2)];
-    private static readonly Vector2I[] HallStageCosts = [new(2, 0), new(3, 1), new(5, 2)];
+    private static readonly int FoodCapacity = ConstructionProfiles.TownHalls.Max(profile => profile.RequiredFood);
+    private static readonly int WoodCapacity = ConstructionProfiles.TownHalls.Concat(ConstructionProfiles.Houses)
+        .Max(profile => profile.Wood);
+    private static readonly int StoneCapacity = ConstructionProfiles.TownHalls.Concat(ConstructionProfiles.Houses)
+        .Max(profile => profile.Stone);
     private static readonly Vector4[] LeaderWeights =
     [
         new(0.45f, 0.25f, 0.20f, 0.10f), new(0.10f, 0.30f, 0.15f, 0.45f),
@@ -46,20 +50,25 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal sealed class Shelter(Vector2I access) : Building(access)
     {
         internal (HumanAgent First, HumanAgent Second)? Family { get; set; }
+        internal int Beds => TierBeds[Tier];
+        internal HumanInventory Stored { get; } = new(foodCapacity: 6, woodCapacity: 8, stoneCapacity: 4);
     }
 
-    internal sealed class Construction(Building building, Vector2I stageCost)
+    internal sealed class Construction(Building building, ConstructionProfile profile)
     {
         internal const int RequiredStages = 2;
         internal Building Building => building;
         internal Vector2I Access => building.Access;
         internal int Tier { get; } = building.Tier + 1;
-        internal Vector2I StageCost => stageCost;
+        internal Vector2I StageCost => Stages == 0 ? profile.Materials - FinalStageCost : FinalStageCost;
+        internal Vector2I RemainingCost => Stages == 0 ? profile.Materials : FinalStageCost;
+        private Vector2I FinalStageCost => profile.Materials / RequiredStages;
         internal int Stages { get; set; }
     }
 
-    internal Vector2I Stockpile => stockpile;
-    internal HumanInventory Shared { get; } = new(12, 24, 12);
+    internal Vector2I FoundingSite => stockpile;
+    internal Vector2I Stockpile => TownHall is { Complete: true } hall ? hall.Access : FoundingSite;
+    internal HumanInventory Shared { get; } = new(Math.Max(12, FoodCapacity), Math.Max(24, WoodCapacity), Math.Max(12, StoneCapacity));
     internal Building TownHall { get; private set; }
     internal List<Shelter> Homes { get; } = [];
     // The layout can request a resource be cleared, with lot/entrance work ahead
@@ -67,7 +76,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal Dictionary<Vector2I, (HumanResource Resource, int Priority)> Clearing { get; } = [];
     internal Construction Pending { get; private set; }
     internal int FarmPlotCount { get; set; }
-    internal int Beds => Homes.Sum(home => TierBeds[home.Tier]);
+    internal int Beds => Homes.Sum(home => home.Beds);
     internal bool Specialization { get; set; } = true;
     internal bool IndependentFamily { get; set; }
     internal HumanPriority Priority { get; private set; }
@@ -76,45 +85,62 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal double LastBirth { get; set; } = double.NegativeInfinity;
     internal double WorkRadius => Leader != null && Priority == HumanPriority.Safety ? 8 : 14;
     internal bool CanAffordStage => Pending is { } project && CanAfford(Shared, project.StageCost);
-    private Vector2I RemainingCost => Pending is { } project
-        ? project.StageCost * (Construction.RequiredStages - project.Stages) : Vector2I.Zero;
+    private Vector2I RemainingCost => Pending?.RemainingCost ?? Vector2I.Zero;
     internal Vector2I Shortfall => (RemainingCost - new Vector2I(Shared.Wood, Shared.Stone)).Max(Vector2I.Zero);
+
+    private ConstructionProfile? NextHall
+    {
+        get
+        {
+            int tier = TownHall?.Tier ?? 0;
+            return tier < ConstructionProfiles.TownHalls.Count ? ConstructionProfiles.TownHalls[tier] : null;
+        }
+    }
+
+    internal bool CanPlanTownHall => TownHall == null && MeetsHallRequirements(ConstructionProfiles.TownHalls[0]);
 
     internal bool PlanTownHall(Vector2I access)
     {
-        if (TownHall != null || access == Stockpile)
+        if (!CanPlanTownHall || access == Stockpile)
             return false;
         TownHall = new(access);
-        Pending = new(TownHall, HallStageCosts[0]);
+        Pending = new(TownHall, ConstructionProfiles.TownHalls[0]);
         return true;
     }
 
     internal bool CanPlanShelter(int residents) => TownHall is { Complete: true } && Pending == null
-        && residents > 0 && (Homes.Count == 0 || residents >= Beds);
+        && residents > 0 && (Homes.Count == 0 || residents >= Beds || Homes.Count < (NextHall?.RequiredHouses ?? 0));
 
     internal bool PlanShelter(Vector2I access, int residents)
     {
-        if (!CanPlanShelter(residents) || access == Stockpile || access == TownHall.Access
+        if (!CanPlanShelter(residents) || access == TownHall.Access
             || Homes.Any(home => home.Access == access))
             return false;
         var home = new Shelter(access);
         Homes.Add(home);
-        Pending = new(home, HouseStageCosts[0]);
+        Pending = new(home, ConstructionProfiles.Houses[0]);
         return true;
     }
 
     internal bool PlanUpgrade()
     {
-        if (Pending != null || TownHall is not { Complete: true } || Homes.Count == 0)
+        if (Pending != null || TownHall is not { Complete: true })
             return false;
 
         // Use an unlocked house upgrade before funding the next hall tier.
         var home = Homes.FirstOrDefault(home => home.Tier < TownHall.Tier);
         if (home != null)
-            Pending = new(home, HouseStageCosts[home.Tier]);
-        else if (TownHall.Tier < HallStageCosts.Length)
-            Pending = new(TownHall, HallStageCosts[TownHall.Tier]);
+            Pending = new(home, ConstructionProfiles.Houses[home.Tier]);
+        else if (NextHall is { } profile && MeetsHallRequirements(profile))
+            Pending = new(TownHall, profile);
         return Pending != null;
+    }
+
+    private bool MeetsHallRequirements(ConstructionProfile profile)
+    {
+        int houseTier = TownHall?.Tier ?? 1;
+        return Shared.Food >= profile.RequiredFood
+            && Homes.Count(home => home.Tier >= houseTier) >= profile.RequiredHouses;
     }
 
     internal bool BuildStage(Construction project)
@@ -196,7 +222,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
 
     internal Demand WorkDemand(int members)
     {
-        int goal = Math.Min(Shared.FoodCapacity, members + FoodReserve);
+        int goal = Math.Min(Shared.FoodCapacity, Math.Max(members + FoodReserve, NextHall?.RequiredFood ?? 0));
         var remaining = RemainingCost;
         double food = Math.Clamp((double)(goal - Shared.Food) / Math.Max(1, goal), 0, 1);
         double wood = Math.Clamp(1 - (double)Shared.Wood / Math.Max(2, remaining.X), 0, 1);
@@ -253,13 +279,53 @@ internal sealed class HumanVillage(Vector2I stockpile)
 
     internal bool BuildingWoodPriority(int members) => Shortfall.X > 0 && (Homes.Count <= 1 || members >= 3);
 
+    internal IEnumerable<HumanTransfer> HomeTransfers(HumanAgent agent, Shelter home, int members, bool caring)
+    {
+        var personal = agent.Inventory;
+        var stored = home.Stored;
+        double hunger = agent.Needs.Hunger;
+        if (personal.HasFoodSpace && stored.Food > 0
+            && ((caring && personal.Food <= FoodReserve) || (hunger >= 0.40 && personal.Food == 0)))
+            yield return HumanTransfer.WithdrawFood;
+        if (!caring && hunger < 0.65 && personal.Food > FoodReserve + 1 && stored.HasFoodSpace
+            && Shared.Food >= Math.Min(Shared.FoodCapacity, members + FoodReserve))
+            yield return HumanTransfer.DepositFood;
+        if (agent.Life.Stage != HumanStage.Adult || hunger >= 0.45)
+            yield break;
+        if (personal.HasAxe)
+        {
+            if (personal.Wood > 0 && stored.HasWoodSpace(1) && Shortfall.X == 0)
+                yield return HumanTransfer.DepositWood;
+            if (personal.Stone > 0 && stored.Stone < stored.StoneCapacity && Shortfall.Y == 0)
+                yield return HumanTransfer.DepositStone;
+        }
+        else
+        {
+            if (personal.Wood < 2 && stored.Wood > 0)
+                yield return HumanTransfer.WithdrawWood;
+            if (personal.Stone < 3 && stored.Stone > 0)
+                yield return HumanTransfer.WithdrawStone;
+        }
+    }
+
+    internal static int TransferAtHome(HumanInventory personal, Shelter home, HumanTransfer operation) => operation switch
+    {
+        HumanTransfer.DepositFood => -personal.GiveFood(home.Stored, FoodReserve + 1, personal.Food),
+        HumanTransfer.WithdrawFood => home.Stored.GiveFood(personal, 0),
+        HumanTransfer.DepositWood => personal.GiveWood(home.Stored, 1) ? -1 : 0,
+        HumanTransfer.WithdrawWood => home.Stored.GiveWood(personal, 1) ? 1 : 0,
+        HumanTransfer.DepositStone => personal.GiveStone(home.Stored) ? -1 : 0,
+        HumanTransfer.WithdrawStone => home.Stored.GiveStone(personal) ? 1 : 0,
+        _ => 0,
+    };
+
     private int AxeReserve(HumanInventory inventory, int members) =>
         inventory.HasAxe || (BuildingWoodPriority(members) && inventory.Stone < 3) ? 0 : 2;
 
     internal int Transfer(HumanInventory personal, HumanTransfer operation, int members) => operation switch
     {
-        HumanTransfer.DepositFood => personal.GiveFood(Shared, FoodReserve) ? -1 : 0,
-        HumanTransfer.WithdrawFood => Shared.GiveFood(personal, 0) ? 1 : 0,
+        HumanTransfer.DepositFood => -personal.GiveFood(Shared, FoodReserve, personal.Food),
+        HumanTransfer.WithdrawFood => Shared.GiveFood(personal, 0),
         HumanTransfer.DepositStone => personal.GiveStone(Shared) ? -1 : 0,
         HumanTransfer.WithdrawWood => Shared.GiveWood(personal, 1) ? 1 : 0,
         HumanTransfer.DepositWood => DepositWood(personal, members),

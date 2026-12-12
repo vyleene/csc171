@@ -39,6 +39,7 @@ func _load_world(seed_text: String, size: Vector2i) -> void:
 	await get_tree().process_frame
 	_setup.hide()
 	_hud.populate(_world.GetPlacementOptions())
+	_hud.bind_population(_world)
 	_hud.show()
 
 

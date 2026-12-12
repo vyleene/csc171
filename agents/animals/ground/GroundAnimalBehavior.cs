@@ -25,6 +25,7 @@ public sealed partial class GroundAnimalBehavior
     private readonly StateMachine<GroundAnimalBehavior> _machine;
     private ActiveState? Current => _machine.Current as ActiveState;
     private Func<Vector2I, bool> _consumeForage = null!;
+    private Func<AnimalSpecies, bool>? _canHunt;
     private Vector2 _roamHeading;
     private double _decisionRemaining;
     private double _roamPause;
@@ -86,10 +87,12 @@ public sealed partial class GroundAnimalBehavior
         TickWithWildlife(delta, threats, hasForage, tryConsumeForage, [], herdTarget);
 
     internal void TickWithWildlife(double delta, IReadOnlyList<Vector2> threats, Func<Vector2I, bool> hasForage,
-        Func<Vector2I, bool> tryConsumeForage, IReadOnlyList<GroundAnimalBehavior> animals, Vector2I? herdTarget = null)
+        Func<Vector2I, bool> tryConsumeForage, IReadOnlyList<GroundAnimalBehavior> animals, Vector2I? herdTarget = null,
+        Func<AnimalSpecies, bool>? canHunt = null)
     {
         if (Life.DeathCause != null)
             return;
+        _canHunt = canHunt;
         if (_herdTarget != herdTarget)
         {
             _herdTarget = herdTarget;
@@ -118,6 +121,8 @@ public sealed partial class GroundAnimalBehavior
         _machine.Tick(delta);
         Life.Advance(delta, hungerBefore, Hunger);
     }
+
+    internal bool CanHunt(AnimalSpecies species) => _canHunt?.Invoke(species) != false;
 
     private void UpdateNeeds(double delta, float nearestThreatSquared)
     {

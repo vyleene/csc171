@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Kinfield.Structures;
 
 namespace Kinfield.People;
 
@@ -14,7 +15,9 @@ internal sealed class HumanGroups
     private double _nextScan;
 
     internal IEnumerable<HumanVillage> Villages => _sites.Values;
-    internal bool IsVillageSite(Vector2I cell) => _sites.ContainsKey(cell) || _buildingSites.Contains(cell);
+    internal VillageLayout Layout { get; } = new();
+    internal bool IsVillageSite(Vector2I cell) => _buildingSites.Contains(cell)
+        || (_sites.TryGetValue(cell, out var village) && village.Stockpile == cell);
 
     internal void Advance(HumanEnvironment world, HumanFamilies families, double now)
     {
@@ -62,26 +65,28 @@ internal sealed class HumanGroups
         foreach (var residents in humans.Where(human => human.Village != null).GroupBy(human => human.Village))
         {
             var village = residents.Key;
+            Layout.EnsureHub(world, village);
             if (village.Pending != null || village.PlanUpgrade())
                 continue;
             int count = residents.Count();
             bool needsTownHall = village.TownHall == null;
-            if (!needsTownHall && !village.CanPlanShelter(count))
+            if (needsTownHall ? !village.CanPlanTownHall : !village.CanPlanShelter(count))
                 continue;
             var adult = residents.FirstOrDefault(human => human.Life.Stage == HumanStage.Adult
                 && CanJoin(human, village));
             if (adult == null)
                 continue;
-            foreach (var cell in adult.Motion.SearchFrom(village.Stockpile).Within(6)[1..])
-            {
-                if (IsVillageSite(cell) || world.IsFarmSite(cell) || world.HasTraffic(cell) || !world.SiteOpen(cell, null)
-                    || !world.BuildingSiteOpen(cell))
-                    continue;
-                bool planned = needsTownHall ? village.PlanTownHall(cell) : village.PlanShelter(cell, count);
-                if (planned)
-                    _buildingSites.Add(cell);
-                break;
-            }
+            var routes = Layout.FindRoutes(world, village);
+            if (Layout.FindLot(world, village, routes, house: !needsTownHall) is not { } lot)
+                continue;
+            bool planned = needsTownHall ? village.PlanTownHall(lot.Access) : village.PlanShelter(lot.Access, count);
+            if (!planned)
+                continue;
+            _buildingSites.Add(lot.Access);
+            if (lot.ClearTree)
+                village.Clearing.Add(lot.Access, (HumanResource.Tree, 2));
+            if (!needsTownHall)
+                Layout.Connect(village, routes, lot.RoadEnd, clearedLot: lot.ClearTree ? lot.Access : null);
         }
     }
 
@@ -128,7 +133,9 @@ internal sealed class HumanGroups
         foreach (var cell in first.Motion.Search().Within(4)[1..])
         {
             if (!companion.Contains(cell) || world.HasTraffic(cell, first) || cell == first.Motion.Tile
-                || usedSites.Contains(cell) || _buildingSites.Contains(cell) || world.IsFarmSite(cell) || !world.SiteOpen(cell, null)
+                || usedSites.Contains(cell) || _buildingSites.Contains(cell) || Layout.IsRoad(cell)
+                || (_sites.TryGetValue(cell, out var former) && former.Stockpile != cell)
+                || world.IsFarmSite(cell) || VillageLayout.HasNeighbor(cell, world.IsFarmSite) || !world.SiteOpen(cell, null)
                 || !world.StockpileSiteOpen(cell))
                 continue;
             double cost = _sites.ContainsKey(cell) ? -1

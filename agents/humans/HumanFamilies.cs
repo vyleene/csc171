@@ -24,6 +24,7 @@ internal sealed class HumanFamilies(int seed)
         {
             var village = group.Key;
             var members = group.ToArray();
+            AssignHomes(village, members);
             foreach (var member in members)
                 member.FamilyHome = VisitHome(member, members, village, now);
             if (village.Beds <= members.Length || now - village.LastBirth < 12)
@@ -33,6 +34,45 @@ internal sealed class HumanFamilies(int seed)
                 if (TryBirth(world, mother, members, village, now))
                     break;
             }
+        }
+    }
+
+    private static void AssignHomes(HumanVillage village, HumanAgent[] members)
+    {
+        var available = village.Homes.Where(home => home.Complete).ToDictionary(home => home, home => home.Beds);
+        List<HumanAgent> unassigned = [];
+        foreach (var member in members)
+        {
+            var familyHome = village.Homes.Find(home => available.GetValueOrDefault(home) > 0 && home.Family is { } family
+                && (family.First == member || family.Second == member
+                    || (member.Life.Stage == HumanStage.Child && member.Parents.Contains(family.First)
+                        && member.Parents.Contains(family.Second))));
+            if (familyHome == null)
+                unassigned.Add(member);
+            else
+                Assign(member, familyHome);
+        }
+        // Preserve existing assignments before giving spare beds to newcomers.
+        foreach (var member in unassigned)
+        {
+            if (member.Home is { } home && available.GetValueOrDefault(home) > 0)
+                Assign(member, home);
+            else
+                member.Home = null;
+        }
+        foreach (var member in unassigned)
+        {
+            if (member.Home != null)
+                continue;
+            var home = village.Homes.Where(home => available.GetValueOrDefault(home) > 0).MinBy(home => Distance(member, home));
+            if (home != null)
+                Assign(member, home);
+        }
+
+        void Assign(HumanAgent member, HumanVillage.Shelter home)
+        {
+            member.Home = home;
+            available[home]--;
         }
     }
 

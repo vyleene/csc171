@@ -24,8 +24,13 @@ internal static class HumanEntityProfile
     internal static bool IsThreat(AnimalSpecies species) =>
         species is AnimalSpecies.BlackBear or AnimalSpecies.BrownBear or AnimalSpecies.PolarBear or AnimalSpecies.Lion;
 
-    internal static bool IsPrey(AnimalSpecies species) =>
-        species is AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny or AnimalSpecies.Chicken;
+    internal static int HuntFood(AnimalSpecies species) => species switch
+    {
+        AnimalSpecies.Chicken => 4,
+        AnimalSpecies.Cow or AnimalSpecies.Sheep or AnimalSpecies.Pig => 8,
+        AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny => 1,
+        _ => 0,
+    };
 
     internal static int ArtId(HumanStage stage, bool female) => 2 * (int)stage + (female ? 1 : 0);
 

@@ -8,9 +8,10 @@ using Kinfield.Terrain;
 
 namespace Kinfield.Simulation;
 
-internal sealed class FlyingAnimalPopulation(string seed)
+internal sealed class FlyingAnimalPopulation(string seed, PopulationLedger? ledger = null)
 {
-    internal sealed record Egg(EntityProfile Profile, Vector2I Perch, IReadOnlyList<Vector2I> Perches, double HatchAt);
+    internal sealed record Egg(EntityProfile Profile, Vector2I Perch, IReadOnlyList<Vector2I> Perches,
+        double HatchAt, long Mother, long Father);
 
     private readonly Random _random = new(unchecked((int)TerrainMath.TextSeed("birds:" + seed)));
     private readonly List<AnimalMember<FlyingAnimalBehavior>> _members = [];
@@ -24,11 +25,12 @@ internal sealed class FlyingAnimalPopulation(string seed)
     {
         if (IsOccupied(perch))
             return false;
-        Spawn(profile, perch, perches, _random.Next(2) == 0, bornInWorld: false);
+        Spawn(profile, perch, perches, _random.Next(2) == 0, EntryOrigin.Placement);
         return true;
     }
 
-    internal void Seed(EntityProfile profile, IReadOnlyList<IReadOnlyList<Vector2I>> habitats)
+    internal void Seed(EntityProfile profile, IReadOnlyList<IReadOnlyList<Vector2I>> habitats, int pairs = 1,
+        bool staggerAges = false)
     {
         if (habitats.Count == 0)
             return;
@@ -50,9 +52,13 @@ internal sealed class FlyingAnimalPopulation(string seed)
                     float distance = ((Vector2)perch).DistanceTo(other);
                     if (other == perch || distance < settings.MinimumLeg || distance > settings.MaximumLeg || IsOccupied(other))
                         continue;
-                    Spawn(profile, perch, perches, isFemale: true, bornInWorld: false);
-                    Spawn(profile, other, perches, isFemale: false, bornInWorld: false);
-                    return;
+                    Spawn(profile, perch, perches, isFemale: true, EntryOrigin.Founder, staggerAges: staggerAges);
+                    Spawn(profile, other, perches, isFemale: false, EntryOrigin.Founder, staggerAges: staggerAges);
+                    if (--pairs == 0)
+                        return;
+                    // Keep initial breeding groups distributed across groves.
+                    offset = perches.Count;
+                    break;
                 }
             }
         }
@@ -63,9 +69,19 @@ internal sealed class FlyingAnimalPopulation(string seed)
         _elapsed += delta;
         foreach (var member in _members)
             member.Agent.Tick(delta);
-        _members.RemoveAll(member => member.Agent.Life.DeathCause != null);
+        _members.RemoveAll(Retire);
         HatchEggs();
         BreedMembers();
+    }
+
+    private bool Retire(AnimalMember<FlyingAnimalBehavior> member)
+    {
+        var bird = member.Agent;
+        if (bird.Life.DeathCause is not { } cause)
+            return false;
+        ledger?.Die(member.Id, bird.Profile.Name, cause.ToString(), _elapsed, (Vector2I)bird.Position.Round(),
+            bird.Life.AgeSeconds, member.IsFemale);
+        return true;
     }
 
     private void HatchEggs()
@@ -76,7 +92,12 @@ internal sealed class FlyingAnimalPopulation(string seed)
             if (_elapsed < egg.HatchAt || IsOccupiedByBird(egg.Perch))
                 continue;
             _eggs.RemoveAt(index);
-            Spawn(egg.Profile, egg.Perch, egg.Perches, _random.Next(2) == 0);
+            int balance = 0;
+            foreach (var member in _members)
+                if (ReferenceEquals(member.Agent.Perches, egg.Perches))
+                    balance += member.IsFemale ? 1 : -1;
+            bool female = balance < 0 || (balance == 0 && _random.Next(2) == 0);
+            Spawn(egg.Profile, egg.Perch, egg.Perches, female, EntryOrigin.Hatch, egg.Mother, egg.Father);
         }
     }
 
@@ -87,16 +108,16 @@ internal sealed class FlyingAnimalPopulation(string seed)
             var bird = member.Agent;
             if (member.IsFemale && bird.CanBreed && bird.Life.TryBeginBreedingAttempt()
                 && FindMate(bird) is { } mate)
-                TryLay(bird, mate);
+                TryLay(member, mate);
         }
     }
 
-    private FlyingAnimalBehavior? FindMate(FlyingAnimalBehavior mother)
+    private AnimalMember<FlyingAnimalBehavior>? FindMate(FlyingAnimalBehavior mother)
     {
         double radius = mother.Life.MateRadiusInTiles;
         double radiusSquared = radius * radius;
         double bestDistance = double.PositiveInfinity;
-        FlyingAnimalBehavior? best = null;
+        AnimalMember<FlyingAnimalBehavior>? best = null;
         foreach (var member in _members)
         {
             var bird = member.Agent;
@@ -105,15 +126,17 @@ internal sealed class FlyingAnimalPopulation(string seed)
             double distance = mother.Position.DistanceSquaredTo(bird.Position);
             if (distance <= radiusSquared && distance < bestDistance)
             {
-                best = bird;
+                best = member;
                 bestDistance = distance;
             }
         }
         return best;
     }
 
-    private void TryLay(FlyingAnimalBehavior mother, FlyingAnimalBehavior mate)
+    private void TryLay(AnimalMember<FlyingAnimalBehavior> motherMember, AnimalMember<FlyingAnimalBehavior> mateMember)
     {
+        var mother = motherMember.Agent;
+        var mate = mateMember.Agent;
         if (mother.Life.EggIncubationSeconds is not { } incubation)
             return;
         int residents = 0;
@@ -123,7 +146,7 @@ internal sealed class FlyingAnimalPopulation(string seed)
         foreach (var egg in _eggs)
             if (ReferenceEquals(egg.Perches, mother.Perches))
                 residents++;
-        if (residents >= mother.Profile.Flight!.HabitatCapacity)
+        if (residents >= Math.Min(mother.Perches.Count, mother.Profile.Flight!.HabitatCapacity))
             return;
 
         Vector2I? best = null;
@@ -139,13 +162,22 @@ internal sealed class FlyingAnimalPopulation(string seed)
         if (best is not { } nest)
             return;
 
-        _eggs.Add(new(mother.Profile, nest, mother.Perches, _elapsed + incubation));
+        _eggs.Add(new(mother.Profile, nest, mother.Perches, _elapsed + incubation, motherMember.Id, mateMember.Id));
         mother.Life.StartBreedingCooldown();
         mate.Life.StartBreedingCooldown();
     }
 
-    private void Spawn(EntityProfile profile, Vector2I perch, IReadOnlyList<Vector2I> perches, bool isFemale, bool bornInWorld = true) =>
-        _members.Add(new(new FlyingAnimalBehavior(profile, perch, perches, new Random(_random.Next())), isFemale, bornInWorld));
+    private void Spawn(EntityProfile profile, Vector2I perch, IReadOnlyList<Vector2I> perches, bool isFemale,
+        EntryOrigin origin, long mother = 0, long father = 0, bool staggerAges = false)
+    {
+        var random = new Random(_random.Next());
+        double age = staggerAges ? profile.Life.MaturitySeconds + random.NextDouble() * profile.Life.LifespanSeconds * 0.40 : 0;
+        var bird = new FlyingAnimalBehavior(profile, perch, perches, random, age);
+        if (staggerAges)
+            bird.Life.DelayBreeding(8 + random.NextDouble() * 40);
+        long id = ledger?.Enter(profile.Name, origin, _elapsed, perch, bird.Life.AgeSeconds, isFemale, mother, father) ?? 0;
+        _members.Add(new(bird, isFemale, origin == EntryOrigin.Hatch, id));
+    }
 
     internal bool IsOccupied(Vector2I perch)
     {

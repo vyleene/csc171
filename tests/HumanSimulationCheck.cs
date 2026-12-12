@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Kinfield.People;
+using Kinfield.Structures;
 using Kinfield.Terrain;
 using Kind = Kinfield.People.HumanActionKind;
 using Resource = Kinfield.People.HumanResource;
@@ -28,6 +29,8 @@ public partial class HumanSimulationCheck : Node
             CheckSocial();
             CheckVillage();
             CheckFarming();
+            CheckVillageLayout();
+            CheckCompactFields();
             CheckSiteClearing();
             CheckGroupFormation();
             CheckFamily();
@@ -196,11 +199,11 @@ public partial class HumanSimulationCheck : Node
 
     private static void CheckHunting()
     {
-        var prey = HumanMotion.Anchor(new(3, 0));
+        var prey = new HumanPrey(1, HumanMotion.Anchor(new(3, 0)), 8);
         int captures = 0;
         var world = new HumanEnvironment(InBounds)
         {
-            Prey = _ => captures == 0 ? [new(1, prey)] : [],
+            Prey = _ => captures == 0 ? [prey] : [],
             ResolvePrey = _ => captures == 0 ? prey : null,
             CapturePrey = _ => ++captures == 1,
         };
@@ -209,15 +212,24 @@ public partial class HumanSimulationCheck : Node
         RunUntil(() => Done(hunter, Kind.Hunt), hunter);
         var result = hunter.Memory.Outcomes.Last(outcome => outcome.Action == Kind.Hunt);
         Near(result.AttemptFatigue, 0.10 / hunter.Life.Endurance, "Hunt contact fatigue");
-        Check(result.Distance > 0 && captures == 1 && hunter.Inventory.Food == 1 && world.PreyOpen(1),
-            "A successful pursuit did not move, award one meal, and release its prey claim.");
+        Check(result.Distance > 0 && captures == 1 && hunter.Inventory.Food == 8 && world.PreyOpen(1),
+            "A successful livestock pursuit did not move, award its full yield, and release its prey claim.");
+        var village = new HumanVillage(Vector2I.Zero);
+        Check(village.Shared.StoreFood(60)
+            && village.Transfer(hunter.Inventory, HumanTransfer.DepositFood, 1) == -4
+            && village.Shared.Food == 64 && hunter.Inventory.Food == 4,
+            "Depositing livestock food did not respect free stockpile capacity.");
+        Check(village.Transfer(hunter.Inventory, HumanTransfer.WithdrawFood, 1) == 1
+            && village.Transfer(hunter.Inventory, HumanTransfer.DepositFood, 1) == -1
+            && village.Shared.Food == 64 && hunter.Inventory.Food == 4,
+            "A withdrawal and deposit did not conserve food units.");
 
         captures = 0;
         var other = new HumanAgent(world, new(4, 0), 35);
         other.Needs.Hunger = 0.75;
         other.Advance(0.1);
         Check(other.Action == Kind.Hunt, "Expected contact attempt.");
-        prey = HumanMotion.Anchor(new(-4, 0));
+        prey = prey with { Position = HumanMotion.Anchor(new(-4, 0)) };
         RunUntil(() => other.Memory.Outcomes.Any(outcome => outcome.Action == Kind.Hunt), other);
         Check(captures == 0 && world.PreyOpen(1), "A lost target was captured or stayed reserved.");
     }
@@ -234,7 +246,7 @@ public partial class HumanSimulationCheck : Node
         var donor = new HumanAgent(world, new(2, 4), 7);
         var dependent = new HumanAgent(world, new(3, 4), 6, 1) { Guardian = donor };
         donor.Needs.Hunger = 0.1;
-        donor.Inventory.Store("food_forage_seeds");
+        donor.Inventory.StoreFood(1);
         dependent.Needs.Hunger = 0.82;
         donor.Advance(0.1);
         Check(dependent.Action == Kind.ReceiveFood && dependent.Inventory.Food == 0, "Handoff did not wait for contact time.");
@@ -255,57 +267,117 @@ public partial class HumanSimulationCheck : Node
         var group = new HumanVillage(Vector2I.Right) { Specialization = true };
         var human = new HumanAgent(world, Vector2I.Zero, 2) { Village = group };
         Check(!group.PlanShelter(Vector2I.Zero, 1), "Housing was available without a town hall.");
+        Check(group.Shared.StoreFood(15) && !group.PlanTownHall(Vector2I.Left),
+            "The first town hall was available below 16 food.");
+        group.Shared.StoreFood(1);
         Check(group.PlanTownHall(Vector2I.Left), "The first town hall wasn't available.");
-        group.Shared.Wood = 4;
+        Check(group.Stockpile == group.FoundingSite && world.Layout.Roads.Count == 0,
+            "A planned hall moved the temporary stockpile or laid paths too early.");
+        Check(group.Shortfall == new Vector2I(8, 4), "The first hall had the wrong total cost.");
+        FundProject(group);
         RunUntil(() => group.Pending.Stages == 1, human);
         Check(!group.PlanShelter(Vector2I.Zero, 1), "An unfinished town hall unlocked housing.");
         RunUntil(() => group.TownHall.Complete, human);
-        Check(group.Shared.Wood == 0, "The town hall did not pay for both build stages.");
-        group.Shared.Wood = 4;
+        Check(group.Shared.Wood == 0 && group.Shared.Stone == 0 && group.Shared.Food == 16,
+            "Building the first hall did not pay its materials or preserve food.");
+        Check(group.Stockpile == group.TownHall.Access && world.Layout.IsRoad(group.TownHall.Access)
+            && !world.Layout.IsRoad(group.FoundingSite), "The completed hall did not replace the stockpile as the village hub.");
         Check(group.PlanShelter(Vector2I.Zero, 1), "The finished town hall did not unlock housing.");
+        Check(group.Shortfall == new Vector2I(4, 2), "The first house had the wrong total cost.");
+        FundProject(group);
         RunUntil(() => group.Beds == 3, human);
-        var home = group.Homes[0];
-        Check(group.Shared.Wood == 0 && home.Tier == 1, "Housing did not pay for both build stages.");
+        Check(group.Shared.Wood == 0 && group.Shared.Stone == 0 && group.Homes[0].Tier == 1,
+            "Housing did not pay for both build stages.");
+        while (group.Shared.TakeMeal()) { }
+        group.UpdatePriority([human], 0);
         Check(group.Leader == human && group.Priority == HumanPriority.FoodSecurity
             && group.WorkPreference(HumanWork.Food) > 1, "Village did not elect its eligible adult or prioritize food.");
 
         for (int tier = 2; tier <= 3; tier++)
         {
+            int houses = tier == 2 ? 4 : 8;
+            int food = tier == 2 ? 32 : 64;
+            var hallCost = tier == 2 ? new Vector2I(16, 8) : new Vector2I(32, 16);
+            var houseCost = tier == 2 ? new Vector2I(8, 4) : new Vector2I(16, 8);
+            group.Shared.StoreFood(food - group.Shared.Food);
+            Check(!group.PlanUpgrade(), "A hall upgrade ignored its completed house requirement.");
+            while (group.Homes.Count < houses)
+            {
+                Check(group.PlanShelter(new(0, group.Homes.Count), 1),
+                    "Housing prerequisites stalled because the village already had spare beds.");
+                FinishProject(group);
+                if (tier == 3)
+                {
+                    Check(group.PlanUpgrade() && group.Pending.Building == group.Homes[^1],
+                        "A newly built house did not upgrade before the hall.");
+                    FinishProject(group);
+                }
+            }
+            group.Shared.TakeMeal();
+            Check(!group.PlanUpgrade(), "A hall upgrade ignored its food threshold.");
+            group.Shared.StoreFood(1);
             Check(group.PlanUpgrade() && group.Pending.Building == group.TownHall && group.Pending.Tier == tier,
-                "The town hall did not upgrade before its houses.");
-            Check(group.Shortfall is { X: > 0, Y: > 0 } && !group.BuildStage(group.Pending),
-                "An upgrade did not require both construction materials.");
+                "A hall upgrade did not unlock after meeting its requirements.");
+            Check(group.Shortfall == hallCost && !group.BuildStage(group.Pending), "A hall upgrade had the wrong cost.");
             FundProject(group);
-            Check(group.BuildStage(group.Pending) && home.Tier == tier - 1 && group.TownHall.Tier == tier - 1,
+            Check(group.BuildStage(group.Pending) && group.TownHall.Tier == tier - 1,
                 "An unfinished hall upgrade changed a completed tier.");
-            Check(group.BuildStage(group.Pending) && group.TownHall.Tier == tier, "The town hall upgrade did not finish.");
-            Check(group.PlanUpgrade() && group.Pending.Building == home && group.Pending.Tier == tier,
-                "The new hall tier did not unlock the matching house upgrade.");
-            int previousBeds = group.Beds;
-            FundProject(group);
-            Check(group.BuildStage(group.Pending) && group.Beds == previousBeds,
-                "The house lost beds during its upgrade.");
-            Check(group.BuildStage(group.Pending) && home.Tier == tier && group.Beds > previousBeds && group.Homes.Count == 1,
-                "The house upgrade didn't add beds in place.");
+            Check(group.BuildStage(group.Pending) && group.TownHall.Tier == tier && group.Shared.Food == food,
+                "The town hall upgrade did not finish or spent food.");
+            foreach (var home in group.Homes)
+            {
+                Check(group.PlanUpgrade() && group.Pending.Building == home && group.Pending.Tier == tier
+                    && group.Shortfall == houseCost, "The new hall tier did not unlock the expected house upgrade.");
+                int previousBeds = group.Beds;
+                FundProject(group);
+                Check(group.BuildStage(group.Pending) && group.Beds == previousBeds,
+                    "The house lost beds during its upgrade.");
+                Check(group.BuildStage(group.Pending) && home.Tier == tier && group.Beds > previousBeds,
+                    "The house upgrade didn't add beds in place.");
+            }
         }
         Check(!group.PlanUpgrade() && group.Shared.Wood == 0 && group.Shared.Stone == 0,
             "A max-tier village offered another upgrade or failed to charge for construction.");
 
-        group.Shared.Store("food_forage_roots");
+        while (group.Shared.TakeMeal()) { }
+        group.Shared.StoreFood(1);
         human.Needs.Hunger = 0.9;
         RunUntil(() => Done(human, Kind.StockpileWithdraw), human);
-        Check(group.Shared.Food == 0 && human.Inventory.Food == 1, "Stockpile withdrawal did not transfer one meal.");
+        Check(group.Shared.Food == 0 && human.Inventory.Food == 1 && human.Motion.Tile == group.TownHall.Access,
+            "The villager did not withdraw a meal from the hall.");
         RunUntil(() => Done(human, Kind.Eat), human);
+        world.Advance(0.1);
+        Check(human.Home == group.Homes[0], "The villager was not assigned a home.");
+        group.Shared.StoreFood(2);
+        human.Inventory.StoreFood(4);
         human.Needs.Hunger = 0.2;
         human.Needs.Fatigue = 0.7;
+        RunUntil(() => human.IsIndoors, human);
+        Check(human.Action == Kind.ShelterRest && human.Motion.Tile == human.Home.Access
+            && !world.HasTraffic(human.Home.Access) && human.Needs.Fatigue > 0.09,
+            "The villager did not enter their home and rest gradually.");
         RunUntil(() => Done(human, Kind.ShelterRest), human);
-        Check(human.Needs.Fatigue < 0.1, "Shelter rest did not recover fatigue.");
+        Check(human.Needs.Fatigue < 0.1 && !human.IsIndoors && world.HasTraffic(human.Home.Access)
+            && human.Home.Stored.Food == 2 && group.Shared.Food == 2,
+            "Rest did not restore energy, store surplus separately, or return the villager to the world.");
+        while (human.Inventory.TakeMeal()) { }
+        human.Needs.Hunger = 0.85;
+        RunUntil(() => Done(human, Kind.HomeWithdraw), human);
+        Check(human.Inventory.Food == 1 && human.Home.Stored.Food == 1 && group.Shared.Food == 2,
+            "A resident did not retrieve food from their home without withdrawing from the hall.");
 
         static void FundProject(HumanVillage village)
         {
             var shortage = village.Shortfall;
             village.Shared.Wood += shortage.X;
             village.Shared.Stone += shortage.Y;
+        }
+
+        static void FinishProject(HumanVillage village)
+        {
+            FundProject(village);
+            Check(village.BuildStage(village.Pending) && village.BuildStage(village.Pending),
+                "Could not finish a funded prerequisite house.");
         }
     }
 
@@ -318,6 +390,7 @@ public partial class HumanSimulationCheck : Node
         var father = new HumanAgent(world, Vector2I.Zero, 2, HumanLife.AdultAge - 3.5) { Village = village };
         CompleteFirstHall(village, Vector2I.Left);
         village.Shared.Wood = 4;
+        village.Shared.Stone = 2;
         Check(village.PlanShelter(Vector2I.Zero, 2), "Test family had no home site.");
         Check(village.BuildStage(village.Pending) && village.BuildStage(village.Pending), "Test home did not finish.");
         for (int tick = 0; tick < 50; tick++)
@@ -389,6 +462,7 @@ public partial class HumanSimulationCheck : Node
         var group = new HumanVillage(Vector2I.Zero);
         CompleteFirstHall(group, Vector2I.Left);
         group.Shared.Wood = 2;
+        group.Shared.Stone = 1;
         Check(group.PlanShelter(site, 1), "Expected a housing site that needs clearing.");
         group.Clearing.Add(site, (Resource.Wood, 2));
         var builder = new HumanAgent(patch.World, Vector2I.Zero, 2) { Village = group };
@@ -399,9 +473,120 @@ public partial class HumanSimulationCheck : Node
             "Construction did not distinguish first-stage affordability from the total material shortfall.");
     }
 
+    private static void CheckVillageLayout()
+    {
+        var openLot = new Vector2I(0, -3);
+        var tree = new Vector2I(1, -2);
+        bool available = true;
+        bool treeStanding = true;
+        var layoutWorld = new HumanEnvironment(cell => InBounds(cell) && (cell != tree || !treeStanding))
+        {
+            BuildingSiteOpen = cell => cell == openLot && available,
+            HasResource = (kind, cell) => kind == Resource.Tree && cell == tree && treeStanding,
+            TakeResource = (kind, cell) =>
+            {
+                if (kind != Resource.Tree || cell != tree || !treeStanding)
+                    return null;
+                treeStanding = false;
+                return "wood";
+            },
+        };
+        var village = new HumanVillage(Vector2I.Zero);
+        var layout = layoutWorld.Layout;
+        CompleteFirstHall(village, Vector2I.Down);
+        layout.EnsureHub(layoutWorld, village);
+        var routes = layout.FindRoutes(layoutWorld, village);
+        Check(layout.FindLot(layoutWorld, village, routes, house: true) is { ClearTree: false, Access: var chosen }
+            && chosen == openLot, "The layout cut a tree instead of using a nearby open lot.");
+        layout.Connect(village, routes, openLot);
+        Check(!layout.IsRoad(tree) && layout.IsDecorativeTree(layoutWorld, tree),
+            "The path did not route around and preserve the roadside tree.");
+        available = false;
+        routes = layout.FindRoutes(layoutWorld, village);
+        Check(layout.FindLot(layoutWorld, village, routes, house: true) is { ClearTree: true, Access: var blocked }
+            && blocked == tree, "A tree was not marked for clearing when no nearby open lot remained.");
+        var builder = new HumanAgent(layoutWorld, Vector2I.Zero, 11) { Village = village };
+        builder.Inventory.Wood = 2;
+        builder.Inventory.Stone = 3;
+        Check(builder.Inventory.Craft(), "The builder did not have an axe for clearing.");
+        village.Clearing.Add(tree, (Resource.Tree, 2));
+        RunUntil(() => Done(builder, Kind.Chop), builder);
+        Check(!treeStanding && layoutWorld.Walkable(tree) && village.Clearing.Count == 0,
+            "Clearing the selected tree did not open the site for construction.");
+
+        var first = new Vector2I(3, 0);
+        var extension = new Vector2I(4, 0);
+        var separate = new Vector2I(3, 2);
+        var farmingWorld = new HumanEnvironment(InBounds)
+        {
+            FarmSiteOpen = tile => tile == first || tile == extension || tile == separate,
+        };
+        var farmVillage = new HumanVillage(Vector2I.Zero);
+        var farmer = new HumanAgent(farmingWorld, first, 123) { Village = farmVillage };
+        for (int tick = 0; tick < 900 && farmVillage.FarmPlotCount < 3; tick++)
+        {
+            farmer.Needs.Hunger = 0.1;
+            farmingWorld.Advance(0.1);
+            Check(!farmingWorld.IsFarmSite(separate) || farmingWorld.IsFarmSite(extension),
+                "A separate field was started before using the available adjacent plot.");
+        }
+        var farms = farmingWorld.Farms;
+        Check(farmVillage.FarmPlotCount == 3 && farms.SharedEdges(first, farms.Plots[first].Field) == 2
+            && farms.SharedEdges(separate, farms.Plots[separate].Field) == 0,
+            "The farm did not expand and then start a separate field.");
+        Check(farmingWorld.Layout.Roads.Count == 0, "Farms laid paths to a temporary stockpile.");
+        CompleteFirstHall(farmVillage, new(1, 0));
+        farmingWorld.Layout.EnsureHub(farmingWorld, farmVillage);
+        Check(!farmingWorld.Layout.IsRoad(farmVillage.FoundingSite),
+            "The new hall routed paths back to the temporary stockpile.");
+        foreach (var tile in new[] { first, separate })
+            Check(VillageLayout.Sides.Any(side => farmingWorld.Layout.IsRoad(tile + side))
+                && !farmingWorld.Layout.IsRoad(tile), "A field lacked path access or overlapped a path.");
+        Check(farms.Fields.Count == 2 && farms.Plots.Values.Count(plot => plot.Gate != 0) == 2,
+            "The paths did not give each field exactly one entrance.");
+        foreach (var road in farmingWorld.Layout.Roads.Keys)
+            for (int side = 0; side < VillageLayout.Sides.Length; side++)
+            {
+                if (!farms.Plots.TryGetValue(road + VillageLayout.Sides[side], out var plot))
+                    continue;
+                int back = (side + 2) % VillageLayout.Sides.Length;
+                Check(((farmingWorld.Layout.PathMask(road) >> side) & 1) == ((plot.Gate >> back) & 1),
+                    "A road opened onto a field outside its designated entrance.");
+            }
+    }
+
+    private static void CheckCompactFields()
+    {
+        var strip = new Vector2I(3, 0);
+        var cliff = new Vector2I(5, -1);
+        HashSet<Vector2I> fertile = [strip, cliff, new(5, 0), new(6, 0), new(7, 0), new(8, 0), new(5, 1), new(6, 1)];
+        var world = new HumanEnvironment(InBounds)
+        {
+            FarmSiteOpen = fertile.Contains,
+            FarmElevation = tile => tile == cliff ? 1 : 0,
+        };
+        var village = new HumanVillage(Vector2I.Zero);
+        var farmer = new HumanAgent(world, strip, 123) { Village = village };
+        for (int tick = 0; tick < 900 && village.FarmPlotCount < 4; tick++)
+        {
+            farmer.Needs.Hunger = 0.1;
+            world.Advance(0.1);
+        }
+        Check(village.FarmPlotCount == 4 && world.Farms.Fields.Count == 1
+            && world.Farms.Fields[0].Bounds == new Rect2I(5, 0, 2, 2),
+            "Farmers did not prefer the open square or fill it before extending a long strip.");
+        Check(!world.TryTill(cliff, village, farmer), "A field expanded across a terrace edge.");
+        Check(world.TryTill(new(7, 0), village, farmer) && world.TryTill(new(8, 0), village, farmer),
+            "A field could not use nearby space within its bounds.");
+        fertile.Add(new(9, 0));
+        Check(!world.TryTill(new(9, 0), village, farmer), "A field grew beyond its four-tile limit.");
+    }
+
     private static void CompleteFirstHall(HumanVillage village, Vector2I site)
     {
-        village.Shared.Wood = 4;
+        village.Shared.StoreFood(16);
+        village.Shared.Wood = 8;
+        village.Shared.Stone = 4;
         Check(village.PlanTownHall(site) && village.BuildStage(village.Pending) && village.BuildStage(village.Pending),
             "Could not set up a finished town hall.");
     }

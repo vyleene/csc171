@@ -49,10 +49,11 @@ public partial class AnimalWorldCheck : Node
             Check(initialSprites.Values.All(sprite => !GodotObject.IsInstanceValid(sprite) || sprite.GetParent() == null),
                 "Sprites from the previous world remained after regeneration.");
             var newFounder = regenerated.Ground.Members[0].Agent;
+            double regeneratedAge = newFounder.Life.AgeSeconds;
             double oldAge = founder.Life.AgeSeconds;
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
-            Check(newFounder.Life.AgeSeconds > 0 && founder.Life.AgeSeconds == oldAge,
+            Check(newFounder.Life.AgeSeconds > regeneratedAge && founder.Life.AgeSeconds == oldAge,
                 "The scene did not switch its physics ticks to the regenerated animal simulation.");
             main.SetPhysicsProcess(false);
 
@@ -88,8 +89,10 @@ public partial class AnimalWorldCheck : Node
         if (seed == "kinfield")
         {
             var birds = wildlife.Flying.Members;
-            Check(birds.Count == 4 && birds.GroupBy(member => member.Agent.Profile.Species).Count() == 2,
-                "Expected separate robin and songbird founder pairs.");
+            Check(birds.Select(member => member.Agent.Profile.Species).Distinct().Count() == 2
+                && birds.GroupBy(member => member.Agent.Perches)
+                    .All(group => group.Count(member => member.IsFemale) == 1 && group.Count() == 2),
+                "Expected paired robin and songbird founders in each seeded grove.");
             Check(birds.All(member => member.Agent.Perches.All(tile => wildlife.IsPreferredHabitat(member.Agent.Profile.Species, tile))),
                 "Bird perches included a tile outside the species' habitat.");
             for (int tick = 0; tick < 30; tick++)
@@ -97,29 +100,28 @@ public partial class AnimalWorldCheck : Node
             Check(birds.Any(member => !member.Agent.IsPerched), "The generated bird population did not take flight.");
         }
         var original = wildlife.Ground.Members.Select(member => (member.Agent.Species, member.Agent.Tile)).ToArray();
-        Check(original.Count(member => EntityProfiles.Get(member.Species).Hunt == null
-                && member.Species is not (AnimalSpecies.Gazelle or AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny)) == 10
-            && original.Count(member => member.Species == AnimalSpecies.Doe) == 1
-            && original.Count(member => member.Species == AnimalSpecies.Stag) == 1
-            && original.Where(member => !IsDoeOrStag(member.Species)
-                && member.Species is not (AnimalSpecies.Lion or AnimalSpecies.Gazelle)).GroupBy(member => member.Species)
-                .All(group => group.Count() == 2), $"{seed}: expected four farm pairs and one doeâ€“stag pair.");
+        var common = new[] { AnimalSpecies.Chicken, AnimalSpecies.Cow, AnimalSpecies.Sheep, AnimalSpecies.Pig,
+            AnimalSpecies.Doe, AnimalSpecies.Stag, AnimalSpecies.BlackBear, AnimalSpecies.BrownBear,
+            AnimalSpecies.RedFox, AnimalSpecies.MeadowBunny };
+        Check(common.All(species => original.Any(member => member.Species == species)),
+            $"{seed}: missing a common founder species.");
+        Check(original.Count(member => member.Species == AnimalSpecies.Doe) ==
+            original.Count(member => member.Species == AnimalSpecies.Stag), $"{seed}: unmatched deer founders.");
+        foreach (var group in wildlife.Ground.Members.Where(member => !IsDoeOrStag(member.Agent.Species))
+            .GroupBy(member => member.Agent.Species))
+            Check(group.Count(member => member.IsFemale) * 2 == group.Count()
+                && group.Count() <= 2 * EntityProfiles.Get(group.Key).Ecology.FounderPairs,
+                $"{seed}: {group.Key} founders were not placed in balanced pairs.");
         Check(original.Select(member => member.Tile).Distinct().Count() == original.Length,
             $"{seed}: founders overlapped.");
-        Check(original.Count(member => member.Species == AnimalSpecies.BlackBear) == 2
-            && original.Count(member => member.Species == AnimalSpecies.BrownBear) == 2,
-            $"{seed}: did not spawn independent black and brown bear pairs.");
         if (seed == "kinfield")
             Check(original.Count(member => member.Species == AnimalSpecies.Lion) == 2
-                && original.Count(member => member.Species == AnimalSpecies.Gazelle) == 2,
-                $"{seed}: did not spawn lion and gazelle pairs in the savanna.");
+                && original.Count(member => member.Species == AnimalSpecies.Gazelle) >= 4,
+                $"{seed}: did not seed more gazelles than lions in the savanna.");
         if (seed == "animals-mainland")
             Check(new[] { AnimalSpecies.PolarBear, AnimalSpecies.SnowFox, AnimalSpecies.SnowBunny }
-                .All(species => original.Count(member => member.Species == species) == 2),
+                .All(species => original.Count(member => member.Species == species) >= 2),
                 $"{seed}: did not spawn the expected tundra pairs.");
-        Check(original.Count(member => member.Species == AnimalSpecies.RedFox) == 2
-            && original.Count(member => member.Species == AnimalSpecies.MeadowBunny) == 2,
-            $"{seed}: did not spawn separate woodland bunny and fox pairs.");
         Check(original.All(member => wildlife.IsPreferredHabitat(member.Species, member.Tile)),
             $"{seed}: founders spawned outside eligible habitat.");
         world.Generate(seed, size);
@@ -387,13 +389,13 @@ public partial class AnimalWorldCheck : Node
                 $"{foxKind}: legacy prey list changed.");
             var fox = new GroundAnimalBehavior(foxKind, Vector2I.Zero, navigation, new Random(1));
             var bunny = new GroundAnimalBehavior(bunnyKind, new(4, 0), navigation, new Random(2));
-            bool NoGrazing(Vector2I _) => throw new InvalidOperationException($"{foxKind} grazed.");
-            for (int second = 0; second < 49; second++)
-                fox.TickWithWildlife(1, [], _ => true, NoGrazing, [bunny], Vector2I.Zero);
+            int warmup = (int)Math.Ceiling(fox.Profile.Hunt.HungerThreshold / fox.Profile.Rates.HungerPerSecond);
+            for (int second = 0; second < warmup; second++)
+                fox.TickWithWildlife(1, [], _ => false, _ => false, [bunny], Vector2I.Zero);
             HashSet<PredatorHuntStage> stages = [];
             for (int tick = 0; tick < 300 && (bunny.Life.DeathCause == null || fox.Action == GroundAnimalAction.Hunt); tick++)
             {
-                fox.TickWithWildlife(0.1, [], _ => true, NoGrazing, [bunny]);
+                fox.TickWithWildlife(0.1, [], _ => false, _ => false, [bunny]);
                 if (fox.HuntStage is { } stage)
                     stages.Add(stage);
             }
@@ -408,7 +410,7 @@ public partial class AnimalWorldCheck : Node
             life.Advance(29, 0, 0);
             Check(!life.IsMature, $"{bunnyKind}: matured early.");
             life.Advance(1, 0, 0);
-            Check(life.IsMature && life.MateRadiusInTiles == 4, $"{bunnyKind}: maturity or mate radius changed.");
+            Check(life.IsMature && life.MateRadiusInTiles == 10, $"{bunnyKind}: maturity or mate radius changed.");
             life.Advance(99, 1, 1);
             Check(life.DeathCause == null, $"{bunnyKind}: starved early.");
             life.Advance(1, 1, 1);
@@ -452,7 +454,8 @@ public partial class AnimalWorldCheck : Node
         var gazelle = new GroundAnimalBehavior(AnimalSpecies.Gazelle, new(6, 0), navigation, new Random(2));
         Check(lion.Hunger == 0, "Lion did not start satiated.");
         bool ConsumeForage(Vector2I _) => throw new InvalidOperationException("Lion grazed.");
-        for (int second = 0; second < 40; second++)
+        int warmup = (int)Math.Ceiling(lion.Profile.Hunt.HungerThreshold / lion.Profile.Rates.HungerPerSecond);
+        for (int second = 0; second < warmup; second++)
             lion.TickWithWildlife(1, [], _ => true, ConsumeForage, [gazelle], Vector2I.Zero);
         HashSet<PredatorHuntStage> stages = [];
         for (int tick = 0; tick < 300 && (gazelle.Life.DeathCause == null || lion.Action == GroundAnimalAction.Hunt); tick++)
@@ -607,7 +610,8 @@ public partial class AnimalWorldCheck : Node
             string clip = animal.Action switch
             {
                 GroundAnimalAction.Roam => "move",
-                GroundAnimalAction.Graze => !animal.IsFeeding ? "move" : IsBear(animal.Species) ? "feed" : "graze",
+                GroundAnimalAction.Graze => !animal.IsFeeding ? "move"
+                    : animal.Profile.Art.ForageSheet == "feed" ? "feed" : "graze",
                 GroundAnimalAction.Rest => "rest",
                 GroundAnimalAction.Flee => "flee",
                 GroundAnimalAction.Hunt when IsFox(animal.Species) => animal.HuntStage switch

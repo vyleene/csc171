@@ -79,7 +79,8 @@ public sealed partial class GroundAnimalBehavior
     private double Score(GroundAnimalAction action, double hunger) => action switch
     {
         GroundAnimalAction.Roam => 0.30 * (1 - hunger) * (1 - Fatigue) * (1 - Danger),
-        GroundAnimalAction.Graze or GroundAnimalAction.Hunt => hunger * (1 - Danger),
+        GroundAnimalAction.Graze => hunger * (1 - Danger),
+        GroundAnimalAction.Hunt => (hunger + 0.08) * (1 - Danger),
         GroundAnimalAction.Rest => Fatigue * (1 - Danger),
         GroundAnimalAction.Flee => Danger,
         _ => 0.01,

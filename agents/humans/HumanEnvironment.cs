@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using Godot;
+using Kinfield.Entities;
+using Kinfield.Structures;
 
 namespace Kinfield.People;
 
 internal readonly record struct HumanSighting(int Id, Vector2 Position);
+internal readonly record struct HumanPrey(int Id, Vector2 Position, int FoodUnits);
 internal enum HumanTickPhase { Perception, Action, Social, Families }
 
 // A simulation fixture or world adapter supplies terrain and live sites.
@@ -24,32 +27,60 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     private double _time;
 
     internal IReadOnlyList<HumanAgent> Humans => _humans;
+    internal PopulationLedger Ledger { get; init; }
+    internal double Time => _time;
     internal Func<Vector2I, bool> Walkable { get; } = walkable;
     internal Func<HumanResource, Vector2I, bool> HasResource { get; init; } = (_, _) => false;
     internal Func<HumanAgent, bool> CanGatherMaterials { get; init; } = _ => true;
-    // A successful take returns the food kind or a nonempty material marker.
+    // A successful take returns a nonempty marker; forage yields one food unit.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
     internal Action<Vector2, List<HumanSighting>> CollectThreats { get; init; }
-    internal Func<Vector2, IEnumerable<HumanSighting>> Prey { get; init; } = _ => [];
-    internal Func<int, Vector2?> ResolvePrey { get; init; } = _ => null;
+    internal Func<Vector2, IEnumerable<HumanPrey>> Prey { get; init; } = _ => [];
+    internal Func<int, HumanPrey?> ResolvePrey { get; init; } = _ => null;
     internal Func<int, bool> CapturePrey { get; init; } = _ => false;
     internal Func<Vector2I, bool> BirthSiteOpen { get; init; } = _ => true;
     internal Func<Vector2I, bool> StockpileSiteOpen { get; init; }
     internal Func<Vector2I, bool> BuildingSiteOpen { get; init; }
     internal Func<Vector2I, bool> FarmSiteOpen { get; init; }
+    internal Func<Vector2I, int> FarmElevation { get; init; } = _ => 0;
     internal HumanFarms Farms { get; } = new();
     internal IEnumerable<HumanVillage> Villages => _groups.Villages;
+    internal VillageLayout Layout => _groups.Layout;
 
     internal bool IsVillageSite(Vector2I cell) => _groups.IsVillageSite(cell);
     internal bool IsFarmSite(Vector2I cell) => Farms.Plots.ContainsKey(cell);
     internal bool CanTill(Vector2I cell, HumanVillage village, HumanAgent actor)
+        => SiteOpen(cell, actor) && !HasTraffic(cell, actor) && FarmGroundOpen(cell, village);
+
+    internal bool FarmGroundOpen(Vector2I cell, HumanVillage village)
     {
-        int distance = (cell - village.Stockpile).LengthSquared();
-        return village.FarmPlotCount < HumanFarms.PlotLimit
-            && distance is >= 9 and <= HumanFarms.PlotRadius * HumanFarms.PlotRadius
-            && !IsVillageSite(cell) && !IsFarmSite(cell) && !HasTraffic(cell, actor)
-            && FarmSiteOpen?.Invoke(cell) == true;
+        int distance = (cell - village.FoundingSite).LengthSquared();
+        return distance is >= 9 and <= VillageLayout.Radius * VillageLayout.Radius
+            && !IsVillageSite(cell) && !IsFarmSite(cell) && !Layout.IsRoad(cell)
+            && FarmSiteOpen?.Invoke(cell) == true
+            && !VillageLayout.HasNeighbor(cell, IsVillageSite);
+    }
+
+    internal bool TryTill(Vector2I cell, HumanVillage village, HumanAgent actor)
+    {
+        if (!CanTill(cell, village, actor))
+            return false;
+        int elevation = FarmElevation(cell);
+        if (!Farms.TryField(cell, village, elevation, out var field, out _))
+            return false;
+        Layout.EnsureHub(this, village);
+        if (field == null && village.TownHall is { Complete: true })
+        {
+            var routes = Layout.FindRoutes(this, village);
+            if (!routes.Cells.TryGetValue(cell, out var route))
+                return false;
+            Farms.Till(cell, village, elevation, field);
+            Layout.ConnectField(this, village, routes, route.Parent, cell);
+            return true;
+        }
+        Farms.Till(cell, village, elevation, field);
+        return true;
     }
     // Optional stress instrumentation; values are Stopwatch ticks.
     internal Action<long> RecordDecisionTime { get; set; }
@@ -102,7 +133,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
 
     internal bool HasTraffic(Vector2I tile, HumanAgent except = null) =>
         _traffic.TryGetValue(tile, out int count)
-        && (count > 1 || except is not { Death: HumanDeath.None }
+        && (count > 1 || except is not { Death: HumanDeath.None, IsIndoors: false }
             || (tile != except.Motion.Tile && tile != except.Motion.StepTarget));
 
     internal void Move(HumanAgent human, Vector2I oldTile, Vector2I oldTarget)
@@ -136,6 +167,12 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
         ChangeTraffic(tile, -1);
         if (target != tile)
             ChangeTraffic(target, -1);
+    }
+
+    internal void ReturnToSpace(HumanAgent human)
+    {
+        AddNeighbor(Bucket(human.Motion.Tile), human);
+        ChangeTraffic(human.Motion.Tile, 1);
     }
 
     internal void FindThreats(Vector2 position, List<HumanSighting> results)

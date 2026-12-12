@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Kinfield.Entities;
 using Kinfield.Terrain;
@@ -11,11 +12,12 @@ namespace Kinfield.Simulation;
 // World-owned population. Members, nests, and forage all use the same tile coordinates and clock.
 internal sealed class GroundAnimalPopulation
 {
-    internal sealed record Egg(Vector2I Tile, double HatchAt, SpawnType Female, SpawnType Male);
+    internal sealed record Egg(Vector2I Tile, double HatchAt, SpawnType Female, SpawnType Male, long Mother, long Father);
     internal readonly record struct SpawnType(AnimalSpecies Species, GroundAnimalNavigation Navigation);
     internal sealed record HabitatMap(GroundAnimalNavigation Navigation, IReadOnlyList<Vector2I> Tiles);
 
     private readonly Random _random;
+    private readonly PopulationLedger? _ledger;
     private readonly Func<Vector2I, bool> _hasForage;
     private readonly Func<Vector2I, bool> _takeForage;
     private readonly List<AnimalMember<GroundAnimalBehavior>> _members = [];
@@ -23,14 +25,20 @@ internal sealed class GroundAnimalPopulation
     private readonly List<GroundAnimalBehavior> _wildlife = [];
     private readonly Dictionary<AnimalSpecies, List<GroundAnimalBehavior>> _predatorsByPrey = [];
     private readonly List<Vector2> _threats = [];
+    private readonly Dictionary<AnimalSpecies, int> _capacities = [];
+    private readonly Dictionary<AnimalSpecies, int> _residents = [];
+    private readonly Dictionary<AnimalSpecies, int> _pending = [];
+    private readonly Func<AnimalSpecies, bool> _canHunt;
     private double _elapsed;
 
     internal GroundAnimalPopulation(string seed,
-        Func<Vector2I, double, bool> hasForage, Func<Vector2I, double, bool> takeForage)
+        Func<Vector2I, double, bool> hasForage, Func<Vector2I, double, bool> takeForage, PopulationLedger? ledger = null)
     {
         _random = new(unchecked((int)TerrainMath.TextSeed("farm-animals:" + seed)));
+        _ledger = ledger;
         _hasForage = tile => hasForage(tile, _elapsed);
         _takeForage = tile => takeForage(tile, _elapsed);
+        _canHunt = HasHuntableStock;
     }
 
     internal IReadOnlyList<AnimalMember<GroundAnimalBehavior>> Members => _members;
@@ -38,29 +46,82 @@ internal sealed class GroundAnimalPopulation
     internal bool HasForage(Vector2I tile) => _hasForage(tile);
     internal bool TryTakeForage(Vector2I tile) => _takeForage(tile);
 
+    internal int SetHabitatCapacity(EntityProfile profile, int tiles)
+    {
+        var ecology = profile.Ecology;
+        int capacity = tiles == 0 ? 0 : Math.Clamp(tiles / ecology.HabitatTilesPerAnimal,
+            ecology.MinimumCapacity, ecology.MaxPopulation);
+        _capacities[BreedingGroup(profile)] = capacity;
+        return capacity;
+    }
+
+    private static AnimalSpecies BreedingGroup(EntityProfile profile) =>
+        !profile.SeedsFounders && profile.MateSpecies is { } mate ? mate : profile.Species;
+
+    private bool HasBreedingStock(AnimalSpecies species)
+    {
+        var group = BreedingGroup(EntityProfiles.Get(species));
+        return !_capacities.TryGetValue(group, out int capacity)
+            || _residents.GetValueOrDefault(group) > PreyReserve(capacity);
+    }
+
+    private bool HasHuntableStock(AnimalSpecies species)
+    {
+        var group = BreedingGroup(EntityProfiles.Get(species));
+        if (!_capacities.TryGetValue(group, out int capacity))
+            return true;
+        int required = PreyReserve(capacity);
+        if (_residents.GetValueOrDefault(group) <= required)
+            return false;
+        foreach (var member in _members)
+            if (member.Agent.Life.DeathCause == null && BreedingGroup(member.Agent.Profile) == group && --required < 0)
+                return true;
+        return false;
+    }
+
+    private static int PreyReserve(int capacity) => Math.Clamp(capacity / 3, 6, 9);
+
     internal bool TryPlace(EntityProfile profile, Vector2I tile, GroundAnimalNavigation navigation)
     {
         if (IsOccupied(tile))
             return false;
         bool female = profile.Species != AnimalSpecies.Stag
             && (profile.Species == AnimalSpecies.Doe || _random.Next(2) == 0);
-        Spawn(profile.Species, tile, female, navigation, bornInWorld: false);
+        Spawn(profile.Species, tile, female, navigation, EntryOrigin.Placement);
         return true;
     }
 
-    internal void SeedProfile(EntityProfile profile, HabitatMap habitat, HabitatMap mateHabitat)
+    internal void SeedProfile(EntityProfile profile, HabitatMap habitat, HabitatMap mateHabitat, int pairs = 1,
+        bool staggerAges = false)
     {
         var mate = profile.MateSpecies ?? profile.Species;
-        if (PlacePair(profile.Species, mate, habitat.Tiles, habitat.Navigation, mateHabitat.Navigation)
-            || ReferenceEquals(habitat, mateHabitat))
-            return;
+        Vector2I? colony = null;
+        var preySites = !staggerAges || profile.Hunt == null ? [] : _members.FindAll(member =>
+            profile.Hunt.Prey.Contains(member.Agent.Species) && habitat.Navigation.IsInHabitat(member.Agent.Tile));
+        for (int pair = 0; pair < pairs; pair++)
+        {
+            if (staggerAges && preySites.Count > 0)
+                colony = preySites[_random.Next(preySites.Count)].Agent.Tile;
+            else if (pair % 2 == 0)
+                colony = null;
 
-        // Profiles with different habitats may not share adjacent tiles.
-        PlaceSingle(profile.Species, habitat, isFemale: true);
-        PlaceSingle(mate, mateHabitat, isFemale: false);
+            var placed = PlacePair(profile.Species, mate, habitat.Tiles, habitat.Navigation,
+                mateHabitat.Navigation, staggerAges, colony);
+            if (placed == null && colony != null)
+                placed = PlacePair(profile.Species, mate, habitat.Tiles, habitat.Navigation,
+                    mateHabitat.Navigation, staggerAges, null);
+            if (placed is { } tile)
+                colony = tile;
+            else if (!ReferenceEquals(habitat, mateHabitat))
+            {
+                // Profiles with different habitats may not share adjacent tiles.
+                PlaceSingle(profile.Species, habitat, isFemale: true, staggerAges);
+                PlaceSingle(mate, mateHabitat, isFemale: false, staggerAges);
+            }
+        }
     }
 
-    private void PlaceSingle(AnimalSpecies species, HabitatMap habitat, bool isFemale)
+    private void PlaceSingle(AnimalSpecies species, HabitatMap habitat, bool isFemale, bool staggerAges)
     {
         if (habitat.Tiles.Count == 0)
             return;
@@ -70,43 +131,56 @@ internal sealed class GroundAnimalPopulation
             var tile = habitat.Tiles[(i + offset) % habitat.Tiles.Count];
             if (IsOccupied(tile))
                 continue;
-            Spawn(species, tile, isFemale, habitat.Navigation, bornInWorld: false);
+            Spawn(species, tile, isFemale, habitat.Navigation, EntryOrigin.Founder, staggerAges: staggerAges);
             return;
         }
     }
 
-    private bool PlacePair(AnimalSpecies female, AnimalSpecies male, IReadOnlyList<Vector2I> habitat,
-        GroundAnimalNavigation navigation, GroundAnimalNavigation mateNavigation)
+    private Vector2I? PlacePair(AnimalSpecies female, AnimalSpecies male, IReadOnlyList<Vector2I> habitat,
+        GroundAnimalNavigation navigation, GroundAnimalNavigation mateNavigation, bool staggerAges, Vector2I? colony)
     {
         if (habitat.Count == 0)
-            return false;
+            return null;
         Span<Vector2I> neighbors = stackalloc Vector2I[8];
         // Start the breeding pair near one another without overlapping existing founders.
         int offset = _random.Next(habitat.Count);
         for (int i = 0; i < habitat.Count; i++)
         {
             var tile = habitat[(i + offset) % habitat.Count];
+            if (colony is { } center && (tile - center).LengthSquared() is < 9 or > 81)
+                continue;
             if (IsOccupied(tile))
                 continue;
             foreach (var mate in neighbors[..mateNavigation.Neighbors(tile, neighbors, preferredOnly: true)])
             {
                 if (IsOccupied(mate))
                     continue;
-                Spawn(female, tile, isFemale: true, navigation, bornInWorld: false);
-                Spawn(male, mate, isFemale: false, mateNavigation, bornInWorld: false);
-                return true;
+                Spawn(female, tile, isFemale: true, navigation, EntryOrigin.Founder, staggerAges: staggerAges);
+                Spawn(male, mate, isFemale: false, mateNavigation, EntryOrigin.Founder, staggerAges: staggerAges);
+                return tile;
             }
         }
-        return false;
+        return null;
     }
 
     internal void Advance(double delta)
     {
         _elapsed += delta;
         TickMembers(delta);
-        _members.RemoveAll(member => member.Agent.Life.DeathCause != null);
+        _members.RemoveAll(Retire);
         HatchEggs();
         BreedMembers();
+    }
+
+    private bool Retire(AnimalMember<GroundAnimalBehavior> member)
+    {
+        var animal = member.Agent;
+        if (animal.Life.DeathCause is not { } cause)
+            return false;
+        _residents[BreedingGroup(animal.Profile)]--;
+        _ledger?.Die(member.Id, animal.DisplayName, cause.ToString(), _elapsed, animal.Tile,
+            animal.Life.AgeSeconds, member.IsFemale);
+        return true;
     }
 
     private void TickMembers(double delta)
@@ -133,14 +207,14 @@ internal sealed class GroundAnimalPopulation
         foreach (var animal in _wildlife)
         {
             _threats.Clear();
-            if (_predatorsByPrey.TryGetValue(animal.Species, out var predators))
+            if (_predatorsByPrey.TryGetValue(animal.Species, out var predators) && HasBreedingStock(animal.Species))
             {
                 // Read live positions in tick order; earlier animals may already have moved or died.
                 foreach (var predator in predators)
                     if (predator.Life.DeathCause == null)
                         _threats.Add(predator.Position);
             }
-            animal.TickWithWildlife(delta, _threats, _hasForage, _takeForage, _wildlife);
+            animal.TickWithWildlife(delta, _threats, _hasForage, _takeForage, _wildlife, canHunt: _canHunt);
         }
     }
 
@@ -153,9 +227,10 @@ internal sealed class GroundAnimalPopulation
                 continue;
             _eggs.RemoveAt(index);
             bool female = egg.Female.Navigation.IsInHabitat(egg.Tile)
-                && (!egg.Male.Navigation.IsInHabitat(egg.Tile) || _random.Next(2) == 0);
+                && (!egg.Male.Navigation.IsInHabitat(egg.Tile) || OffspringIsFemale(egg.Female.Species));
             var hatchling = female ? egg.Female : egg.Male;
-            Spawn(hatchling.Species, egg.Tile, female, hatchling.Navigation);
+            _pending[BreedingGroup(EntityProfiles.Get(hatchling.Species))]--;
+            Spawn(hatchling.Species, egg.Tile, female, hatchling.Navigation, EntryOrigin.Hatch, egg.Mother, egg.Father);
         }
     }
 
@@ -166,18 +241,21 @@ internal sealed class GroundAnimalPopulation
         {
             var member = _members[index];
             var mother = member.Agent;
+            var group = BreedingGroup(mother.Profile);
+            if (_capacities.TryGetValue(group, out int capacity) && _residents[group] + _pending.GetValueOrDefault(group) >= capacity)
+                continue;
             if (mother.TryBeginBreedingAttempt(member.IsFemale) && FindMate(mother) is { } mate)
-                TryBreed(mother, mate);
+                TryBreed(member, mate);
         }
     }
 
-    private GroundAnimalBehavior? FindMate(GroundAnimalBehavior mother)
+    private AnimalMember<GroundAnimalBehavior>? FindMate(GroundAnimalBehavior mother)
     {
         var mateSpecies = mother.Profile.MateSpecies ?? mother.Species;
         double radius = mother.Life.MateRadiusInTiles;
         double radiusSquared = radius * radius;
         double nearestDistance = double.PositiveInfinity;
-        GroundAnimalBehavior? nearest = null;
+        AnimalMember<GroundAnimalBehavior>? nearest = null;
         foreach (var member in _members)
         {
             var mate = member.Agent;
@@ -186,15 +264,17 @@ internal sealed class GroundAnimalPopulation
             double distance = mother.Position.DistanceSquaredTo(mate.Position);
             if (distance <= radiusSquared && distance < nearestDistance)
             {
-                nearest = mate;
+                nearest = member;
                 nearestDistance = distance;
             }
         }
         return nearest;
     }
 
-    private void TryBreed(GroundAnimalBehavior mother, GroundAnimalBehavior mate)
+    private void TryBreed(AnimalMember<GroundAnimalBehavior> motherMember, AnimalMember<GroundAnimalBehavior> mateMember)
     {
+        var mother = motherMember.Agent;
+        var mate = mateMember.Agent;
         Span<Vector2I> neighbors = stackalloc Vector2I[8];
         bool? female = null;
         foreach (var tile in neighbors[..mother.Navigation.Neighbors(mother.Tile, neighbors, preferredOnly: true)])
@@ -202,14 +282,19 @@ internal sealed class GroundAnimalPopulation
             if (IsOccupied(tile))
                 continue;
             if (mother.Life.EggIncubationSeconds is { } incubation)
-                _eggs.Add(new(tile, _elapsed + incubation, new(mother.Species, mother.Navigation), new(mate.Species, mate.Navigation)));
+            {
+                _eggs.Add(new(tile, _elapsed + incubation, new(mother.Species, mother.Navigation),
+                    new(mate.Species, mate.Navigation), motherMember.Id, mateMember.Id));
+                var group = BreedingGroup(mother.Profile);
+                _pending[group] = _pending.GetValueOrDefault(group) + 1;
+            }
             else
             {
-                female ??= _random.Next(2) == 0;
+                female ??= OffspringIsFemale(mother.Species);
                 var parent = female.Value ? mother : mate;
                 if (!parent.Navigation.IsInHabitat(tile))
                     continue;
-                Spawn(parent.Species, tile, female.Value, parent.Navigation);
+                Spawn(parent.Species, tile, female.Value, parent.Navigation, EntryOrigin.Birth, motherMember.Id, mateMember.Id);
             }
             mother.Life.StartBreedingCooldown();
             mate.Life.StartBreedingCooldown();
@@ -217,9 +302,31 @@ internal sealed class GroundAnimalPopulation
         }
     }
 
+    private bool OffspringIsFemale(AnimalSpecies species)
+    {
+        var group = BreedingGroup(EntityProfiles.Get(species));
+        int balance = 0;
+        foreach (var member in _members)
+            if (BreedingGroup(member.Agent.Profile) == group)
+                balance += member.IsFemale ? 1 : -1;
+        // Favor the less common sex after a skew develops; balanced populations still vary.
+        return balance <= -2 || (balance < 2 && _random.Next(2) == 0);
+    }
+
     private void Spawn(AnimalSpecies species, Vector2I tile, bool isFemale,
-        GroundAnimalNavigation navigation, bool bornInWorld = true) =>
-        _members.Add(new(new GroundAnimalBehavior(species, tile, navigation, new Random(_random.Next())), isFemale, bornInWorld));
+        GroundAnimalNavigation navigation, EntryOrigin origin, long mother = 0, long father = 0, bool staggerAges = false)
+    {
+        var profile = EntityProfiles.Get(species);
+        var random = new Random(_random.Next());
+        double age = staggerAges ? profile.Life.MaturitySeconds + random.NextDouble() * profile.Life.LifespanSeconds * 0.40 : 0;
+        var animal = new GroundAnimalBehavior(profile, tile, navigation, random, age);
+        if (staggerAges)
+            animal.Life.DelayBreeding(8 + random.NextDouble() * 40);
+        var group = BreedingGroup(profile);
+        _residents[group] = _residents.GetValueOrDefault(group) + 1;
+        long id = _ledger?.Enter(animal.DisplayName, origin, _elapsed, tile, animal.Life.AgeSeconds, isFemale, mother, father) ?? 0;
+        _members.Add(new(animal, isFemale, origin is EntryOrigin.Birth or EntryOrigin.Hatch, id));
+    }
 
     internal bool IsOccupied(Vector2I tile)
     {

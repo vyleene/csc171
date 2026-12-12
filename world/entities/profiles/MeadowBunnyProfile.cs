@@ -8,6 +8,6 @@ internal static class MeadowBunnyProfile
         new("bunny/meadow", "kit", 0.34f, 0.24f))
     {
         Life = new() { MaturitySeconds = 30, StarvationSeconds = 100, BreedingCooldownSeconds = 105,
-            BreedingRetrySeconds = 4, BreedingMaxHunger = 0.6, BreedingMaxFatigue = 0.65, MateRadius = 4 },
+            BreedingRetrySeconds = 4, BreedingMaxHunger = 0.6, BreedingMaxFatigue = 0.65, MateRadius = 10 },
     };
 }

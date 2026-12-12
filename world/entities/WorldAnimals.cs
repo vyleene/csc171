@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Kinfield.Regions;
 using Kinfield.Simulation;
@@ -16,14 +18,14 @@ public sealed partial class WorldAnimals : RefCounted
     private readonly Dictionary<Habitat, GroundAnimalNavigation> _navigation = [];
     private readonly Dictionary<(AnimalSpecies, Vector2I), List<Vector2I>> _birdPerches = [];
 
-    internal WorldAnimals(string seed, TerrainKernel terrain, VegetationKernel vegetation)
+    internal WorldAnimals(string seed, TerrainKernel terrain, VegetationKernel vegetation, PopulationLedger ledger)
     {
         _terrain = terrain;
         _vegetation = vegetation;
-        Ground = new(seed, vegetation.HasForage, vegetation.TryTakeForage);
-        Flying = new(seed);
-        SeedGround();
-        SeedFlying();
+        Ground = new(seed, vegetation.HasForage, vegetation.TryTakeForage, ledger);
+        Flying = new(seed, ledger);
+        SeedGround(initial: true);
+        SeedFlying(initial: true);
     }
 
     internal GroundAnimalPopulation Ground { get; }
@@ -79,7 +81,7 @@ public sealed partial class WorldAnimals : RefCounted
         return navigation;
     }
 
-    internal void SeedGround(int rounds = 1)
+    internal void SeedGround(int rounds = 1, bool initial = false)
     {
         List<(Vector2I Tile, RegionType Region)> walkable = [];
         var grid = _terrain.Grid;
@@ -92,14 +94,23 @@ public sealed partial class WorldAnimals : RefCounted
         }
 
         Dictionary<Habitat, GroundAnimalPopulation.HabitatMap> maps = [];
+        var profiles = EntityProfiles.WorldProfiles.OrderBy(profile => profile.Hunt != null).ToArray();
         for (int round = 0; round < rounds; round++)
         {
-            foreach (var profile in EntityProfiles.WorldProfiles)
+            // Establish prey colonies before predators seek hunting grounds.
+            foreach (var profile in profiles)
             {
                 if (!profile.SeedsFounders || profile.Flight != null)
                     continue;
                 var mate = profile.MateSpecies is { } species ? EntityProfiles.Get(species) : profile;
-                Ground.SeedProfile(profile, HabitatFor(profile), HabitatFor(mate));
+                var habitat = HabitatFor(profile);
+                int pairs = 1;
+                if (initial)
+                {
+                    int capacity = Ground.SetHabitatCapacity(profile, habitat.Tiles.Count);
+                    pairs = Math.Clamp(capacity / 4, 1, profile.Ecology.FounderPairs);
+                }
+                Ground.SeedProfile(profile, habitat, HabitatFor(mate), pairs, staggerAges: initial);
             }
         }
 
@@ -119,7 +130,7 @@ public sealed partial class WorldAnimals : RefCounted
         }
     }
 
-    internal void SeedFlying(int rounds = 1)
+    internal void SeedFlying(int rounds = 1, bool initial = false)
     {
         var grid = _terrain.Grid;
         var regions = _terrain.RegionTypes;
@@ -147,7 +158,7 @@ public sealed partial class WorldAnimals : RefCounted
                 habitats[habitat++] = _birdPerches[key];
             }
             for (int round = 0; round < rounds; round++)
-                Flying.Seed(profile, habitats);
+                Flying.Seed(profile, habitats, initial ? Math.Clamp(habitats.Length / 5, 1, 4) : 1, staggerAges: initial);
         }
     }
 }

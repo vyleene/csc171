@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using Godot;
 using Kinfield.AI.Utility;
+using Kinfield.Entities;
 
 namespace Kinfield.People;
 
@@ -11,7 +12,7 @@ internal enum HumanActionKind
 {
     Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
     GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildStructure, ShelterRest, FollowGuardian,
-    Till, Plant, Harvest,
+    Till, Plant, Harvest, HomeDeposit, HomeWithdraw,
 }
 
 internal sealed partial class HumanAgent
@@ -19,6 +20,9 @@ internal sealed partial class HumanAgent
     private const double Urgent = 0.80;
     private const double GatherAt = 0.40;
     private const double RestAt = 0.55;
+    private const double HomeRestAt = 0.46;
+    private const double HomeRested = 0.09;
+    private const double HomeRecoveryPerSecond = 0.32;
     private readonly HumanEnvironment _world;
     private readonly Random _random;
     private readonly List<Vector2I> _recentSectors = [];
@@ -28,11 +32,13 @@ internal sealed partial class HumanAgent
     private readonly List<Vector2> _avoidance = [];
     private (HumanResource Kind, Vector2I Tile, double Until)? _resume;
     private double _huntRetryAt;
+    private HumanVillage _village;
     private HumanAgent _incomingFood;
     private ActionState _active;
 
     internal HumanAgent(HumanEnvironment world, Vector2I start, int seed,
-        double age = HumanLife.AdultAge, bool female = false, IReadOnlyList<HumanAgent> parents = null)
+        double age = HumanLife.AdultAge, bool female = false, IReadOnlyList<HumanAgent> parents = null,
+        EntryOrigin origin = EntryOrigin.Founder)
     {
         _world = world;
         _random = new(seed);
@@ -43,6 +49,17 @@ internal sealed partial class HumanAgent
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
         Id = world.Register(this);
+        // Families provide both parents. Fixtures may construct unrelated children.
+        long mother = 0, father = 0;
+        foreach (var parent in Parents)
+        {
+            if (parent.Female)
+                mother = parent.PopulationId;
+            else
+                father = parent.PopulationId;
+        }
+        PopulationId = world.Ledger?.Enter(HumanEntityProfile.Name, Parents.Count > 0 ? EntryOrigin.Birth : origin,
+            world.Time, start, age, female, mother, father) ?? 0;
     }
 
     internal HumanLife Life { get; }
@@ -51,10 +68,23 @@ internal sealed partial class HumanAgent
     internal HumanInventory Inventory { get; } = new();
     internal HumanMemory Memory { get; } = new();
     internal int Id { get; }
+    internal long PopulationId { get; }
     internal bool Female { get; }
     internal IReadOnlyList<HumanAgent> Parents { get; }
     internal double LastBirth { get; set; } = double.NegativeInfinity;
-    internal HumanVillage Village { get; set; }
+    internal HumanVillage Village
+    {
+        get => _village;
+        set
+        {
+            if (_village == value)
+                return;
+            _village = value;
+            Home = null;
+            FamilyHome = null;
+        }
+    }
+    internal HumanVillage.Shelter Home { get; set; }
     internal HumanAgent Guardian { get; set; }
     internal Vector2I? FamilyHome { get; set; }
     internal HumanDeath Death { get; private set; }
@@ -79,7 +109,8 @@ internal sealed partial class HumanAgent
 
         var record = _world.RecordTickTime;
         long started = record == null ? 0 : Stopwatch.GetTimestamp();
-        Observe();
+        if (!IsIndoors)
+            Observe();
         if (record != null)
         {
             long observed = Stopwatch.GetTimestamp();
@@ -94,7 +125,7 @@ internal sealed partial class HumanAgent
         Needs.Advance(delta, distance, Life.Endurance, Life.Stage);
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
-        else
+        else if (!IsIndoors)
         {
             started = record == null ? 0 : Stopwatch.GetTimestamp();
             ScanSocial();
@@ -105,7 +136,9 @@ internal sealed partial class HumanAgent
     private void Die(HumanDeath cause)
     {
         Death = cause;
-        _world.RemoveFromSpace(this);
+        _world.Ledger?.Die(PopulationId, HumanEntityProfile.Name, cause.ToString(), _world.Time, Motion.Tile, Life.Age, Female);
+        if (!IsIndoors)
+            _world.RemoveFromSpace(this);
         Finish(HumanActionStatus.Cancelled);
         _incomingFood = null;
     }
@@ -204,22 +237,32 @@ internal sealed partial class HumanAgent
             return true;
         if (plan.Group != null && plan.Group != Village)
             return true;
+        if (plan.Home != null && plan.Home != Home)
+            return true;
+        if (plan.Kind is HumanActionKind.StockpileDeposit or HumanActionKind.StockpileWithdraw
+            && plan.Target != plan.Group.Stockpile)
+            return true;
         return plan.Kind switch
         {
             HumanActionKind.CraftAxe or HumanActionKind.GatherWood or HumanActionKind.GatherStone or HumanActionKind.Chop
-                or HumanActionKind.StockpileDeposit => Needs.Hunger >= Urgent,
+                or HumanActionKind.StockpileDeposit or HumanActionKind.HomeDeposit =>
+                Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
             HumanActionKind.BuildStructure or HumanActionKind.Till or HumanActionKind.Plant =>
                 Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
             HumanActionKind.Harvest => Needs.Fatigue >= Urgent,
-            HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Hunger >= Urgent
-                && (Inventory.Food > 0 || (Needs.Hunger >= 0.90 && EmergencyStockpileAvailable())),
+            HumanActionKind.ShelterRest => Needs.Hunger >= Urgent,
+            HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Fatigue >= RestAt
+                || (Needs.Hunger >= Urgent && (Inventory.Food > 0
+                    || (Needs.Hunger >= 0.90 && EmergencyStockpileAvailable()))),
             HumanActionKind.OfferFood => !CanPause || Needs.Hunger >= 0.45,
             _ => false,
         };
     }
 
-    private bool EmergencyStockpileAvailable() => Village is { } group && ResourceOpen(group.Stockpile)
-        && group.Transfers(this, Members(group), HasHungryDependent()).Any(option => option.Transfer == HumanTransfer.WithdrawFood);
+    private bool EmergencyStockpileAvailable() => Village is { } group
+        && ((Home is { } home && home.Stored.Food > 0 && ResourceOpen(home.Access))
+            || (ResourceOpen(group.Stockpile)
+                && group.Transfers(this, Members(group), HasHungryDependent()).Any(option => option.Transfer == HumanTransfer.WithdrawFood)));
 
     private static int Compare(Plan left, Plan right)
     {
@@ -234,6 +277,7 @@ internal sealed partial class HumanAgent
     {
         internal Vector2I? Site { get; init; }
         internal HumanVillage Group { get; init; }
+        internal HumanVillage.Shelter Home { get; init; }
         internal HumanVillage.Construction Construction { get; init; }
         internal HumanTransfer? Transfer { get; init; }
         internal HumanWork? Work { get; init; }
