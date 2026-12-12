@@ -76,26 +76,26 @@ func _add_layer(texture: Texture2D, source: Rect2, top_center: Vector2, width: f
 
 func _load_forest() -> void:
 	_add_layer(
-		preload("res://assets/ui/parallax/forest_sky.png"),
+		preload("res://assets/ui/parallax/forest_sky.svg"),
 		Rect2(0, 0, 1900, 588), Vector2(960, -16), 2050, 0.03
 	)
 	_add_layer(
-		preload("res://assets/ui/parallax/forest_mountain.png"),
+		preload("res://assets/ui/parallax/forest_mountain.svg"),
 		Rect2(0, 896, 3800, 476), Vector2(960, 401), 2240, 0.16
 	)
 	_add_layer(
-		preload("res://assets/ui/parallax/forest_back.png"),
+		preload("res://assets/ui/parallax/forest_back.svg"),
 		Rect2(0, 1170, 3800, 714), Vector2(960, 532), 2260, 0.28
 	)
 	_add_layer(
-		preload("res://assets/ui/parallax/forest_mid.png"),
+		preload("res://assets/ui/parallax/forest_mid.svg"),
 		Rect2(0, 1394, 3800, 1006), Vector2(960, 653), 2300, 0.44
 	)
 	_add_layer(
-		preload("res://assets/ui/parallax/forest_long.png"),
+		preload("res://assets/ui/parallax/forest_long.svg"),
 		Rect2(0, 543, 3800, 657), Vector2(960, 700), 2380, 0.72
 	)
 	_add_layer(
-		preload("res://assets/ui/parallax/forest_short.png"),
+		preload("res://assets/ui/parallax/forest_short.svg"),
 		Rect2(0, 1092, 3800, 1308), Vector2(960, 843), 2460, 1.0
 	)

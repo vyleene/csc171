@@ -13,6 +13,7 @@ enum Field { CELL, KIND, PALETTE, PROP, FRAME, HEIGHT, PROGRESS, JITTER_X, JITTE
 const ANCHORS: Array[Vector2] = [
 	Vector2(0.43, 0.35), Vector2(0.5, 0.61), Vector2(0.5, 0.625),
 	Vector2(0.57, 0.65), Vector2(0.55, 0.72), Vector2(0.24, 0.51), Vector2(0.5, 0.66),
+	Vector2(0.5, 0.78),
 ]
 
 var _catalog: PropCatalog

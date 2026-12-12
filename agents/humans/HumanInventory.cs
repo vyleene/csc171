@@ -2,8 +2,11 @@ using System;
 
 namespace Kinfield.People;
 
-internal sealed class HumanInventory(int foodCapacity = 8, int woodCapacity = 8, int stoneCapacity = 3)
+internal sealed class HumanInventory(int foodCapacity = HumanInventory.BaseFood,
+    int woodCapacity = HumanInventory.BaseWood, int stoneCapacity = HumanInventory.BaseStone)
 {
+    internal const int BaseFood = 8, BaseWood = 8, BaseStone = 3;
+    internal bool ExtraLoad => Food > BaseFood || Wood > BaseWood || Stone > BaseStone;
     internal int FoodCapacity => foodCapacity;
     internal int WoodCapacity => woodCapacity;
     internal int StoneCapacity => stoneCapacity;

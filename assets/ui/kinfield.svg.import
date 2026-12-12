@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://krrbmt0ef4tp"
-path="res://.godot/imported/forest_back.png-7029f4d5618f3cfcd13a0d180133a6cf.ctex"
+uid="uid://ccjcywqoft21m"
+path="res://.godot/imported/kinfield.svg-f23892de4a3e9574e46491e6fbee2bed.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/parallax/forest_back.png"
-dest_files=["res://.godot/imported/forest_back.png-7029f4d5618f3cfcd13a0d180133a6cf.ctex"]
+source_file="res://assets/ui/kinfield.svg"
+dest_files=["res://.godot/imported/kinfield.svg-f23892de4a3e9574e46491e6fbee2bed.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -38,3 +38,6 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
+svg/scale=1.0
+editor/scale_with_editor_scale=false
+editor/convert_colors_with_editor_theme=false

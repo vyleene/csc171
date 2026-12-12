@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b1dmunpx4ugar"
-path="res://.godot/imported/forest_short.png-019b390530ce416742e8fcc7bc53fd85.ctex"
+uid="uid://vdctkmps4to"
+path="res://.godot/imported/pine.svg-e74f5f6bf78b7befecb0688ffb71f00e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/parallax/forest_short.png"
-dest_files=["res://.godot/imported/forest_short.png-019b390530ce416742e8fcc7bc53fd85.ctex"]
+source_file="res://assets/ui/pine.svg"
+dest_files=["res://.godot/imported/pine.svg-e74f5f6bf78b7befecb0688ffb71f00e.ctex"]
 
 [params]
 
@@ -38,3 +38,6 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
+svg/scale=1.0
+editor/scale_with_editor_scale=false
+editor/convert_colors_with_editor_theme=false

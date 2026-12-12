@@ -168,6 +168,7 @@ public sealed partial class WorldHumans : RefCounted
             ["index"] = closest.Id,
             ["traits"] = traits,
             ["max_hp"] = closest.Needs.HP.Maximum,
+            ["vitals"] = InspectVitals(closest.Id),
             ["skills"] = InspectSkills(closest.Id),
             ["scores"] = new Batch
             {
@@ -182,6 +183,27 @@ public sealed partial class WorldHumans : RefCounted
     }
 
     // Human IDs index the append-only roster for the lifetime of this world.
+    public Batch InspectVitals(int index)
+    {
+        if ((uint)index >= _environment.Humans.Count || _environment.Humans[index].Death != HumanDeath.None)
+            return new();
+        var human = _environment.Humans[index];
+        var stage = human.Life.Stage;
+        var art = _art[HumanEntityProfile.ArtId(stage, human.Female)].AsGodotDictionary();
+        var idle = art["clips"].AsGodotDictionary()[(int)HumanClip.Idle].AsGodotDictionary();
+        return new()
+        {
+            ["portrait"] = idle["path"],
+            ["stage"] = stage.ToString(),
+            ["age"] = (int)(human.Life.Age / HumanLife.SecondsPerYear),
+            ["action"] = (human.Action ?? Kind.Idle).ToString(),
+            ["hp"] = human.Needs.HP.Current,
+            ["satiety"] = 1 - human.Needs.Hunger,
+            ["energy"] = 1 - human.Needs.Fatigue,
+            ["second_chance_spent"] = human.SecondChanceSpent,
+        };
+    }
+
     public Batch InspectSkills(int index)
     {
         if ((uint)index >= _environment.Humans.Count || _environment.Humans[index].Death != HumanDeath.None)

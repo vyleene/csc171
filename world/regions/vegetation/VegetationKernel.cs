@@ -46,13 +46,14 @@ internal sealed partial class VegetationKernel
         _placements = new byte[_grid.CellCount];
         PlanRegions(terrain, definitions, patches);
         PlanResources(terrain.RegionTypes);
+        PlanOre(terrain.RegionTypes);
     }
 
     internal bool HasTreeAtIndex(int index) => (_placements[index] & Tree) != 0 && !_harvested.Contains(index);
     internal bool BlocksGroundTravel(Vector2I cell)
     {
         int index = _grid.Index(cell);
-        return (_placements[index] & Stone) != 0 || HasTreeAtIndex(index);
+        return (_placements[index] & (Stone | Ore)) != 0 || HasTreeAtIndex(index);
     }
 
     private void PlanRegions(TerrainKernel terrain, Profile[] profiles, FastNoiseLite patches)

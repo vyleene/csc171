@@ -84,7 +84,9 @@ Founders, placed humans and newborns each roll their own [attributes](./agents/h
 
 ### Named trait rolls
 
-Each human receives **zero to four** permanent [named traits](./agents/humans/HumanTraits.cs). Each roll starts at 9% for common, 6% for uncommon or 3% for rare. The relevant attribute score or average scales that chance from 0.25× to 1.75×. For example, Strength 90 and Vitality 90 give Big Guy a 9.6% chance when considered. Lucky always uses the neutral chance. The order is shuffled, opposite traits exclude each other, and the rolls stop after four successes. The same seed and attributes reproduce the same traits. No parent scores, traits or skills are inherited.
+Humans can have **any number of compatible traits**, including none, from a [catalog of 36](./agents/humans/HumanTraits.cs). Each roll starts at 9% for common, 6% for uncommon or 3% for rare. The relevant attribute score or average scales that chance from 0.25× to 1.75×. For example, Strength 90 and Vitality 90 give Big Guy a 9.6% chance when considered. Lucky always uses the neutral chance.
+
+The original 24 traits roll first, followed by the 12 additions below. Each group is shuffled and every compatible trait gets a roll. Opposite traits exclude each other. The same seed and attributes reproduce the same traits. No parent scores, traits or skills are inherited. Long lists scroll within the profile's Traits tab.
 
 | Traits | Effects |
 | --- | --- |
@@ -105,6 +107,22 @@ Each human receives **zero to four** permanent [named traits](./agents/humans/Hu
 | Long-Lived | Maximum age increases from 90 to 117 years. |
 | Lucky | Successful food, wood or stone gathering has a 20% chance of one extra item if it fits. |
 
+### Additional traits
+
+| Trait | Rarity | Effect |
+| --- | --- | --- |
+| Second Chance | Rare | Survives the first fatal predator hit at 1 HP after damage reduction. The profile shows when it has been used. |
+| Mentor | Rare | Each greeting teaches up to one point of the mentor's strongest skill, capped at the mentor's own level. |
+| Storyteller | Uncommon | A greeting gives the listener 8 percentage points of energy. The listener can benefit once every 10 seconds, even in a crowd. |
+| Seed Saver | Uncommon | Replants a weeded plot immediately after a successful harvest. The new crop needs fresh care. |
+| Rainmaker | Rare | Watering also reaches unclaimed growing crops directly north, south, east and west in the same village. The farmer earns practice once. |
+| Berry Nose | Uncommon | Searches up to 26 steps for wild food. The usual search covers 18 steps. |
+| Pack Rat | Uncommon | Carries up to 12 food, 12 wood and 5 stone. Exceeding any normal limit (8, 8, 3) increases travel fatigue by 20% until unloaded. |
+| Catnapper | Common | Outdoor rests last 1.5 seconds and restore energy 50% faster. Each nap restores less energy overall. |
+| Team Player / Lone Wolf | Uncommon | Team Players work 20% faster with another human within three tiles and 10% slower alone. Lone Wolves prefer solitude with the same bonus and penalty reversed. Company is checked when skilled work begins. |
+| Living Map | Rare | Shares up to one food, wood and stone location per greeting. The listener remembers how old each sighting is and keeps newer observations. |
+| Scatterbrain | Common | Completing an outdoor rest clears resource memories. Shelter sleep preserves them. Threats and blocked paths stay in memory. |
+
 ### Learned skills
 
 [Skills](./agents/humans/HumanSkills.cs) start at zero for every human, including newborns. Completing a relevant action earns 2–4 points according to Intelligence and Diligence. A neutral learner earns 3 points. Partial points accumulate. Each skill caps at 100, giving up to 15% faster work in that field. Travel, emergency decisions and pursuit timing stay independent of skill.
@@ -121,7 +139,7 @@ Work speed bonuses from attributes, traits and skills multiply. A human with Bea
 
 Base attributes adjust eligible task scores by at most 25%. Named traits can further modify discretionary decisions. A fed, rested guardian gives an eligible hungry dependent without food priority over voluntary sharing and optional work. Emergency food and escape rules still apply.
 
-After building, run `godot --headless res://tests/HumanSimulationCheck.tscn` to check human behavior. The [trait checks](./tests/HumanTraitChecks.cs) sample 32,768 seeded humans, report how many received zero through four traits, and test effects in controlled scenarios.
+After building, run `godot --headless res://tests/HumanSimulationCheck.tscn` to check human behavior. The [trait checks](./tests/HumanTraitChecks.cs) sample 131,072 seeded humans, report the distribution of trait counts, and test effects in controlled scenarios.
 
 ### Human simulation stress test
 

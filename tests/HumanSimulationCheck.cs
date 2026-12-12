@@ -151,8 +151,7 @@ public partial class HumanSimulationCheck : Node
             var traits = HumanTraits.Generate(seed, neutral);
             Check(traits == HumanTraits.Generate(seed, neutral), "Named traits changed on replay.");
             seen |= traits;
-            int count = System.Numerics.BitOperations.PopCount((uint)traits);
-            Check(count <= 4, "Too many named traits.");
+            int count = System.Numerics.BitOperations.PopCount((ulong)traits);
             counts.Add(count);
             foreach (var definition in HumanTraits.Catalog)
                 Check(!traits.Has(definition.Trait) || !traits.Has(definition.Opposite), "Incompatible traits.");
@@ -161,7 +160,7 @@ public partial class HumanSimulationCheck : Node
             if (HumanTraits.Generate(seed, weak).Has(HumanTrait.BigGuy))
                 bigWeak++;
         }
-        Check(counts.Count == 5 && HumanTraits.Catalog.Count == 24
+        Check(counts.Contains(0) && counts.Max() > 4 && HumanTraits.Catalog.Count == 36
             && HumanTraits.Catalog.All(entry => seen.Has(entry.Trait)), "Unreachable trait or trait count.");
         Check(bigStrong > bigWeak && bigWeak > 0 && bigStrong < 4096, "Attributes must bias the roll without forcing it.");
 

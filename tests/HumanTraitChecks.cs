@@ -19,17 +19,22 @@ internal static class HumanTraitChecks
         CheckDecisions();
         CheckGathering();
         CheckWork();
+        CheckTravelAndRest();
+        CheckGreetingTraits();
+        CheckFarmTraits();
+        CheckCompany();
     }
 
     private static void CheckDistribution()
     {
         var catalog = HumanTraits.Catalog;
         var flags = Enum.GetValues<T>().Where(t => t != T.None).ToArray();
-        Check(flags.Distinct().Count() == flags.Length && flags.All(t => System.Numerics.BitOperations.IsPow2((uint)t))
+        Check(flags.Distinct().Count() == flags.Length && flags.All(t => System.Numerics.BitOperations.IsPow2((ulong)t))
             && flags.Order().SequenceEqual(catalog.Select(d => d.Trait).Order())
             && catalog.Select(d => d.Name).Distinct().Count() == flags.Length, "Invalid trait catalog.");
         var high = new HumanAttributes(100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100);
-        const T inverse = T.Tiny | T.Sluggish | T.Frail | T.Coward | T.Greedy | T.Lazy | T.Homebody;
+        const T inverse = T.Tiny | T.Sluggish | T.Frail | T.Coward | T.Greedy | T.Lazy | T.Homebody
+            | T.LoneWolf | T.Scatterbrain;
         foreach (var entry in catalog)
         {
             Check(entry.Opposite == T.None || catalog.Any(d => d.Trait == entry.Opposite
@@ -41,17 +46,20 @@ internal static class HumanTraitChecks
             Near(entry.Chance(high), rate * (1 + bias), entry.Name);
         }
 
-        const int samples = 32768;
+        const int samples = 131072;
         var counts = new int[catalog.Count];
-        var histogram = new int[5];
+        var histogram = new int[catalog.Count + 1];
+        var originalHistogram = new int[5];
         var random = new Random(1701);
         for (int i = 0; i < samples; i++)
         {
             int seed = random.Next();
             var traits = HumanTraits.Generate(seed, HumanAttributes.Generate(seed));
-            int count = System.Numerics.BitOperations.PopCount((uint)traits);
-            Check(count <= 4, "Generated too many traits.");
+            int count = System.Numerics.BitOperations.PopCount((ulong)traits);
             histogram[count]++;
+            // Fold 4+ into the last bucket to compare with the old capped sample.
+            if (i < 32768)
+                originalHistogram[Math.Min(4, System.Numerics.BitOperations.PopCount((ulong)traits & 0xFFFFFF))]++;
             for (int j = 0; j < counts.Length; j++)
                 if (traits.Has(catalog[j].Trait))
                 {
@@ -59,19 +67,30 @@ internal static class HumanTraitChecks
                     counts[j]++;
                 }
         }
+        Check(originalHistogram.SequenceEqual([7231, 11628, 8557, 3950, 1402]), "Original trait distribution changed.");
         for (int j = 0; j < counts.Length; j++)
         {
-            // Opposites and the four-slot cap slightly reduce the marginal rates.
+            // Opposites slightly reduce the marginal rates.
             double rate = counts[j] / (double)samples;
             double expected = catalog[j].Chance(Neutral);
             Check(rate >= expected * 0.82 && rate <= expected * 1.12,
                 $"{catalog[j].Name} frequency drifted to {rate:P2}.");
         }
-        GD.Print($"Trait sample n={samples}, counts for 0..4 traits [{string.Join(", ", histogram)}]");
+        int maximum = Array.FindLastIndex(histogram, n => n > 0);
+        GD.Print($"Trait sample n={samples}, counts for 0..{maximum} traits [{string.Join(", ", histogram[..(maximum + 1)])}]");
     }
 
     private static void CheckSurvival()
     {
+        var survivor = Make(new(Line), T.SecondChance | T.IronBody);
+        survivor.TryTakePredatorHit(100);
+        Check(!survivor.SecondChanceSpent && survivor.Needs.HP.Current == 25, "Protection ran before armor.");
+        survivor.TryTakePredatorHit(40);
+        Check(survivor.SecondChanceSpent && survivor.Needs.HP.Current == 1 && survivor.CanBeHunted,
+            "Second Chance failed to prevent a fatal hit.");
+        survivor.TryTakePredatorHit(2);
+        Check(survivor.Death == HumanDeath.Predation, "Second Chance fired twice.");
+
         foreach (var (trait, factor) in new[] { (T.Glutton, 1.35), (T.SmallAppetite, 0.75), (T.None, 1.0) })
         {
             var agent = Make(new(_ => true), trait | T.Regenerative);
@@ -278,6 +297,120 @@ internal static class HumanTraitChecks
         }
         Check(!Water(T.None, false) && Water(T.GreenThumb, false) && Water(T.None, true),
             "Crop deadline ignored actual work speed.");
+    }
+
+    private static void CheckTravelAndRest()
+    {
+        var carrier = Make(new(Line), T.PackRat | T.Tireless);
+        Check(carrier.Inventory is { FoodCapacity: 12, WoodCapacity: 12, StoneCapacity: 5 },
+            "Pack Rat capacities");
+        carrier.Inventory.StoreFood(9);
+        carrier.Advance(0.1);
+        Near(carrier.Needs.Fatigue, 0.04 + 0.08 * 0.025 * 0.6 * 1.2, "Loaded travel fatigue");
+        carrier.Inventory.TakeMeal();
+        Near(carrier.TravelStamina, carrier.Stamina, "Unloaded travel fatigue");
+
+        var napper = Make(new(Line), T.Catnapper | T.Scatterbrain);
+        napper.Memory.Observe(HumanResource.Food, Vector2I.Right, true);
+        napper.Memory.Block(Vector2I.Left);
+        napper.Needs.Fatigue = 0.7;
+        napper.Advance(1);
+        Check(napper.Action == Kind.Rest && napper.Memory.Remembers(HumanResource.Food, Vector2I.Right),
+            "Rest cleared a memory too early.");
+        napper.Advance(0.5);
+        Check(napper.Action == null && !napper.Memory.Remembers(HumanResource.Food, Vector2I.Right)
+            && napper.Memory.IsBlocked(Vector2I.Left), "Scatterbrain forgot the wrong memories.");
+        Near(napper.Needs.Fatigue, 0.205, "Catnap recovery");
+
+        Kind? Seek(T traits, int distance)
+        {
+            var world = new HumanEnvironment(tile => tile.Y == 0 && Math.Abs(tile.X) <= 30)
+            {
+                HasResource = (kind, tile) => kind == HumanResource.Food && tile.X == distance,
+            };
+            var forager = Make(world, traits);
+            forager.Needs.Hunger = 0.65;
+            forager.Advance(0.1);
+            return forager.Action;
+        }
+        Check(Seek(T.None, 26) == Kind.Roam && Seek(T.BerryNose, 26) == Kind.Gather
+            && Seek(T.BerryNose, 27) == Kind.Roam, "Berry Nose search range.");
+    }
+
+    private static void CheckGreetingTraits()
+    {
+        var world = new HumanEnvironment(tile => tile == Vector2I.Zero);
+        var guide = Make(world, T.Mentor | T.LivingMap | T.Storyteller);
+        guide.Skills.Practice(Kind.Till, Neutral);
+        guide.Memory.Observe(HumanResource.Food, Vector2I.Right * 22, true);
+        guide.Memory.Observe(HumanResource.Wood, Vector2I.Left, true);
+        guide.Memory.Now = 110;
+        var student = Make(world, T.None);
+        student.Needs.Fatigue = 0.4;
+        student.Memory.Observe(HumanResource.Wood, Vector2I.Left, true);
+        student.Memory.Observe(HumanResource.Wood, Vector2I.Left, false);
+        guide.Advance(0.1);
+        Check(student.Skills[HumanSkill.Farming] == 1 && student.Skills[HumanSkill.Gathering] == 0,
+            "Mentor did not teach their best skill.");
+        Check(student.Memory.Remembers(HumanResource.Food, Vector2I.Right * 22)
+            && !student.Memory.Remembers(HumanResource.Wood, Vector2I.Left), "Shared map ignored fresher knowledge.");
+        Make(world, T.Storyteller).Advance(0.1);
+        Near(student.Needs.Fatigue, 0.32, "Stacking stories");
+        student.Memory.Now = 11;
+        Check(!student.Memory.Remembers(HumanResource.Food, Vector2I.Right * 22), "Shared sighting age was reset.");
+        Make(world, T.Storyteller).Advance(0.1);
+        Near(student.Needs.Fatigue, 0.24, "Story cooldown");
+        for (int i = 0; i < 5; i++)
+            guide.Skills.Teach(student.Skills);
+        Check(student.Skills[HumanSkill.Farming] == 3, "Mentoring exceeded teacher skill.");
+    }
+
+    private static void CheckFarmTraits()
+    {
+        var world = new HumanEnvironment(Line) { FarmSiteOpen = _ => false };
+        var village = new HumanVillage(Vector2I.Left * 3);
+        var farmer = Make(world, T.SeedSaver | T.Rainmaker);
+        farmer.Village = village;
+        var plots = world.Farms.Plots;
+        foreach (var tile in new[] { Vector2I.Zero, Vector2I.Right, Vector2I.Left, Vector2I.Up, Vector2I.One })
+        {
+            var owner = tile == Vector2I.Up ? new HumanVillage(Vector2I.Up * 5) : village;
+            world.Farms.Till(tile, owner, 0, null);
+            world.Farms.Plant(tile, owner);
+        }
+        world.ClaimSite(Vector2I.Left, new HumanAgent(world, Vector2I.Left, 13, traits: T.None));
+        farmer.Advance(1.6);
+        Check(plots[Vector2I.Zero].Watered && plots[Vector2I.Right].Watered
+            && !plots[Vector2I.Left].Watered && !plots[Vector2I.Up].Watered && !plots[Vector2I.One].Watered,
+            "Rainmaker ignored village, claim or adjacency boundaries.");
+        Check(farmer.Skills[HumanSkill.Farming] == 3, "Rainmaker awarded duplicate practice.");
+        farmer.Advance(1.6);
+        Check(plots[Vector2I.Zero].Weeded, "Seed Saver setup failed.");
+        world.Farms.Advance(HumanFarms.GrowSeconds);
+        farmer.Advance(1.6);
+        Check(farmer.Inventory.Food == 3 && plots[Vector2I.Zero] is
+            { Stage: FarmStage.Growing, Weeded: false, Watered: false }, "Seed Saver did not start a fresh crop.");
+        Check(world.Farms.Harvest(Vector2I.Right, village, farmer.Inventory, replantWeeded: true) == 2
+            && plots[Vector2I.Right].Stage == FarmStage.Tilled, "Untended crop replanted itself.");
+    }
+
+    private static void CheckCompany()
+    {
+        bool Gather(T traits, int distance)
+        {
+            var world = new HumanEnvironment(Line)
+            {
+                HasResource = (kind, tile) => kind == HumanResource.Food && tile == Vector2I.Zero,
+                TakeResource = (_, _) => "berries",
+            };
+            var worker = Make(world, traits);
+            _ = new HumanAgent(world, Vector2I.Right * distance, 1, traits: T.None);
+            worker.Needs.Hunger = 0.65;
+            worker.Advance(1.4);
+            return worker.Inventory.Food == 1;
+        }
+        Check(Gather(T.TeamPlayer, 3) && !Gather(T.TeamPlayer, 4)
+            && !Gather(T.LoneWolf, 3) && Gather(T.LoneWolf, 4), "Company bonus range or direction.");
     }
 
     private static bool Line(Vector2I tile) => tile.Y == 0 && Math.Abs(tile.X) <= 24;

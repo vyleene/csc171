@@ -14,7 +14,7 @@ internal sealed class HumanSkills(bool genius = false)
 
     internal int this[HumanSkill skill] => _practice[(int)skill] / UnitsPerPoint;
 
-    private static HumanSkill? SkillFor(Kind action) => action switch
+    internal static HumanSkill? SkillFor(Kind action) => action switch
     {
         Kind.Gather or Kind.GatherStone => HumanSkill.Gathering,
         Kind.GatherWood or Kind.Chop or Kind.CraftAxe => HumanSkill.Woodcraft,
@@ -34,4 +34,15 @@ internal sealed class HumanSkills(bool genius = false)
 
     internal double WorkRate(Kind action) => SkillFor(action) is { } skill
         ? 1 + 0.15 * _practice[(int)skill] / Maximum : 1;
+
+    internal void Teach(HumanSkills student)
+    {
+        int best = 0;
+        for (int i = 1; i < _practice.Length; i++)
+            if (_practice[i] > _practice[best])
+                best = i;
+        ref int learned = ref student._practice[best];
+        if (learned < _practice[best])
+            learned = Math.Min(_practice[best], learned + UnitsPerPoint);
+    }
 }

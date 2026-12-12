@@ -127,7 +127,10 @@ internal sealed partial class HumanAgent
             return Status.Success;
         }
         if (plan.Kind == Kind.Rest)
-            Needs.Rest(0.22 * Math.Min(delta, Math.Max(0, plan.Duration - state.PhaseTime + delta)));
+        {
+            double rate = Traits.Has(HumanTrait.Catnapper) ? 0.33 : 0.22;
+            Needs.Rest(rate * Math.Min(delta, Math.Max(0, plan.Duration - state.PhaseTime + delta)));
+        }
         if (state.PhaseTime * state.WorkRate < plan.Duration)
             return null;
         return Commit(state) ? Status.Success : Status.Failure;
@@ -156,13 +159,20 @@ internal sealed partial class HumanAgent
         return state.Elapsed >= state.Plan.Duration ? Status.Success : null;
     }
 
-    private double WorkRate(Kind action) =>
-        Attributes.WorkRate(action) * Skills.WorkRate(action) * Traits.Productivity(action);
+    private double WorkRate(Kind action, Vector2 location)
+    {
+        double rate = Attributes.WorkRate(action) * Skills.WorkRate(action) * Traits.Productivity(action);
+        if (!Traits.Has(HumanTrait.TeamPlayer | HumanTrait.LoneWolf) || HumanSkills.SkillFor(action) == null)
+            return rate;
+        _world.FindNearby(location, 3, _neighbors, ordered: false);
+        bool company = _neighbors.Count > 1 || (_neighbors.Count == 1 && _neighbors[0] != this);
+        return rate * (company == Traits.Has(HumanTrait.TeamPlayer) ? 1.2 : 0.9);
+    }
 
     private void BeginWork(ActionState state)
     {
         state.Phase = Phase.Work;
-        state.WorkRate = WorkRate(state.Plan.Kind);
+        state.WorkRate = WorkRate(state.Plan.Kind, Motion.Position);
         state.PhaseTime = 0;
         var plan = state.Plan;
         if (plan.Home == null && !((plan.Kind is Kind.StockpileDeposit or Kind.StockpileWithdraw)
@@ -210,6 +220,14 @@ internal sealed partial class HumanAgent
         }
         switch (plan.Kind)
         {
+            case Kind.Rest:
+                if (Traits.Has(HumanTrait.Scatterbrain))
+                {
+                    Memory.ForgetResources();
+                    _resume = null;
+                    _lastObserved = null;
+                }
+                return true;
             case Kind.Eat:
                 if (!Inventory.TakeMeal())
                     return false;
@@ -254,9 +272,19 @@ internal sealed partial class HumanAgent
                 return _world.Farms.Plant(plan.Target, plan.Group);
             case Kind.Water:
             case Kind.Weed:
-                return _world.Farms.Tend(plan.Target, plan.Group, plan.Kind);
+                if (!_world.Farms.Tend(plan.Target, plan.Group, plan.Kind))
+                    return false;
+                if (plan.Kind == Kind.Water && Traits.Has(HumanTrait.Rainmaker))
+                    foreach (var offset in Cardinal)
+                    {
+                        var neighbor = plan.Target + offset;
+                        if (_world.SiteOpen(neighbor, this))
+                            _world.Farms.Tend(neighbor, plan.Group, Kind.Water);
+                    }
+                return true;
             case Kind.Harvest:
-                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory);
+                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory,
+                    replantWeeded: Traits.Has(HumanTrait.SeedSaver));
                 return state.InventoryDelta > 0;
             case Kind.BuildPasture:
                 return _world.TryBuildPasture(plan.Target, plan.Group, this);

@@ -6,7 +6,7 @@ using Kind = Kinfield.People.HumanActionKind;
 namespace Kinfield.People;
 
 [Flags]
-internal enum HumanTrait
+internal enum HumanTrait : ulong
 {
     None = 0, BigGuy = 1, Tiny = 1 << 1, LightningFast = 1 << 2, Sluggish = 1 << 3,
     IronBody = 1 << 4, Frail = 1 << 5, Tireless = 1 << 6, Glutton = 1 << 7,
@@ -14,6 +14,9 @@ internal enum HumanTrait
     Kindhearted = 1 << 12, Greedy = 1 << 13, Workaholic = 1 << 14, Lazy = 1 << 15,
     Adventurous = 1 << 16, Homebody = 1 << 17, Genius = 1 << 18, NaturalLeader = 1 << 19,
     GreenThumb = 1 << 20, BeastFriend = 1 << 21, LongLived = 1 << 22, Lucky = 1 << 23,
+    SecondChance = 1UL << 24, Mentor = 1UL << 25, Storyteller = 1UL << 26, SeedSaver = 1UL << 27,
+    Rainmaker = 1UL << 28, BerryNose = 1UL << 29, PackRat = 1UL << 30, Catnapper = 1UL << 31,
+    TeamPlayer = 1UL << 32, LoneWolf = 1UL << 33, LivingMap = 1UL << 34, Scatterbrain = 1UL << 35,
 }
 
 internal enum Rarity { Common = 9, Uncommon = 6, Rare = 3 }
@@ -27,7 +30,7 @@ internal static class HumanTraits
             (int)Rarity * 0.01 * (0.25 + 0.015 * Affinity(attributes));
     }
 
-    internal static readonly IReadOnlyList<Definition> Catalog = new Definition[]
+    private static readonly Definition[] Original =
     {
         new(T.BigGuy, "Big Guy", Rarity.Uncommon, "+25% size, +20 max HP", a => (a.Strength + a.Vitality) / 2.0, T.Tiny),
         new(T.Tiny, "Tiny", Rarity.Uncommon, "−20% size, −15 max HP", a => 100 - a.Strength, T.BigGuy),
@@ -55,28 +58,49 @@ internal static class HumanTraits
         new(T.Lucky, "Lucky", Rarity.Rare, "20% chance of extra food, wood or stone if it fits", a => 50),
     };
 
+    private static readonly Definition[] Expansion =
+    {
+        new(T.SecondChance, "Second Chance", Rarity.Rare, "Survives one fatal predator hit at 1 HP", a => (a.Vitality + a.Courage) / 2.0),
+        new(T.Mentor, "Mentor", Rarity.Rare, "Teaches up to 1 point of their best skill per greeting", a => (a.Intelligence + a.Generosity) / 2.0),
+        new(T.Storyteller, "Storyteller", Rarity.Uncommon, "Greetings restore 8% energy to listeners, once per listener every 10s", a => (a.Sociability + a.Empathy) / 2.0),
+        new(T.SeedSaver, "Seed Saver", Rarity.Uncommon, "Replants weeded crops immediately after harvest", a => (a.Diligence + a.Recall) / 2.0),
+        new(T.Rainmaker, "Rainmaker", Rarity.Rare, "Watering also reaches adjacent free plots in the village", a => (a.Dexterity + a.Intelligence) / 2.0),
+        new(T.BerryNose, "Berry Nose", Rarity.Uncommon, "Finds wild food up to 26 steps away instead of 18", a => (a.Curiosity + a.Recall) / 2.0),
+        new(T.PackRat, "Pack Rat", Rarity.Uncommon, "Carries 4 extra food, 4 wood and 2 stone. Extra loads cost 20% more travel energy", a => (a.Strength + a.Endurance) / 2.0),
+        new(T.Catnapper, "Catnapper", Rarity.Common, "Takes half-length outdoor naps at 50% faster recovery", a => a.Endurance),
+        new(T.TeamPlayer, "Team Player", Rarity.Uncommon, "Works 20% faster near others and 10% slower alone", a => a.Sociability, T.LoneWolf),
+        new(T.LoneWolf, "Lone Wolf", Rarity.Uncommon, "Works 20% faster alone and 10% slower near others", a => 100 - a.Sociability, T.TeamPlayer),
+        new(T.LivingMap, "Living Map", Rarity.Rare, "Shares recent food, wood and stone locations during greetings", a => (a.Recall + a.Generosity) / 2.0, T.Scatterbrain),
+        new(T.Scatterbrain, "Scatterbrain", Rarity.Common, "Forgets resource locations after sleeping outdoors", a => 100 - a.Recall, T.LivingMap),
+    };
+
+    internal static readonly IReadOnlyList<Definition> Catalog = [.. Original, .. Expansion];
+
     internal static bool Has(this T traits, T trait) => (traits & trait) != 0;
 
     internal static T Generate(int seed, HumanAttributes attributes)
     {
         var random = new Random(seed ^ 0x4E414D45);
-        // Shuffle so the first entries have no advantage when the four slots fill.
-        Span<int> order = stackalloc int[Catalog.Count];
-        for (int i = 0; i < order.Length; i++)
-            order[i] = i;
-        random.Shuffle(order);
+        // Keep the seeded shuffle order while considering every compatible trait.
         T result = T.None;
-        int count = 0;
-        foreach (int index in order)
-        {
-            var entry = Catalog[index];
-            if (result.Has(entry.Opposite) || random.NextDouble() >= entry.Chance(attributes))
-                continue;
-            result |= entry.Trait;
-            if (++count == 4)
-                break;
-        }
+        Roll(Original);
+        Roll(Expansion);
         return result;
+
+        void Roll(Definition[] pool)
+        {
+            Span<int> order = stackalloc int[pool.Length];
+            for (int i = 0; i < order.Length; i++)
+                order[i] = i;
+            random.Shuffle(order);
+            foreach (int index in order)
+            {
+                var entry = pool[index];
+                if (result.Has(entry.Opposite) || random.NextDouble() >= entry.Chance(attributes))
+                    continue;
+                result |= entry.Trait;
+            }
+        }
     }
 
     internal static double Productivity(this T traits, Kind action) => action switch

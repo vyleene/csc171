@@ -6,7 +6,7 @@ const SWAY_FPS := 0.5
 const SHARED_PALETTE := 0
 const MAX_ATLAS_SIZE := 2048
 # Keep the kind IDs aligned with VegetationDrawPlan.cs.
-enum Kind { GRASS, FORAGE, WOOD, DECOR, TREE, BRUSH, STONE }
+enum Kind { GRASS, FORAGE, WOOD, DECOR, TREE, BRUSH, STONE, ORE }
 
 # Same layout as region palettes: [sheet, min height, max height, weight, scale].
 const STONES := [
@@ -17,6 +17,9 @@ const STONES := [
 const FALLEN_WOOD := [
 	[preload("res://assets/resource/wood/res_wood_logs_4x4.svg"), 0.20, 0.32, 75, 1.0],
 	[preload("res://assets/resource/wood/res_wood_trunks_4x4.svg"), 0.32, 0.50, 25, 1.0],
+]
+const ORES := [
+	[preload("res://assets/resource/ore/res_ore_4x4.svg"), 0.90, 1.15, 100, 1.0],
 ]
 
 class Prop:
@@ -34,6 +37,7 @@ var _palettes: Dictionary[Vector2i, Array] = {}
 
 func _init(definitions: Array[Dictionary]) -> void:
 	_add_palette(Kind.STONE, SHARED_PALETTE, STONES, false)
+	_add_palette(Kind.ORE, SHARED_PALETTE, ORES, false, true)
 	_add_palette(Kind.WOOD, SHARED_PALETTE, FALLEN_WOOD, false)
 	for region_type in range(definitions.size()):
 		var settings := definitions[region_type]

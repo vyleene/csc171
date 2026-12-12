@@ -2,9 +2,9 @@
 
 [ext_resource type="FontFile" path="res://assets/ui/black-chancery.ttf" id="1"]
 
-[ext_resource type="Texture2D" path="res://assets/ui/frame.png" id="frame"]
-[ext_resource type="Texture2D" path="res://assets/ui/honey.png" id="honey"]
-[ext_resource type="Texture2D" path="res://assets/ui/pine.png" id="pine"]
+[ext_resource type="Texture2D" path="res://assets/ui/frame.svg" id="frame"]
+[ext_resource type="Texture2D" path="res://assets/ui/honey.svg" id="honey"]
+[ext_resource type="Texture2D" path="res://assets/ui/pine.svg" id="pine"]
 
 [sub_resource type="SystemFont" id="SystemFont_display"]
 font_names = PackedStringArray("Georgia", "Liberation Serif", "Noto Serif")

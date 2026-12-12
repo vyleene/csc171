@@ -45,6 +45,9 @@ internal sealed partial class HumanAgent
         _random = new(seed);
         Attributes = attributes ?? HumanAttributes.Generate(seed);
         Traits = traits ?? HumanTraits.Generate(seed, Attributes);
+        Inventory = Traits.Has(HumanTrait.PackRat)
+            ? new(HumanInventory.BaseFood + 4, HumanInventory.BaseWood + 4, HumanInventory.BaseStone + 2)
+            : new();
         if (Traits.Has(HumanTrait.Lucky))
             _luck = new Random(seed ^ 0x4C55434B);
         int maximum = 100 + (Traits.Has(HumanTrait.BigGuy) ? 20 : Traits.Has(HumanTrait.Tiny) ? -15 : 0)
@@ -83,12 +86,14 @@ internal sealed partial class HumanAgent
     private readonly Random _luck;
     internal HumanTrait Traits { get; }
     internal double Stamina { get; }
+    internal double TravelStamina => Traits.Has(HumanTrait.PackRat) && Inventory.ExtraLoad ? Stamina / 1.2 : Stamina;
+    internal bool SecondChanceSpent { get; private set; }
     internal double MaximumAge { get; }
     internal float Pace => Life.Pace * (Traits.Has(HumanTrait.LightningFast) ? 1.4f : Traits.Has(HumanTrait.Sluggish) ? 0.75f : 1);
     internal float BodyScale => Traits.Has(HumanTrait.BigGuy) ? 1.25f : Traits.Has(HumanTrait.Tiny) ? 0.8f : 1;
     internal HumanSkills Skills { get; }
     internal HumanNeeds Needs { get; }
-    internal HumanInventory Inventory { get; } = new();
+    internal HumanInventory Inventory { get; }
     internal HumanMemory Memory { get; }
     internal int Id { get; }
     internal long PopulationId { get; }
@@ -146,7 +151,7 @@ internal sealed partial class HumanAgent
         double distance = Motion.Advance(delta);
         if (_active != null)
             _active.Distance += distance;
-        Needs.Advance(delta, distance, Stamina, Life.Stage);
+        Needs.Advance(delta, distance, TravelStamina, Life.Stage);
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else if (!IsIndoors)
@@ -161,7 +166,9 @@ internal sealed partial class HumanAgent
     {
         if (!CanBeHunted)
             return false;
-        Needs.HP.Damage(damage * (Traits.Has(HumanTrait.IronBody) ? 0.75 : 1));
+        double amount = damage * (Traits.Has(HumanTrait.IronBody) ? 0.75 : 1);
+        if (Needs.HP.Damage(amount, spareOnFatalHit: Traits.Has(HumanTrait.SecondChance) && !SecondChanceSpent))
+            SecondChanceSpent = true;
         if (Needs.Health == 0)
             Die(HumanDeath.Predation);
         return true;

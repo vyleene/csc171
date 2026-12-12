@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cysvmh0c8ayh3"
-path="res://.godot/imported/frame.png-9671cf69952750673daa10046231c287.ctex"
+uid="uid://0nq3glta5y7m"
+path="res://.godot/imported/honey.svg-8416f39e9adbcef2792d911ff5161d86.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/frame.png"
-dest_files=["res://.godot/imported/frame.png-9671cf69952750673daa10046231c287.ctex"]
+source_file="res://assets/ui/honey.svg"
+dest_files=["res://.godot/imported/honey.svg-8416f39e9adbcef2792d911ff5161d86.ctex"]
 
 [params]
 
@@ -38,3 +38,6 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
+svg/scale=1.0
+editor/scale_with_editor_scale=false
+editor/convert_colors_with_editor_theme=false

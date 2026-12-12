@@ -20,14 +20,46 @@ internal sealed class HumanMemory(double recallSeconds = 120)
     internal IReadOnlyCollection<HumanOutcome> Outcomes => _outcomes;
 
     internal void Observe(HumanResource resource, Vector2I cell, bool available)
+        => Remember(resource, cell, available, Now);
+
+    private void Remember(HumanResource resource, Vector2I cell, bool available, double at)
     {
         var sites = _resources[(int)resource];
         if (!sites.Remove(cell) && !available)
             return;
         if (sites.Count == 24)
             sites.RemoveAt(0);
-        sites.Add(cell, (Now, available));
+        sites.Add(cell, (at, available));
     }
+
+    internal void ForgetResources()
+    {
+        foreach (var sites in _resources)
+            sites.Clear();
+    }
+
+    internal void ShareLocations(HumanMemory listener)
+    {
+        // Personal clocks start at birth. Transfer the sighting's age so a
+        // repeated story cannot refresh old news or override newer observations.
+        for (int i = 0; i < _resources.Length; i++)
+        {
+            var sites = _resources[i];
+            for (int j = sites.Count - 1; j >= 0; j--)
+            {
+                var (cell, sighting) = sites.GetAt(j);
+                double age = Now - sighting.At;
+                if (!sighting.Available || age > recallSeconds || age > listener.RecallWindow)
+                    continue;
+                double at = listener.Now - age;
+                if (!listener._resources[i].TryGetValue(cell, out var known) || known.At < at)
+                    listener.Remember((HumanResource)i, cell, true, at);
+                break;
+            }
+        }
+    }
+
+    private double RecallWindow => recallSeconds;
 
     internal bool Remembers(HumanResource resource, Vector2I cell) =>
         _resources[(int)resource].TryGetValue(cell, out var site) && site.Available && Now - site.At <= recallSeconds;

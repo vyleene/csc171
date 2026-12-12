@@ -10,14 +10,14 @@ namespace Kinfield.Regions;
 internal sealed partial class VegetationKernel
 {
     // Keep the kind IDs and packed record layout aligned with draw_props.gd and prop_catalog.gd.
-    private enum PropKind { Grass, Forage, Wood, Decor, Tree, Brush, Stone }
+    private enum PropKind { Grass, Forage, Wood, Decor, Tree, Brush, Stone, Ore }
     private const int SharedPalette = 0;
     private readonly record struct VisualProp(Vector2 Height, int Weight, int Frames, bool Animated);
     private VisualProp[,][] _visuals = new VisualProp[0, 0][];
 
     internal void ConfigurePalettes(Godot.Collections.Array<Godot.Collections.Dictionary> palettes, int regionCount)
     {
-        _visuals = new VisualProp[(int)PropKind.Stone + 1, regionCount][];
+        _visuals = new VisualProp[(int)PropKind.Ore + 1, regionCount][];
         foreach (var palette in palettes)
         {
             var entries = palette["props"].AsGodotArray();
@@ -39,6 +39,7 @@ internal sealed partial class VegetationKernel
     internal float[] BuildChunkPlan(Vector2I chunk, byte[] cells, bool fullDetail)
     {
         using var canopyRng = new Rng { Seed = TextSeed($"vegetation:{chunk.X},{chunk.Y}:{_seed}") };
+        using var oreRng = new Rng();
         using var grassRng = fullDetail ? new Rng { Seed = SeedHash(new Vector3I(chunk.X, chunk.Y, _patchSeed)) } : null;
         using var detailRng = fullDetail ? new Rng() : null;
         using var coverNoise = fullDetail ? new FastNoiseLite
@@ -61,6 +62,14 @@ internal sealed partial class VegetationKernel
                 int local = localRow + x;
                 int regionType = cells[local];
                 byte flags = _placements[index];
+                if (flags == Ore)
+                {
+                    oreRng.Seed = SeedHash(new Vector2I(index, _patchSeed));
+                    int frame = (int)_ores[index] * 4 + oreRng.RandiRange(0, 3);
+                    AddProp(plan, local, PropKind.Ore, SharedPalette, Palette(PropKind.Ore, SharedPalette),
+                        oreRng, choice: 0, fixedFrame: frame);
+                    continue;
+                }
                 // A falling tree is already harvested in the simulation, but still needs a sprite.
                 bool hideHarvest = _harvested.Contains(index) && !_fallStartedAt.ContainsKey(index);
                 if (!fullDetail)
@@ -137,7 +146,7 @@ internal sealed partial class VegetationKernel
     }
 
     private static void AddProp(List<float> plan, int cell, PropKind kind, int palette, VisualProp[] props, Rng rng,
-        int choice = -1, float sizeScale = 1f)
+        int choice = -1, float sizeScale = 1f, int fixedFrame = -1)
     {
         if (choice < 0)
         {
@@ -150,10 +159,12 @@ internal sealed partial class VegetationKernel
             }
         }
         var prop = props[choice];
-        int frame = rng.RandiRange(0, prop.Frames - 1);
+        int frame = fixedFrame >= 0 ? fixedFrame : rng.RandiRange(0, prop.Frames - 1);
         float height = rng.RandfRange(prop.Height.X, prop.Height.Y) * sizeScale;
         float progress = prop.Animated ? rng.Randf() : 0;
         float spread = kind is PropKind.Grass or PropKind.Decor ? 0.27f : 0.16f;
+        if (kind == PropKind.Ore)
+            spread = 0.06f;
         float jitterX = rng.RandfRange(-spread, spread);
         float jitterY = rng.RandfRange(-spread, spread);
         plan.Add(cell);

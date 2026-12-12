@@ -1,0 +1,90 @@
+[gd_resource type="Theme" format=3]
+
+[ext_resource type="FontFile" path="res://assets/ui/hud/fieldtype.fnt" id="font"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/cliff.svg" id="cliff"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/stone.svg" id="stone"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/moss.svg" id="moss"]
+[ext_resource type="Texture2D" path="res://assets/ui/hud/ember.svg" id="ember"]
+
+[sub_resource type="StyleBoxTexture" id="cliff"]
+texture = ExtResource("cliff")
+texture_margin_left = 10.0
+content_margin_left = 14.0
+texture_margin_right = 10.0
+content_margin_right = 14.0
+texture_margin_top = 10.0
+content_margin_top = 14.0
+texture_margin_bottom = 10.0
+content_margin_bottom = 14.0
+
+[sub_resource type="StyleBoxTexture" id="stone"]
+texture = ExtResource("stone")
+texture_margin_left = 10.0
+content_margin_left = 5.0
+texture_margin_right = 10.0
+content_margin_right = 5.0
+texture_margin_top = 10.0
+content_margin_top = 5.0
+texture_margin_bottom = 10.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxTexture" id="moss"]
+texture = ExtResource("moss")
+texture_margin_left = 10.0
+content_margin_left = 5.0
+texture_margin_right = 10.0
+content_margin_right = 5.0
+texture_margin_top = 10.0
+content_margin_top = 5.0
+texture_margin_bottom = 10.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxTexture" id="ember"]
+texture = ExtResource("ember")
+texture_margin_left = 10.0
+content_margin_left = 5.0
+texture_margin_right = 10.0
+content_margin_right = 5.0
+texture_margin_top = 10.0
+content_margin_top = 5.0
+texture_margin_bottom = 10.0
+content_margin_bottom = 5.0
+
+[sub_resource type="StyleBoxEmpty" id="blank"]
+
+[sub_resource type="StyleBoxFlat" id="inset"]
+bg_color = Color(0.125, 0.1, 0.21, 1)
+content_margin_left = 6.0
+content_margin_right = 6.0
+
+[resource]
+default_font = ExtResource("font")
+default_font_size = 16
+Button/styles/normal = SubResource("stone")
+Button/styles/hover = SubResource("moss")
+Button/styles/pressed = SubResource("ember")
+Button/styles/hover_pressed = SubResource("ember")
+Bare/base_type = &"Button"
+Bare/styles/normal = SubResource("blank")
+Bare/styles/hover = SubResource("blank")
+Bare/styles/pressed = SubResource("blank")
+Bare/styles/hover_pressed = SubResource("blank")
+Button/colors/font_color = Color(1, 0.96, 0.82, 1)
+Button/colors/font_pressed_color = Color(1, 1, 0.93, 1)
+Tree/colors/title_button_color = Color(1, 0.85, 0.48, 1)
+Label/colors/font_color = Color(1, 0.96, 0.87, 1)
+Tree/colors/font_color = Color(1, 0.96, 0.87, 1)
+TooltipLabel/colors/font_color = Color(1, 0.96, 0.87, 1)
+Heading/base_type = &"Label"
+Heading/colors/font_color = Color(1, 0.85, 0.48, 1)
+Panel/styles/panel = SubResource("cliff")
+PanelContainer/styles/panel = SubResource("cliff")
+Tree/styles/panel = SubResource("inset")
+Tree/styles/title_button_normal = SubResource("stone")
+Tree/styles/title_button_hover = SubResource("stone")
+Tree/styles/title_button_pressed = SubResource("stone")
+Tree/constants/v_separation = 5
+TooltipPanel/styles/panel = SubResource("cliff")
+Sign/base_type = &"Label"
+Sign/styles/normal = SubResource("stone")
+Sign/colors/font_color = Color(1, 0.94, 0.69, 1)

@@ -23,6 +23,7 @@ internal sealed partial class HumanAgent
     private readonly List<HumanAgent> _neighbors = [];
     private long _socialScan = 1;
     private double _nextScan;
+    private double _nextStory;
 
     private bool CanPause => !IsIndoors && !HasThreat && Death == HumanDeath.None && Needs.Fatigue < Urgent;
     private bool CanGreet => !IsIndoors && !HasThreat && Death == HumanDeath.None && Needs.Hunger < Urgent
@@ -120,8 +121,7 @@ internal sealed partial class HumanAgent
         if (Memory.Now < _nextScan)
             return;
         _nextScan = Memory.Now + 0.5;
-        // Each iteration only changes this pair's bond, so neighbor order is
-        // immaterial here. Utility choices still request ID order.
+        // The scan uses the local spatial index. Utility choices request ID order.
         _world.FindNearby(Motion.Position, 4, _neighbors, ordered: false);
         bool canGreet = CanGreet;
         var stage = Life.Stage;
@@ -140,8 +140,8 @@ internal sealed partial class HumanAgent
             var reciprocal = other.RelationshipWith(this);
             if (!GreetingDue(bond, Memory.Now, childhood) || !GreetingDue(reciprocal, other.Memory.Now, childhood))
                 continue;
-            Greet(bond, Memory.Now, childhood);
-            other.Greet(reciprocal, other.Memory.Now, childhood);
+            Greet(other, bond, childhood);
+            other.Greet(this, reciprocal, childhood);
         }
         _socialScan = nextScan;
     }
@@ -150,12 +150,21 @@ internal sealed partial class HumanAgent
         ((childhood && bond.ChildhoodGreetings < 2) || bond.LastGreeted < bond.EncounterStart)
         && now - bond.LastGreeted >= 3;
 
-    private void Greet(Relationship bond, double now, bool childhood)
+    private void Greet(HumanAgent listener, Relationship bond, bool childhood)
     {
-        bond.LastGreeted = now;
+        bond.LastGreeted = Memory.Now;
         bond.Greetings++;
         if (childhood)
             bond.ChildhoodGreetings++;
         bond.Affinity = Math.Min(1, bond.Affinity + Attributes.GreetingGain);
+        if (Traits.Has(HumanTrait.Mentor))
+            Skills.Teach(listener.Skills);
+        if (Traits.Has(HumanTrait.LivingMap))
+            Memory.ShareLocations(listener.Memory);
+        if (Traits.Has(HumanTrait.Storyteller) && listener.Memory.Now >= listener._nextStory)
+        {
+            listener.Needs.Rest(0.08);
+            listener._nextStory = listener.Memory.Now + 10;
+        }
     }
 }

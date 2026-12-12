@@ -44,10 +44,19 @@ public partial class HumanWorldCheck : Node
                 AddChild(hud);
                 hud.Call("bind_population", chunks);
                 hud.Call("show_traits", info);
+                var profile = hud.GetNode<Control>("Traits");
+                Check(profile.GetNode<TextureRect>("Contents/Header/Portrait").Texture != null
+                    && profile.GetNode<Label>("Contents/Header/Info/Action").Text.Length > 0
+                    && !profile.GetNode<Control>("Contents/Rows").Visible
+                    && !profile.GetNode<Control>("Contents/Skills").Visible,
+                    "Profile did not open in its compact view.");
+                Check(profile.GetNode<Label>("Contents/Vitals/HP/Value").Text
+                    == $"{Math.Ceiling(founder.Needs.HP.Current)}/{founder.Needs.HP.Maximum}",
+                    "Profile health does not match the selected human.");
                 using var names = info["traits"].AsGodotDictionary();
                 Check(info["max_hp"].AsInt32() == founder.Needs.HP.Maximum
-                    && names.Count == System.Numerics.BitOperations.PopCount((uint)founder.Traits)
-                    && hud.GetNode("Traits/Contents/Named").GetChildCount() == Math.Max(1, names.Count),
+                    && names.Count == System.Numerics.BitOperations.PopCount((ulong)founder.Traits)
+                    && hud.GetNode("Traits/Contents/TraitScroll/Named").GetChildCount() == Math.Max(1, names.Count),
                     "The named trait panel does not match the selected human.");
                 var skillRows = hud.GetNode("Traits/Contents/Skills");
                 Check(skillRows.GetChildCount() == 10 && skillRows.GetChild<Label>(1).Text == "0",
@@ -163,6 +172,28 @@ public partial class HumanWorldCheck : Node
                 && Mathf.IsEqualApprox(Find(small).SpeedScale, 0.75f),
                 "Trait size or movement rate was lost in the sprite layer.");
 
+            var tile = normal.Motion.Search().Within(6).ToArray().First(cell => !world.Environment.HasTraffic(cell));
+            var compatible = HumanTraits.Catalog.Where(t => t.Opposite == HumanTrait.None)
+                .Aggregate(HumanTrait.LivingMap | HumanTrait.TeamPlayer, (traits, entry) => traits | entry.Trait);
+            var guide = new HumanAgent(world.Environment, tile, 73, traits: compatible);
+            var inspector = GD.Load<PackedScene>("res://ui/human_profile.tscn").Instantiate();
+            AddChild(inspector);
+            using var guideInfo = world.InspectTraits(guide.Motion.Position);
+            inspector.Call("display", guideInfo);
+            var scroll = inspector.GetNode<ScrollContainer>("Contents/TraitScroll");
+            var named = scroll.GetNode<VBoxContainer>("Named");
+            var badges = named.GetChildren().Cast<Button>().ToArray();
+            Check(scroll.CustomMinimumSize.Y > 0 && scroll.CustomMinimumSize.Y < named.GetCombinedMinimumSize().Y,
+                "A long trait list should scroll inside the compact profile.");
+            Check(badges.Length == System.Numerics.BitOperations.PopCount((ulong)compatible)
+                && badges.Any(b => b.Text == "Living Map")
+                && badges.All(b => b.Icon != null && b.TooltipText.Length > 10), "Expansion traits missing from profile.");
+            var chance = badges.Single(b => b.Text == "Second Chance");
+            guide.TryTakePredatorHit(100);
+            inspector.Call("refresh", world);
+            Check(chance.Text.Contains("used"), "Second Chance did not refresh after use.");
+            inspector.QueueFree();
+
             double previousAge = founder.Life.Age;
             main.Call("generate_world", "kinfield", size);
             var replacement = chunks.GetHumans();
@@ -206,6 +237,7 @@ public partial class HumanWorldCheck : Node
         bool sawIndoorVisit = false;
         bool sawWater = false, sawWeed = false;
         HumanVillage funded = null;
+        bool suppliedBuilder = false;
         const double delta = 1.0 / 60;
         // Allow 30 simulated minutes for the seeded villagers to finish all tiers.
         // This is a rendering check, including the time spent fleeing and raising families.
@@ -235,6 +267,16 @@ public partial class HumanWorldCheck : Node
             funded ??= world.Environment.Villages.FirstOrDefault(village => village.Homes.Count(home => home.Complete) >= 4);
             if (funded != null)
             {
+                // A lone founder can age out mid-project. Supply one additional
+                // builder for the funded tiers, still requiring every stage.
+                if (!suppliedBuilder && world.Environment.Humans.Count(h => h.Village == funded
+                    && h.Death == HumanDeath.None && h.Life.Stage == HumanStage.Adult) < 2
+                    && !world.Environment.HasTraffic(funded.Stockpile))
+                {
+                    _ = new HumanAgent(world.Environment, funded.Stockpile, 171, origin: EntryOrigin.Placement,
+                        attributes: HumanAttributes.Neutral, traits: HumanTrait.None) { Village = funded };
+                    suppliedBuilder = true;
+                }
                 funded.Shared.StoreFood(funded.Shared.FoodCapacity - funded.Shared.Food);
                 var shortage = funded.Shortfall;
                 funded.Shared.Wood += shortage.X;

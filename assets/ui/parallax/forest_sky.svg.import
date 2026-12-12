@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://07j07tpoi70x"
-path="res://.godot/imported/forest_mid.png-c935e15ba3fff047d36497197c664979.ctex"
+uid="uid://dfdyypqgadwew"
+path="res://.godot/imported/forest_sky.svg-321bed903e00354635c506d9e90d907e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/parallax/forest_mid.png"
-dest_files=["res://.godot/imported/forest_mid.png-c935e15ba3fff047d36497197c664979.ctex"]
+source_file="res://assets/ui/parallax/forest_sky.svg"
+dest_files=["res://.godot/imported/forest_sky.svg-321bed903e00354635c506d9e90d907e.ctex"]
 
 [params]
 
@@ -38,3 +38,6 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
+svg/scale=1.0
+editor/scale_with_editor_scale=false
+editor/convert_colors_with_editor_theme=false

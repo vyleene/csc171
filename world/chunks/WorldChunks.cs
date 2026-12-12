@@ -52,6 +52,8 @@ public sealed partial class WorldChunks : RefCounted
 
     public WorldAnimals GetAnimals() => _animals;
     public WorldHumans GetHumans() => _humans;
+    public string GetOreAt(Vector2I cell) => _vegetation.OreAt(cell);
+    public string TakeOre(Vector2I cell) => _vegetation.TakeOre(cell);
     public Godot.Collections.Array<Profile> GetPopulationCensus() => Population?.Snapshot() ?? [];
     public int GetPopulationRevision() => Population?.Events.Count ?? 0;
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://0nq3glta5y7m"
-path="res://.godot/imported/honey.png-33413d2540269f10ddf513cdc3fc0434.ctex"
+uid="uid://dwtfrmox7wi6x"
+path="res://.godot/imported/forest_long.svg-9c1e4249e9dea4397bc00e1c6cedfadc.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/honey.png"
-dest_files=["res://.godot/imported/honey.png-33413d2540269f10ddf513cdc3fc0434.ctex"]
+source_file="res://assets/ui/parallax/forest_long.svg"
+dest_files=["res://.godot/imported/forest_long.svg-9c1e4249e9dea4397bc00e1c6cedfadc.ctex"]
 
 [params]
 
@@ -38,3 +38,6 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
+svg/scale=1.0
+editor/scale_with_editor_scale=false
+editor/convert_colors_with_editor_theme=false

@@ -148,7 +148,7 @@ internal sealed partial class HumanAgent
     private void AddRoutine(List<Plan> options, HumanReachability search, HumanAgent guardian)
     {
         if (Needs.Fatigue >= RestAt)
-            options.Add(new(Kind.Rest, Motion.Tile, Needs.Fatigue, 3));
+            options.Add(new(Kind.Rest, Motion.Tile, Needs.Fatigue, Traits.Has(HumanTrait.Catnapper) ? 1.5 : 3));
         if (guardian != null)
         {
             const double reach = 1.45 * 1.45;
@@ -324,7 +324,8 @@ internal sealed partial class HumanAgent
 
         void FindResource(HumanResource resource, Kind action, double score)
         {
-            var local = search.Within(18);
+            int range = resource == HumanResource.Food && Traits.Has(HumanTrait.BerryNose) ? 26 : 18;
+            var local = search.Within(range);
             if (_resume is { } goal && goal.Kind == resource && Memory.Now <= goal.Until && ResourceOpen(goal.Tile))
             {
                 var stand = FindStand(local, goal.Tile);
@@ -339,7 +340,7 @@ internal sealed partial class HumanAgent
                     Add(distant, goal.Tile);
                     return;
                 }
-                local = search.Within(18);
+                local = search.Within(range);
             }
             foreach (var cell in local)
             {
@@ -473,7 +474,7 @@ internal sealed partial class HumanAgent
         double distance = Motion.Position.DistanceTo(HumanMotion.Anchor(home.Access));
         if (Needs.Fatigue >= HomeRestAt && Needs.Hunger < 0.70)
         {
-            double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), Stamina);
+            double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), TravelStamina);
             int budget = Math.Clamp((int)Math.Floor((0.88 - Needs.Fatigue) / stepFatigue), 0, 10);
             if (distance <= budget * Math.Sqrt(2) && search.Within(budget).Contains(home.Access))
                 options.Add(new(Kind.ShelterRest, home.Access, Needs.Fatigue + 0.20 - distance * 0.018)
