@@ -61,7 +61,7 @@ internal sealed partial class HumanAgent
 
     private bool CanOffer(HumanAgent other, bool starting) => other != this && Life.Stage == HumanStage.Adult
         && CanPause && Needs.Hunger < 0.45 && Inventory.Food > HandoffReserve(other)
-        && other.CanPause && other.Inventory.HasFoodSpace && other.Needs.Hunger >= 0.60
+        && other.CanPause && other.Inventory.HasFoodSpace && other.Needs.Hunger >= (IsDependent(other) ? 0.60 : Attributes.NeighborHunger)
         && other.Motion.AtAnchor && Motion.Position.DistanceSquaredTo(other.Motion.Position) <= 1.5 * 1.5
         && (!starting || other.Action is null or Kind.Idle or Kind.Roam or Kind.FollowGuardian);
 
@@ -69,6 +69,7 @@ internal sealed partial class HumanAgent
     {
         if (Life.Stage != HumanStage.Adult || !CanPause || Needs.Hunger >= 0.45 || Inventory.Food == 0)
             return false;
+        int firstOffer = options.Count;
         bool feeding = false;
         _world.FindNearby(Motion.Position, 1.5f, _neighbors);
         foreach (var recipient in _neighbors)
@@ -78,14 +79,22 @@ internal sealed partial class HumanAgent
             double affinity = AffinityWith(recipient);
             bool dependent = IsDependent(recipient);
             bool unfed = recipient.Inventory.Food == 0;
+            // Once a hungry dependent without food is in reach, reserve this
+            // handoff for care regardless of the order neighbors were scanned.
+            if (!feeding && dependent && unfed)
+            {
+                options.RemoveRange(firstOffer, options.Count - firstOffer);
+                feeding = true;
+            }
+            if (feeding && !(dependent && unfed))
+                continue;
             double surplus = Inventory.Food - HumanVillage.FoodReserve;
             double score = dependent && recipient.Needs.Hunger >= Urgent && Needs.Fatigue < RestAt ? 0.95
                 : dependent && unfed ? 0.80
                 : 0.75 * recipient.Needs.Hunger * (0.65 + 0.35 * (dependent ? 1 : affinity)) * Math.Min(1, 0.7 + 0.15 * surplus);
             if (!dependent)
-                score *= Traits.Sharing;
+                score *= Attributes.Sharing * (Traits.Has(HumanTrait.Kindhearted) ? 1.3 : Traits.Has(HumanTrait.Greedy) ? 0.65 : 1);
             options.Add(new(Kind.OfferFood, recipient.Motion.Tile, score) { Recipient = recipient });
-            feeding |= dependent && unfed;
         }
         return feeding;
     }
@@ -147,6 +156,6 @@ internal sealed partial class HumanAgent
         bond.Greetings++;
         if (childhood)
             bond.ChildhoodGreetings++;
-        bond.Affinity = Math.Min(1, bond.Affinity + Traits.GreetingGain);
+        bond.Affinity = Math.Min(1, bond.Affinity + Attributes.GreetingGain);
     }
 }

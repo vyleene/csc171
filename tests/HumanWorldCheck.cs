@@ -38,15 +38,28 @@ public partial class HumanWorldCheck : Node
             {
                 Check(info["id"].AsInt64() == founder.PopulationId, "Trait inspection returned the wrong human.");
                 using var scores = info["scores"].AsGodotDictionary();
-                Check(scores.Count == 8 && scores["Curiosity"].AsInt32() == founder.Traits.Curiosity,
+                Check(scores.Count == 12 && scores["Curiosity"].AsInt32() == founder.Attributes.Curiosity,
                     "Trait inspection lost scores.");
                 var hud = GD.Load<PackedScene>("res://ui/world_hud.tscn").Instantiate();
                 AddChild(hud);
+                hud.Call("bind_population", chunks);
                 hud.Call("show_traits", info);
-                Check(hud.GetNode("Traits/Contents/Rows").GetChildCount() == 16, "Missing trait labels or values.");
+                using var names = info["traits"].AsGodotDictionary();
+                Check(info["max_hp"].AsInt32() == founder.Needs.HP.Maximum
+                    && names.Count == System.Numerics.BitOperations.PopCount((uint)founder.Traits)
+                    && hud.GetNode("Traits/Contents/Named").GetChildCount() == Math.Max(1, names.Count),
+                    "The named trait panel does not match the selected human.");
+                var skillRows = hud.GetNode("Traits/Contents/Skills");
+                Check(skillRows.GetChildCount() == 10 && skillRows.GetChild<Label>(1).Text == "0",
+                    "A founder did not start with five untrained skills.");
+                founder.Skills.Practice(HumanActionKind.Gather, founder.Attributes);
+                hud.Call("_refresh_skills");
+                Check(skillRows.GetChild<Label>(1).Text == founder.Skills[HumanSkill.Gathering].ToString(),
+                    "Skill values did not refresh for the selected human.");
+                Check(hud.GetNode("Traits/Contents/Rows").GetChildCount() == 24, "Missing trait labels or values.");
                 using var empty = world.InspectTraits(new(-1000, -1000));
                 hud.Call("show_traits", empty);
-                Check(!hud.GetNode<Control>("Traits").Visible, "Empty terrain did not dismiss traits.");
+                Check(!hud.GetNode<Control>("Traits").Visible, "Empty terrain did not dismiss attributes.");
                 hud.QueueFree();
             }
             var sprite = Find(founder);
@@ -134,6 +147,21 @@ public partial class HumanWorldCheck : Node
             int last = beforeDeath["count"].AsInt32() - 1;
             Check(beforeDeath["ids"].AsInt32Array()[last] == elder.Id && afterDeath["ids"].AsInt32Array()[last] == newcomer.Id,
                 "Reusing packing buffers changed an earlier snapshot.");
+
+            var normal = new HumanAgent(world.Environment, spawns[0], 70, traits: HumanTrait.None);
+            var large = new HumanAgent(world.Environment, spawns[0], 71,
+                traits: HumanTrait.BigGuy | HumanTrait.LightningFast);
+            var small = new HumanAgent(world.Environment, spawns[0], 72,
+                traits: HumanTrait.Tiny | HumanTrait.Sluggish);
+            var target = large.Motion.Search().Within(1)[1];
+            foreach (var actor in new[] { large, small })
+                Check(actor.Motion.Travel(target, actor.Pace, actor.Motion.Search()), "Trait movement fixture failed.");
+            layer.Call("sync", world.GetRenderState(), tileSize);
+            Check(Mathf.IsEqualApprox(Find(large).Scale.X, Find(normal).Scale.X * 1.25f)
+                && Mathf.IsEqualApprox(Find(small).Scale.X, Find(normal).Scale.X * 0.8f)
+                && Mathf.IsEqualApprox(Find(large).SpeedScale, 1.4f)
+                && Mathf.IsEqualApprox(Find(small).SpeedScale, 0.75f),
+                "Trait size or movement rate was lost in the sprite layer.");
 
             double previousAge = founder.Life.Age;
             main.Call("generate_world", "kinfield", size);

@@ -9,7 +9,7 @@ internal enum HumanActionStatus { Success, Failure, Cancelled }
 internal readonly record struct HumanOutcome(HumanActionKind Action, HumanActionStatus Status, Vector2I Target,
     double EndedAt, double Duration, double Distance, int InventoryDelta, double AttemptFatigue);
 
-internal sealed class HumanMemory
+internal sealed class HumanMemory(double recallSeconds = 120)
 {
     private readonly OrderedDictionary<Vector2I, (double At, bool Available)>[] _resources = [new(), new(), new()];
     private readonly OrderedDictionary<int, (double At, Vector2 Position)> _threats = new();
@@ -30,14 +30,14 @@ internal sealed class HumanMemory
     }
 
     internal bool Remembers(HumanResource resource, Vector2I cell) =>
-        _resources[(int)resource].TryGetValue(cell, out var site) && site.Available && Now - site.At <= 120;
+        _resources[(int)resource].TryGetValue(cell, out var site) && site.Available && Now - site.At <= recallSeconds;
 
     internal IEnumerable<Vector2I> Remembered(HumanResource resource, Vector2I origin, int limit)
     {
         foreach (var (cell, site) in _resources[(int)resource])
         {
             var offset = (cell - origin).Abs();
-            if (site.Available && Now - site.At <= 120 && Math.Max(offset.X, offset.Y) <= limit && !IsBlocked(cell))
+            if (site.Available && Now - site.At <= recallSeconds && Math.Max(offset.X, offset.Y) <= limit && !IsBlocked(cell))
                 yield return cell;
         }
     }

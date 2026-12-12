@@ -18,7 +18,7 @@ internal sealed partial class HumanAgent
     internal bool IsIndoors => _active?.Inside == true;
     internal (Vector2I Cell, int Frame)? ChoppingTree =>
         _active is { Phase: Phase.Work, Plan.Kind: Kind.Chop } state
-            ? (state.Plan.Site.Value, Math.Clamp((int)(16 * state.PhaseTime * Traits.WorkRate(Kind.Chop)
+            ? (state.Plan.Site.Value, Math.Clamp((int)(16 * state.PhaseTime * state.WorkRate
                 / state.Plan.Duration), 0, 15))
             : null;
 
@@ -37,6 +37,7 @@ internal sealed partial class HumanAgent
         internal bool Inside;
         internal bool FacingLeft;
         internal bool Repelled;
+        internal double WorkRate = 1;
         internal double Elapsed;
         internal double PhaseTime;
         internal double Distance;
@@ -90,7 +91,7 @@ internal sealed partial class HumanAgent
             return;
         }
         state.Phase = Phase.Move;
-        float pace = Life.Pace * (plan.Kind == Kind.Flee ? 1.6f : 1);
+        float pace = Pace * (plan.Kind == Kind.Flee ? 1.6f : 1);
         if (!Motion.Travel(plan.Target, pace, search))
             Finish(Status.Failure);
     }
@@ -127,7 +128,7 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.Rest)
             Needs.Rest(0.22 * Math.Min(delta, Math.Max(0, plan.Duration - state.PhaseTime + delta)));
-        if (state.PhaseTime * Traits.WorkRate(plan.Kind) < plan.Duration)
+        if (state.PhaseTime * state.WorkRate < plan.Duration)
             return null;
         return Commit(state) ? Status.Success : Status.Failure;
     }
@@ -144,10 +145,10 @@ internal sealed partial class HumanAgent
             // Frame six is the first full extension. Finish recovery even if the animal leaves.
             if (state.Elapsed >= 6.0 / 16)
             {
-                if (!_world.RepelPredator(target.Id, Motion.Position, Traits.StrikeDamage))
+                if (!_world.RepelPredator(target.Id, Motion.Position, Attributes.StrikeDamage))
                     return Status.Failure;
                 state.Repelled = true;
-                state.AttemptFatigue = 0.12 / Traits.Stamina;
+                state.AttemptFatigue = 0.12 / Stamina;
                 Needs.Fatigue = Math.Min(1, Needs.Fatigue + state.AttemptFatigue);
                 _fightRetryAt = Memory.Now + 4;
             }
@@ -155,9 +156,13 @@ internal sealed partial class HumanAgent
         return state.Elapsed >= state.Plan.Duration ? Status.Success : null;
     }
 
+    private double WorkRate(Kind action) =>
+        Attributes.WorkRate(action) * Skills.WorkRate(action) * Traits.Productivity(action);
+
     private void BeginWork(ActionState state)
     {
         state.Phase = Phase.Work;
+        state.WorkRate = WorkRate(state.Plan.Kind);
         state.PhaseTime = 0;
         var plan = state.Plan;
         if (plan.Home == null && !((plan.Kind is Kind.StockpileDeposit or Kind.StockpileWithdraw)
@@ -185,15 +190,22 @@ internal sealed partial class HumanAgent
             Memory.Observe(resource, site, false);
             if (string.IsNullOrEmpty(item))
                 return false;
+            bool bonus = _luck?.Next(5) == 0 && (resource switch
+            {
+                HumanResource.Food => Inventory.CanStoreFood(2),
+                HumanResource.Wood => Inventory.HasWoodSpace(2),
+                _ => Inventory.Stone + 2 <= Inventory.StoneCapacity,
+            });
+            state.InventoryDelta = bonus ? 2 : 1;
             if (resource == HumanResource.Food)
-                Inventory.StoreFood(1);
+                Inventory.StoreFood(state.InventoryDelta);
             else if (resource == HumanResource.Wood)
-                Inventory.Wood++;
-            else
-                Inventory.Stone++;
-            if (resource == HumanResource.Wood)
+            {
+                Inventory.Wood += state.InventoryDelta;
                 ClearWorksite(site, resource);
-            state.InventoryDelta = 1;
+            }
+            else
+                Inventory.Stone += state.InventoryDelta;
             return true;
         }
         switch (plan.Kind)
@@ -296,13 +308,13 @@ internal sealed partial class HumanAgent
         state.Target = HumanMotion.Cell(prey);
         if (state.Phase == Phase.Work)
         {
-            if (state.PhaseTime < 8.0 / 12)
+            if (state.PhaseTime * state.WorkRate < 8.0 / 12)
                 return null;
             if (!Motion.CanContact(Motion.Position, prey, 1.5))
                 return Status.Failure;
             if (tame)
                 return _world.AdoptPrey(state.Plan.Prey, pasture) ? Status.Success : Status.Failure;
-            switch (_world.StrikePrey(state.Plan.Prey, Motion.Position, Traits.StrikeDamage))
+            switch (_world.StrikePrey(state.Plan.Prey, Motion.Position, Attributes.StrikeDamage))
             {
                 case HuntResult.Miss:
                     return Status.Failure;
@@ -321,11 +333,10 @@ internal sealed partial class HumanAgent
         {
             Motion.Cancel();
             double cost = state.AttemptFatigue == 0 ? 0.10 : 0.03;
-            double fatigue = Math.Min(1 - Needs.Fatigue, cost / Traits.Stamina);
+            double fatigue = Math.Min(1 - Needs.Fatigue, cost / Stamina);
             state.AttemptFatigue += fatigue;
             Needs.Fatigue += fatigue;
-            state.Phase = Phase.Work;
-            state.PhaseTime = 0;
+            BeginWork(state);
             return null;
         }
         bool pursuing = state.Elapsed >= 0.65;
@@ -334,7 +345,7 @@ internal sealed partial class HumanAgent
             return null;
         Motion.Cancel();
         var search = Motion.Search();
-        if (Approach(prey, search) is not { } destination || !Motion.Travel(destination, Life.Pace * (pursuing ? 2.3f : 1), search))
+        if (Approach(prey, search) is not { } destination || !Motion.Travel(destination, Pace * (pursuing ? 2.3f : 1), search))
             return Status.Failure;
         state.Approach = approach;
         return null;
@@ -398,6 +409,8 @@ internal sealed partial class HumanAgent
             _roamHeading = state.Origin.DirectionTo(Motion.Position);
         if (status != Status.Success)
             Motion.Cancel();
+        if (status == Status.Success)
+            Skills.Practice(plan.Kind, Attributes);
         Memory.Record(new(plan.Kind, status, state.Target, Memory.Now, state.Elapsed,
             state.Distance, state.InventoryDelta, state.AttemptFatigue));
     }

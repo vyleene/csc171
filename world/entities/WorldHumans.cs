@@ -148,7 +148,7 @@ public sealed partial class WorldHumans : RefCounted
         {
             if (human.Death != HumanDeath.None || human.IsIndoors)
                 continue;
-            var center = human.Motion.Position + Vector2.Up * 0.25f;
+            var center = human.Motion.Position + Vector2.Up * (0.25f * human.BodyScale);
             float distance = point.DistanceSquaredTo(center);
             if (distance >= best)
                 continue;
@@ -157,18 +157,40 @@ public sealed partial class WorldHumans : RefCounted
         }
         if (closest == null)
             return new();
-        var traits = closest.Traits;
+        var attributes = closest.Attributes;
+        Batch traits = new();
+        foreach (var entry in HumanTraits.Catalog)
+            if (closest.Traits.Has(entry.Trait))
+                traits[entry.Name] = new Batch { ["rarity"] = entry.Rarity.ToString(), ["effect"] = entry.Effect };
         return new()
         {
             ["id"] = closest.PopulationId,
+            ["index"] = closest.Id,
+            ["traits"] = traits,
+            ["max_hp"] = closest.Needs.HP.Maximum,
+            ["skills"] = InspectSkills(closest.Id),
             ["scores"] = new Batch
             {
-                [nameof(traits.Curiosity)] = traits.Curiosity, [nameof(traits.Endurance)] = traits.Endurance,
-                [nameof(traits.Strength)] = traits.Strength, [nameof(traits.Intelligence)] = traits.Intelligence,
-                [nameof(traits.Sociability)] = traits.Sociability, [nameof(traits.Generosity)] = traits.Generosity,
-                [nameof(traits.Courage)] = traits.Courage, [nameof(traits.Diligence)] = traits.Diligence,
+                [nameof(attributes.Curiosity)] = attributes.Curiosity, [nameof(attributes.Endurance)] = attributes.Endurance,
+                [nameof(attributes.Strength)] = attributes.Strength, [nameof(attributes.Intelligence)] = attributes.Intelligence,
+                [nameof(attributes.Sociability)] = attributes.Sociability, [nameof(attributes.Generosity)] = attributes.Generosity,
+                [nameof(attributes.Recall)] = attributes.Recall, [nameof(attributes.Vitality)] = attributes.Vitality,
+                [nameof(attributes.Dexterity)] = attributes.Dexterity, [nameof(attributes.Empathy)] = attributes.Empathy,
+                [nameof(attributes.Courage)] = attributes.Courage, [nameof(attributes.Diligence)] = attributes.Diligence,
             },
         };
+    }
+
+    // Human IDs index the append-only roster for the lifetime of this world.
+    public Batch InspectSkills(int index)
+    {
+        if ((uint)index >= _environment.Humans.Count || _environment.Humans[index].Death != HumanDeath.None)
+            return new();
+        var skills = _environment.Humans[index].Skills;
+        var scores = new Batch();
+        foreach (var skill in Enum.GetValues<HumanSkill>())
+            scores[skill.ToString()] = skills[skill];
+        return scores;
     }
 
     public Batch GetRenderState()
@@ -209,9 +231,14 @@ public sealed partial class WorldHumans : RefCounted
                 facesLeft = fight.Left;
                 actionFrame = fight.Frame + 1;
             }
-            // Low 3 bits: art; next 5: clip; bit 8: facing left; upper bits: action frame + 1.
+            // Bits 0–8: art, clip and facing. Bits 9–13: action frame + 1.
+            // Bits 14–15: body size. Bits 16–17: locomotion animation rate.
+            int size = human.Traits.Has(HumanTrait.BigGuy) ? 1 : human.Traits.Has(HumanTrait.Tiny) ? 2 : 0;
+            int speed = !human.Motion.IsMoving ? 0 : human.Traits.Has(HumanTrait.LightningFast) ? 1
+                : human.Traits.Has(HumanTrait.Sluggish) ? 2 : 0;
             _renderPoses[count] = HumanEntityProfile.ArtId(stage, human.Female)
-                | ((int)Clip(human, stage) << 3) | (facesLeft ? 256 : 0) | (actionFrame << 9);
+                | ((int)Clip(human, stage) << 3) | (facesLeft ? 256 : 0) | (actionFrame << 9)
+                | (size << 14) | (speed << 16);
             count++;
         }
         // Godot copies these buffers into packed arrays; count excludes spare capacity.

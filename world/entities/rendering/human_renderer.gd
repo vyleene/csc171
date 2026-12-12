@@ -9,7 +9,10 @@ const ART_MASK := 7
 const CLIP_MASK := 31
 const FLIP_MASK := 256
 const ACTION_FRAME_SHIFT := 9
-const POSE_MASK := (1 << ACTION_FRAME_SHIFT) - 1
+const SIZE_MASK := 3 << 14
+const POSE_MASK := ((1 << ACTION_FRAME_SHIFT) - 1) | SIZE_MASK
+const BODY_SCALE := [1.0, 1.25, 0.8]
+const TRAVEL_RATE := [1.0, 1.4, 0.75]
 
 var _sprites: Dictionary[int, HumanSprite] = {}
 var _art: Dictionary[int, HumanArt] = {}
@@ -77,7 +80,7 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 	for index in count:
 		var id := ids[index]
 		var pose := poses[index] & POSE_MASK
-		var action_frame := (poses[index] >> ACTION_FRAME_SHIFT) - 1
+		var action_frame := ((poses[index] >> ACTION_FRAME_SHIFT) & 31) - 1
 		var position := positions[index] * tile_size
 		var sprite: HumanSprite = _sprites.get(id)
 		if sprite == null or sprite.pose != pose or resized:
@@ -85,7 +88,7 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 			if sprite == null:
 				continue
 		HealthBar.sync(sprite, health[index], tile_size)
-		var speed := 0.0 if action_frame >= 0 else animation_speed
+		var speed: float = 0.0 if action_frame >= 0 else animation_speed * TRAVEL_RATE[(poses[index] >> 16) & 3]
 		if sprite.speed_scale != speed:
 			sprite.speed_scale = speed
 		if action_frame >= 0 and sprite.frame != action_frame:
@@ -114,8 +117,8 @@ func _apply_pose(sprite: HumanSprite, id: int, pose: int, profiles: Dictionary, 
 		add_child(sprite)
 	if changed & ART_MASK:
 		sprite.sprite_frames = art.frames
-	if changed & ART_MASK or resized:
-		sprite.scale = Vector2.ONE * (art.scale_in_tiles * _tile_size)
+	if changed & (ART_MASK | SIZE_MASK) or resized:
+		sprite.scale = Vector2.ONE * (art.scale_in_tiles * _tile_size * BODY_SCALE[(pose & SIZE_MASK) >> 14])
 	if changed & FLIP_MASK:
 		sprite.flip_h = (pose & FLIP_MASK) != 0
 	if changed & (ART_MASK | (CLIP_MASK << 3)):

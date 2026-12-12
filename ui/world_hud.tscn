@@ -153,10 +153,33 @@ theme_override_constants/separation = 8
 layout_mode = 2
 theme_override_font_sizes/font_size = 19
 
+[node name="Named" type="GridContainer" parent="Traits/Contents"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 14
+
+[node name="TraitTitle" type="Label" parent="Traits/Contents"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Attributes"
+
 [node name="Rows" type="GridContainer" parent="Traits/Contents"]
 layout_mode = 2
-theme_override_constants/h_separation = 24
-columns = 2
+theme_override_constants/h_separation = 15
+columns = 4
+
+[node name="SkillTitle" type="Label" parent="Traits/Contents"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Learned skills"
+
+[node name="Skills" type="GridContainer" parent="Traits/Contents"]
+layout_mode = 2
+theme_override_constants/h_separation = 15
+columns = 4
+
+[node name="SkillRefresh" type="Timer" parent="Traits"]
+wait_time = 0.5
 
 [node name="Hint" type="Label" parent="Traits/Contents"]
 layout_mode = 2

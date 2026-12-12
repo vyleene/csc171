@@ -69,18 +69,59 @@ Adult villagers who volunteer for food work can water growing wheat and pull wee
 
 ![Watering and weeding animations](./docs/farm-work.gif)
 
-### Human traits
+### Named traits and attributes
 
-With no placement tool selected, **right-click a human** to see their population ID and eight lifetime scores. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
+With no placement tool selected, **right-click a human** to see their population ID, maximum HP, named traits, twelve attributes and five learned skills. Hover over a name for its effect. Skill scores refresh every half second while the panel is open. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
 
-Founders, placed humans and newborns each roll their own [traits](./agents/humans/HumanTraits.cs) from a separate seeded random stream. Scores range from 0 to 100, centered on 50 with a standard deviation near 15. Parents pass down no scores. The current system uses no genetic algorithm.
+Founders, placed humans and newborns each roll their own [attributes](./agents/humans/HumanAttributes.cs) from a separate seeded random stream. Scores range from 0 to 100, centered on 50 with a standard deviation near 15. Parents pass down no scores. The current system uses no genetic algorithm.
 
 - **Curiosity** encourages exploration and foraging. **Endurance** reduces fatigue from travel and hunting and contributes to leadership stamina.
 - **Strength** speeds up physical work. **Intelligence** speeds up axe crafting and influences farming and construction choices.
 - **Sociability** affects how quickly greetings build affinity. **Generosity** encourages sharing surplus food and contributing to the stockpile.
 - **Courage** favors hunting and taming. **Diligence** favors productive work, including farming and livestock care.
+- **Recall** sets how long resource locations stay in memory (90–150 simulation seconds). **Vitality** affects healing when well fed (0.15–0.25 HP per second) after the existing recovery delay.
+- **Dexterity** changes the speed of planting, weeding, harvesting and axe crafting by up to 10 percentage points. **Empathy** changes when a villager offers surplus food to neighbors, from 52% hunger at maximum empathy to 68% at minimum. Dependent care keeps its original threshold.
 
-Preferences adjust eligible task scores by at most 25%. Escape, urgent food priorities and guardian handoffs retain their own rules. Run the behavioral checks with `godot --headless res://tests/HumanSimulationCheck.tscn` after building.
+### Named trait rolls
+
+Each human receives **zero to four** permanent [named traits](./agents/humans/HumanTraits.cs). Each roll starts at 9% for common, 6% for uncommon or 3% for rare. The relevant attribute score or average scales that chance from 0.25× to 1.75×. For example, Strength 90 and Vitality 90 give Big Guy a 9.6% chance when considered. Lucky always uses the neutral chance. The order is shuffled, opposite traits exclude each other, and the rolls stop after four successes. The same seed and attributes reproduce the same traits. No parent scores, traits or skills are inherited.
+
+| Traits | Effects |
+| --- | --- |
+| Big Guy / Tiny | +25% sprite size and +20 HP / −20% size and −15 HP. Both use the same tile footprint. |
+| Lightning Fast / Sluggish | +40% / −25% walking, running and pursuit speed. Movement animations match the pace. |
+| Iron Body / Frail | −25% predator damage / −25 maximum HP. HP changes add to a base of 100. |
+| Glutton / Small Appetite | +35% / −25% hunger growth. |
+| Brave / Coward | Can defend at 55% health instead of 65% / flees sooner and avoids fighting. |
+| Kindhearted / Greedy | +30% voluntary food sharing priority / −35% sharing and −20% discretionary deposit priority. |
+| Workaholic / Lazy | +15% discretionary work priority / −15% work and +15% leisure priority. |
+| Adventurous / Homebody | Leisure search reaches 20 steps / searches within five steps and favors the human's assigned home. Family visits have their own range. |
+| Tireless | 40% less exertion fatigue. |
+| Regenerative | Double normal healing after the recovery delay. |
+| Genius | 50% more skill experience. |
+| Natural Leader | Adds 0.12 to the leadership score of eligible adults. |
+| Green Thumb | 25% faster crop work. |
+| Beast Friend | 25% faster livestock handling. |
+| Long-Lived | Maximum age increases from 90 to 117 years. |
+| Lucky | Successful food, wood or stone gathering has a 20% chance of one extra item if it fits. |
+
+### Learned skills
+
+[Skills](./agents/humans/HumanSkills.cs) start at zero for every human, including newborns. Completing a relevant action earns 2–4 points according to Intelligence and Diligence. A neutral learner earns 3 points. Partial points accumulate. Each skill caps at 100, giving up to 15% faster work in that field. Travel, emergency decisions and pursuit timing stay independent of skill.
+
+| Skill | Practice |
+| --- | --- |
+| Gathering | Forage for food or collect stone |
+| Woodcraft | Gather wood, chop trees or craft axes |
+| Farming | Till, plant, water, weed or harvest |
+| Construction | Build structures or pastures |
+| Husbandry | Tame, feed or harvest livestock |
+
+Work speed bonuses from attributes, traits and skills multiply. A human with Beast Friend and 100 Husbandry handles livestock at 1.25 × 1.15 = 1.4375 times the base rate. Taming gets this bonus once the handler reaches the animal. Farmers also account for their work speed when deciding whether they can water or weed before a crop ripens.
+
+Base attributes adjust eligible task scores by at most 25%. Named traits can further modify discretionary decisions. A fed, rested guardian gives an eligible hungry dependent without food priority over voluntary sharing and optional work. Emergency food and escape rules still apply.
+
+After building, run `godot --headless res://tests/HumanSimulationCheck.tscn` to check human behavior. The [trait checks](./tests/HumanTraitChecks.cs) sample 32,768 seeded humans, report how many received zero through four traits, and test effects in controlled scenarios.
 
 ### Human simulation stress test
 

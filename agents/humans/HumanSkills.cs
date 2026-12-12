@@ -1,0 +1,37 @@
+using System;
+using Kind = Kinfield.People.HumanActionKind;
+
+namespace Kinfield.People;
+
+internal enum HumanSkill { Gathering, Woodcraft, Farming, Construction, Husbandry }
+
+// Half-hundredths preserve the exact 1.5x Genius bonus even on odd gains.
+internal sealed class HumanSkills(bool genius = false)
+{
+    private const int UnitsPerPoint = 200;
+    private const int Maximum = 100 * UnitsPerPoint;
+    private readonly int[] _practice = new int[(int)HumanSkill.Husbandry + 1];
+
+    internal int this[HumanSkill skill] => _practice[(int)skill] / UnitsPerPoint;
+
+    private static HumanSkill? SkillFor(Kind action) => action switch
+    {
+        Kind.Gather or Kind.GatherStone => HumanSkill.Gathering,
+        Kind.GatherWood or Kind.Chop or Kind.CraftAxe => HumanSkill.Woodcraft,
+        Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest => HumanSkill.Farming,
+        Kind.BuildStructure or Kind.BuildPasture => HumanSkill.Construction,
+        Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock => HumanSkill.Husbandry,
+        _ => null,
+    };
+
+    internal void Practice(Kind action, HumanAttributes attributes)
+    {
+        if (SkillFor(action) is not { } skill)
+            return;
+        ref int points = ref _practice[(int)skill];
+        points = Math.Min(Maximum, points + (200 + attributes.Intelligence + attributes.Diligence) * (genius ? 3 : 2));
+    }
+
+    internal double WorkRate(Kind action) => SkillFor(action) is { } skill
+        ? 1 + 0.15 * _practice[(int)skill] / Maximum : 1;
+}

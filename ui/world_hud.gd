@@ -22,6 +22,28 @@ var _entity_group := ButtonGroup.new()
 var _selection: Dictionary = {}
 var _population_world: WorldChunks
 var _population_revision := -1
+var _inspected_index := -1
+var _skill_labels: Dictionary = {}
+
+const SCORE_HINTS := {
+	"Curiosity": "Encourages exploration and foraging.",
+	"Endurance": "Reduces fatigue from travel and exertion.",
+	"Strength": "Speeds up heavy work and improves strike damage.",
+	"Intelligence": "Helps with crafting and learning skills.",
+	"Sociability": "Builds affinity faster through greetings.",
+	"Generosity": "Encourages sharing surplus food and supplies.",
+	"Courage": "Influences caution around predators, hunting and taming.",
+	"Diligence": "Encourages productive work and skill growth.",
+	"Recall": "Remembers resource sites for 90 to 150 seconds.",
+	"Vitality": "Improves healing while well fed.",
+	"Dexterity": "Speeds up crafting, planting, weeding and harvesting.",
+	"Empathy": "Encourages offering food to neighbors earlier.",
+	"Gathering": "Practice gathering food and stone.",
+	"Woodcraft": "Practice collecting wood, chopping trees and crafting axes.",
+	"Construction": "Practice building structures and pastures.",
+	"Farming": "Practice tilling, planting, watering, weeding and harvesting.",
+	"Husbandry": "Practice taming, feeding and harvesting livestock.",
+}
 
 
 func _ready() -> void:
@@ -29,6 +51,7 @@ func _ready() -> void:
 	for index in columns.size():
 		_population_table.set_column_title(index, columns[index])
 		_population_table.set_column_expand_ratio(index, 6 if index == 0 else 2)
+	$Traits/SkillRefresh.timeout.connect(_refresh_skills)
 	_population_button.toggled.connect(_toggle_population)
 	_population_timer.timeout.connect(_refresh_population)
 	$PopulationPanel/Contents/Export.pressed.connect(_export_population)
@@ -44,24 +67,68 @@ func _ready() -> void:
 
 
 func show_traits(person: Dictionary) -> void:
+	$Traits/SkillRefresh.stop()
+	_skill_labels.clear()
 	$Traits.visible = not person.is_empty()
 	if person.is_empty():
 		return
-	var rows: GridContainer = $Traits/Contents/Rows
+	_inspected_index = person.index
+	$Traits/Contents/Title.text = "Human #%d    ·    %d max HP" % [person.id, person.max_hp]
+	var named: GridContainer = $Traits/Contents/Named
+	for child in named.get_children():
+		named.remove_child(child)
+		child.queue_free()
+	var colors := {"Common": "dde4cb", "Uncommon": "89dcb8", "Rare": "f6cf87"}
+	if person.traits.is_empty():
+		var empty := Label.new()
+		empty.text = "No named traits"
+		empty.add_theme_font_size_override("font_size", 15)
+		named.add_child(empty)
+	for key in person.traits:
+		var entry: Dictionary = person.traits[key]
+		var label := Label.new()
+		label.text = key
+		label.modulate = Color(colors[entry.rarity])
+		label.tooltip_text = "%s · %s" % [entry.rarity, entry.effect]
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+		label.add_theme_font_size_override("font_size", 16)
+		named.add_child(label)
+	$Traits.reset_size()
+	_fill_scores($Traits/Contents/Rows, person.scores, false)
+	_fill_scores($Traits/Contents/Skills, person.skills, true)
+	$Traits/SkillRefresh.start()
+
+
+func _refresh_skills() -> void:
+	if _population_world == null:
+		return
+	var skills: Dictionary = _population_world.GetHumans().InspectSkills(_inspected_index)
+	if skills.is_empty():
+		show_traits({})
+		return
+	for key in _skill_labels:
+		_skill_labels[key].text = str(skills[key])
+
+
+func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool) -> void:
 	for child in rows.get_children():
 		rows.remove_child(child)
 		child.queue_free()
-	$Traits/Contents/Title.text = "Human #%d" % person.id
-	for trait_name: String in person.scores:
+	for trait_name: String in scores:
 		var title := Label.new()
 		title.text = trait_name
+		title.tooltip_text = SCORE_HINTS.get(trait_name, "")
+		title.mouse_filter = Control.MOUSE_FILTER_PASS
 		title.add_theme_font_size_override("font_size", 16)
 		rows.add_child(title)
 		var value := Label.new()
-		value.text = str(person.scores[trait_name])
+		value.text = str(scores[trait_name])
+		value.custom_minimum_size.x = 32
+		if learned:
+			_skill_labels[trait_name] = value
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		value.add_theme_font_size_override("font_size", 16)
-		value.modulate = Color("f6cf87")
+		value.modulate = Color("ade1bc") if learned else Color("f6cf87")
 		rows.add_child(value)
 
 

@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Godot;
 using Kind = Kinfield.People.HumanActionKind;
 
@@ -15,7 +17,8 @@ internal sealed partial class HumanAgent
     private HumanSighting? FightTarget()
     {
         if (_world.RepelPredator == null || Life.Stage != HumanStage.Adult || Memory.Now < _fightRetryAt
-            || Needs.Health < 0.65 || Needs.Fatigue >= Urgent || Needs.Hunger >= Urgent)
+            || Traits.Has(HumanTrait.Coward) || Needs.Health < (Traits.Has(HumanTrait.Brave) ? 0.55 : 0.65)
+            || Needs.Fatigue >= Urgent || Needs.Hunger >= Urgent)
             return null;
 
         HumanSighting? nearest = null;
@@ -70,9 +73,13 @@ internal sealed partial class HumanAgent
         int members = 0;
         if (group != null)
         {
-            var residents = _world.Humans.Where(other => other.Village == group && other.Death == HumanDeath.None).ToArray();
-            members = residents.Length;
-            group.UpdatePriority(residents, Memory.Now);
+            _neighbors.Clear();
+            var humans = _world.Humans;
+            for (int i = 0; i < humans.Count; i++)
+                if (humans[i] is { Death: HumanDeath.None } other && other.Village == group)
+                    _neighbors.Add(other);
+            members = _neighbors.Count;
+            group.UpdatePriority(CollectionsMarshal.AsSpan(_neighbors), Memory.Now);
         }
         bool work = group is { Specialization: true } && Life.Stage == HumanStage.Adult
             && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt
@@ -90,14 +97,21 @@ internal sealed partial class HumanAgent
             AddFarming(options, search, group, volunteerFood);
             AddLivestock(options, search, group, volunteerFood, work);
         }
-        // Routine, guardian and emergency decisions retain their own scoring rules.
-        if (Needs.Hunger < Urgent && Needs.Fatigue < Urgent)
-            for (int i = firstTask; i < options.Count; i++)
-                options[i].Score *= Traits.Preference(options[i].Kind);
-
-        bool canFeedDependent = AddFoodOffers(options);
         if (work)
-            WeighWork(options, group, demand, members, canFeedDependent);
+            WeighWork(options, group, demand, members, firstTask);
+
+        int endTask = options.Count;
+        bool canFeedDependent = AddFoodOffers(options);
+        // Apply preferences once to both personal and village motivation. Keep
+        // discretionary tasks below an available dependent handoff (0.80).
+        if (Needs.Hunger < Urgent && Needs.Fatigue < Urgent)
+            for (int i = firstTask; i < endTask; i++)
+            {
+                var task = options[i];
+                task.Score *= TaskPreference(task.Kind);
+                if (canFeedDependent && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
+                    task.Score = Math.Min(task.Score, 0.79);
+            }
 
         if (Needs.Hunger >= Urgent && options.Any(UrgentFood))
         {
@@ -115,6 +129,17 @@ internal sealed partial class HumanAgent
                 plan.Score = score;
             }
         }
+    }
+
+    private double TaskPreference(Kind kind)
+    {
+        double score = Attributes.Preference(kind);
+        if (kind is Kind.Eat or Kind.Rest or Kind.ShelterRest or Kind.StockpileWithdraw
+            or Kind.HomeWithdraw || Needs.Hunger >= GatherAt || Needs.Fatigue >= RestAt)
+            return score;
+        if (kind == Kind.StockpileDeposit && Traits.Has(HumanTrait.Greedy))
+            score *= 0.8;
+        return score * (Traits.Has(HumanTrait.Workaholic) ? 1.15 : Traits.Has(HumanTrait.Lazy) ? 0.85 : 1);
     }
 
     private static bool UrgentFood(Plan option) => option.Kind is Kind.Gather or Kind.Eat or Kind.Harvest or Kind.HarvestLivestock
@@ -147,7 +172,9 @@ internal sealed partial class HumanAgent
         }
 
         bool leisure = Needs.Hunger < GatherAt;
-        int steps = Needs.Hunger >= 0.70 ? 8 : 16;
+        bool explore = leisure && Traits.Has(HumanTrait.Adventurous);
+        bool stayClose = leisure && Traits.Has(HumanTrait.Homebody);
+        int steps = explore ? 20 : stayClose ? 5 : Needs.Hunger >= 0.70 ? 8 : 16;
         if (leisure && FamilyHome is { } visit && Motion.Position.DistanceSquaredTo(HumanMotion.Anchor(visit)) > 4)
         {
             foreach (var cell in search.Within(18)[1..])
@@ -161,38 +188,59 @@ internal sealed partial class HumanAgent
         }
         var cells = search.Within(steps)[1..];
         Vector2I? roam = null;
-        if (leisure && Village is { } group)
+        if (leisure && !explore && Village is { } group)
         {
-            var home = group.Homes.FirstOrDefault(site => site.Complete)?.Access ?? group.Stockpile;
+            var home = stayClose && Home is { Complete: true } assigned ? assigned.Access
+                : group.Homes.FirstOrDefault(site => site.Complete)?.Access ?? group.Stockpile;
             double best = Motion.Position.DistanceSquaredTo(HumanMotion.Anchor(home));
-            List<Vector2I> local = [];
+            // At most 13 grid points lie within two tiles of an entrance.
+            Span<Vector2I> local = stackalloc Vector2I[13];
+            int count = 0;
             foreach (var cell in cells)
             {
                 if (!RoamTargetOpen(cell) || _world.HasTraffic(cell, this))
                     continue;
                 double distance = (cell - home).LengthSquared();
-                if (distance <= 4)
-                    local.Add(cell);
+                if (distance <= (stayClose ? 2 : 4))
+                    local[count++] = cell;
                 if (distance < best)
                 {
                     best = distance;
                     roam = cell;
                 }
             }
-            if (local.Count > 0)
-                roam = RoamTarget(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(local));
+            if (count > 0)
+                roam = RoamTarget(local[..count]);
         }
         roam ??= RoamTarget(cells);
         if (roam is { } targetTile)
         {
-            double curiosity = Needs.Hunger < Urgent ? Traits.Preference(Kind.Roam) : 1;
+            double curiosity = Needs.Hunger < Urgent ? Attributes.Preference(Kind.Roam) : 1;
+            if (leisure && Traits.Has(HumanTrait.Lazy))
+                curiosity *= 1.15;
             options.Add(new(Kind.Roam, targetTile, 0.28 * curiosity * (1 - Needs.Fatigue)));
         }
     }
 
     private Vector2I? RoamTarget(ReadOnlySpan<Vector2I> cells)
     {
-        List<(Vector2I Cell, double Score)> ranked = [];
+        if (cells.IsEmpty)
+            return null;
+        var pool = ArrayPool<(Vector2I Cell, double Score)>.Shared;
+        var buffer = pool.Rent(cells.Length);
+        try
+        {
+            return RankRoamTargets(cells, buffer);
+        }
+        finally
+        {
+            pool.Return(buffer);
+        }
+    }
+
+    private Vector2I? RankRoamTargets(ReadOnlySpan<Vector2I> cells, Span<(Vector2I Cell, double Score)> ranked)
+    {
+        int used = 0;
         double best = double.NegativeInfinity;
         var position = Motion.Position;
         foreach (var cell in cells)
@@ -209,14 +257,13 @@ internal sealed partial class HumanAgent
                 score -= 6;
             best = Math.Max(best, score);
             if (score >= best - 1)
-                ranked.Add((cell, score));
+                ranked[used++] = (cell, score);
         }
         int count = 0;
-        var choices = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ranked);
-        foreach (var candidate in choices)
+        foreach (var candidate in ranked[..used])
             if (candidate.Score >= best - 1)
-                choices[count++] = candidate;
-        return count == 0 ? null : choices[_random.Next(count)].Cell;
+                ranked[count++] = candidate;
+        return count == 0 ? null : ranked[_random.Next(count)].Cell;
     }
 
     private bool RoamTargetOpen(Vector2I cell) => !_world.HasRoamTarget(cell) && !Memory.IsBlocked(cell);
@@ -426,7 +473,7 @@ internal sealed partial class HumanAgent
         double distance = Motion.Position.DistanceTo(HumanMotion.Anchor(home.Access));
         if (Needs.Fatigue >= HomeRestAt && Needs.Hunger < 0.70)
         {
-            double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), Traits.Stamina);
+            double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), Stamina);
             int budget = Math.Clamp((int)Math.Floor((0.88 - Needs.Fatigue) / stepFatigue), 0, 10);
             if (distance <= budget * Math.Sqrt(2) && search.Within(budget).Contains(home.Access))
                 options.Add(new(Kind.ShelterRest, home.Access, Needs.Fatigue + 0.20 - distance * 0.018)
@@ -489,10 +536,10 @@ internal sealed partial class HumanAgent
         return best;
     }
 
-    private void WeighWork(List<Plan> options, HumanVillage group, HumanVillage.Demand demand, int members, bool feeding)
+    private void WeighWork(List<Plan> options, HumanVillage group, HumanVillage.Demand demand, int members, int firstTask)
     {
         var shortage = group.Shortfall;
-        for (int index = 0; index < options.Count; index++)
+        for (int index = firstTask; index < options.Count; index++)
         {
             var plan = options[index];
             HumanWork? task = plan.Kind switch
@@ -521,12 +568,10 @@ internal sealed partial class HumanAgent
             bool building = preference is HumanWork.Construction or HumanWork.Materials;
             double weight = group.Beds > 0 && members >= group.Beds && building
                 && (preference == HumanWork.Construction || shortage != Vector2I.Zero) ? 0.50 : 0.34;
-            double aptitude = Traits.Preference(plan.Kind);
-            double ceiling = feeding && building ? 0.79 : 1;
             options[index] = plan with
             {
                 Group = group, Work = assignment,
-                Score = Math.Min(ceiling, plan.Score + weight * priority * aptitude * group.WorkPreference(preference)),
+                Score = plan.Score + weight * priority * group.WorkPreference(preference),
             };
         }
     }

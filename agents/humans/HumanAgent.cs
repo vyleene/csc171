@@ -39,11 +39,22 @@ internal sealed partial class HumanAgent
 
     internal HumanAgent(HumanEnvironment world, Vector2I start, int seed,
         double age = HumanLife.AdultAge, bool female = false, IReadOnlyList<HumanAgent> parents = null,
-        EntryOrigin origin = EntryOrigin.Founder, HumanTraits? traits = null)
+        EntryOrigin origin = EntryOrigin.Founder, HumanAttributes? attributes = null, HumanTrait? traits = null)
     {
         _world = world;
         _random = new(seed);
-        Traits = traits ?? HumanTraits.Generate(seed);
+        Attributes = attributes ?? HumanAttributes.Generate(seed);
+        Traits = traits ?? HumanTraits.Generate(seed, Attributes);
+        if (Traits.Has(HumanTrait.Lucky))
+            _luck = new Random(seed ^ 0x4C55434B);
+        int maximum = 100 + (Traits.Has(HumanTrait.BigGuy) ? 20 : Traits.Has(HumanTrait.Tiny) ? -15 : 0)
+            - (Traits.Has(HumanTrait.Frail) ? 25 : 0);
+        Needs = new(Attributes.HealingRate * (Traits.Has(HumanTrait.Regenerative) ? 2 : 1), maximum,
+            Traits.Has(HumanTrait.Glutton) ? 1.35 : Traits.Has(HumanTrait.SmallAppetite) ? 0.75 : 1);
+        Skills = new(Traits.Has(HumanTrait.Genius));
+        Stamina = Attributes.Stamina / (Traits.Has(HumanTrait.Tireless) ? 0.6 : 1);
+        MaximumAge = HumanLife.MaximumAge * (Traits.Has(HumanTrait.LongLived) ? 1.3 : 1);
+        Memory = new(Attributes.RecallSeconds);
         // Preserve the original hunger and movement stream across the trait migration.
         _random.NextDouble(); // formerly curiosity
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
@@ -66,12 +77,19 @@ internal sealed partial class HumanAgent
             world.Time, start, age, female, mother, father) ?? 0;
     }
 
-    internal HumanTraits Traits { get; }
+    internal HumanAttributes Attributes { get; }
     internal HumanLife Life { get; }
     internal HumanMotion Motion { get; }
-    internal HumanNeeds Needs { get; } = new();
+    private readonly Random _luck;
+    internal HumanTrait Traits { get; }
+    internal double Stamina { get; }
+    internal double MaximumAge { get; }
+    internal float Pace => Life.Pace * (Traits.Has(HumanTrait.LightningFast) ? 1.4f : Traits.Has(HumanTrait.Sluggish) ? 0.75f : 1);
+    internal float BodyScale => Traits.Has(HumanTrait.BigGuy) ? 1.25f : Traits.Has(HumanTrait.Tiny) ? 0.8f : 1;
+    internal HumanSkills Skills { get; }
+    internal HumanNeeds Needs { get; }
     internal HumanInventory Inventory { get; } = new();
-    internal HumanMemory Memory { get; } = new();
+    internal HumanMemory Memory { get; }
     internal int Id { get; }
     internal long PopulationId { get; }
     internal bool Female { get; }
@@ -105,7 +123,7 @@ internal sealed partial class HumanAgent
         Memory.Now += delta;
         var stage = Life.Stage;
         Life.Advance(delta);
-        if (Life.Age >= HumanLife.MaximumAge)
+        if (Life.Age >= MaximumAge)
         {
             Die(HumanDeath.OldAge);
             return;
@@ -128,7 +146,7 @@ internal sealed partial class HumanAgent
         double distance = Motion.Advance(delta);
         if (_active != null)
             _active.Distance += distance;
-        Needs.Advance(delta, distance, Traits.Stamina, Life.Stage);
+        Needs.Advance(delta, distance, Stamina, Life.Stage);
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else if (!IsIndoors)
@@ -143,7 +161,7 @@ internal sealed partial class HumanAgent
     {
         if (!CanBeHunted)
             return false;
-        Needs.HP.Damage(damage);
+        Needs.HP.Damage(damage * (Traits.Has(HumanTrait.IronBody) ? 0.75 : 1));
         if (Needs.Health == 0)
             Die(HumanDeath.Predation);
         return true;
@@ -184,7 +202,7 @@ internal sealed partial class HumanAgent
         // Adults give passing wildlife space without abandoning work at the edge of sight.
         if (Life.Stage == HumanStage.Adult && _threats.Count > 0)
         {
-            double caution = 3 - Traits.Courage / 100.0;
+            double caution = 3 - Attributes.Courage / 100.0 + (Traits.Has(HumanTrait.Coward) ? 1 : 0);
             for (int i = _threats.Count - 1; i >= 0; i--)
                 if (!_threats[i].PursuingHuman
                     && Motion.Position.DistanceSquaredTo(_threats[i].Position) > caution * caution)

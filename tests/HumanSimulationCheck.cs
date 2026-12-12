@@ -20,7 +20,10 @@ public partial class HumanSimulationCheck : Node
     {
         try
         {
-            CheckTraits();
+            CheckAttributes();
+            CheckNamedTraits();
+            CheckLearning();
+            HumanTraitChecks.Run();
             CheckMotion();
             CheckPopulationSpace();
             CheckRoamAndEscape();
@@ -51,11 +54,11 @@ public partial class HumanSimulationCheck : Node
         }
     }
 
-    private static void CheckTraits()
+    private static void CheckAttributes()
     {
-        var neutral = HumanTraits.Neutral;
-        var low = new HumanTraits(0, 0, 0, 0, 0, 0, 0, 0);
-        var high = new HumanTraits(100, 100, 100, 100, 100, 100, 100, 100);
+        var neutral = HumanAttributes.Neutral;
+        var low = new HumanAttributes(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        var high = new HumanAttributes(100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100);
         foreach (var action in Enum.GetValues<Kind>())
         {
             Near(neutral.Preference(action), 1, $"Neutral {action}");
@@ -64,14 +67,14 @@ public partial class HumanSimulationCheck : Node
                 $"Unbounded preference for {action}.");
         }
         const int samples = 4096;
-        var totals = new double[8];
-        var squares = new double[8];
+        var totals = new double[12];
+        var squares = new double[12];
         for (int seed = 0; seed < samples; seed++)
         {
-            var t = HumanTraits.Generate(seed);
-            Check(t == HumanTraits.Generate(seed), "Trait rolls changed on replay.");
+            var t = HumanAttributes.Generate(seed);
+            Check(t == HumanAttributes.Generate(seed), "Trait rolls changed on replay.");
             byte[] values = [t.Curiosity, t.Endurance, t.Strength, t.Intelligence,
-                t.Sociability, t.Generosity, t.Courage, t.Diligence];
+                t.Sociability, t.Generosity, t.Courage, t.Diligence, t.Recall, t.Vitality, t.Dexterity, t.Empathy];
             for (int i = 0; i < values.Length; i++)
             {
                 Check(values[i] <= 100, "Trait out of range.");
@@ -86,19 +89,21 @@ public partial class HumanSimulationCheck : Node
             Check(Math.Abs(mean - 50) < 1.5 && Math.Abs(deviation - 15) < 1.5, $"Trait distribution {i} drifted.");
         }
 
-        foreach (var traits in new[] { low, high })
+        foreach (var attributes in new[] { low, high })
         {
             var world = new HumanEnvironment(_ => true);
-            var parent = new HumanAgent(world, Vector2I.Zero, 22, traits: traits);
+            var parent = new HumanAgent(world, Vector2I.Zero, 22, traits: HumanTrait.None, attributes: attributes);
+            parent.Skills.Practice(Kind.Plant, attributes);
             var child = new HumanAgent(world, Vector2I.Right, 81, 0, parents: [parent]);
-            Check(child.Traits == HumanTraits.Generate(81), "A parent changed the newborn trait roll.");
+            Check(child.Skills[HumanSkill.Farming] == 0, "A newborn inherited practice.");
+            Check(child.Attributes == HumanAttributes.Generate(81), "A parent changed the newborn trait roll.");
             parent.Inventory.StoreFood(1);
             parent.Needs.Hunger = 0.95;
             parent.Advance(0.1);
             Check(parent.Action == Kind.Eat, "Personality displaced urgent food.");
             var danger = new Patch(cell => Math.Abs(cell.X) < 5 && cell.Y == 0)
                 { Threats = [new(1, HumanMotion.Anchor(Vector2I.Left))] };
-            var runner = new HumanAgent(danger.World, Vector2I.Zero, 42, traits: traits);
+            var runner = new HumanAgent(danger.World, Vector2I.Zero, 42, traits: HumanTrait.None, attributes: attributes);
             runner.Advance(0.1);
             Check(runner.Action == Kind.Flee, "Personality displaced escape.");
         }
@@ -106,7 +111,7 @@ public partial class HumanSimulationCheck : Node
         Kind? ChooseWithSurplus(byte generosity)
         {
             var world = new HumanEnvironment(InBounds);
-            var giver = new HumanAgent(world, Vector2I.Zero, 7, traits: neutral with { Generosity = generosity });
+            var giver = new HumanAgent(world, Vector2I.Zero, 7, traits: HumanTrait.None, attributes: neutral with { Generosity = generosity });
             var neighbor = new HumanAgent(world, Vector2I.Right, 8);
             giver.Inventory.StoreFood(2);
             neighbor.Needs.Hunger = 0.61;
@@ -119,7 +124,7 @@ public partial class HumanSimulationCheck : Node
         int CraftTicks(byte intelligence)
         {
             var human = new HumanAgent(new(cell => cell == Vector2I.Zero), Vector2I.Zero, 5,
-                traits: neutral with { Intelligence = intelligence });
+                traits: HumanTrait.None, attributes: neutral with { Intelligence = intelligence });
             human.Inventory.Wood = 2;
             human.Inventory.Stone = 3;
             for (int tick = 1; tick <= 100; tick++)
@@ -131,6 +136,117 @@ public partial class HumanSimulationCheck : Node
             throw new InvalidOperationException("Crafting stalled.");
         }
         Check(CraftTicks(100) < CraftTicks(0), "Intelligence did not affect crafting.");
+    }
+
+    private static void CheckNamedTraits()
+    {
+        var neutral = HumanAttributes.Neutral;
+        var strong = neutral with { Strength = 100, Vitality = 100 };
+        var weak = neutral with { Strength = 0, Vitality = 0 };
+        int bigStrong = 0, bigWeak = 0;
+        var seen = HumanTrait.None;
+        var counts = new HashSet<int>();
+        for (int seed = 0; seed < 4096; seed++)
+        {
+            var traits = HumanTraits.Generate(seed, neutral);
+            Check(traits == HumanTraits.Generate(seed, neutral), "Named traits changed on replay.");
+            seen |= traits;
+            int count = System.Numerics.BitOperations.PopCount((uint)traits);
+            Check(count <= 4, "Too many named traits.");
+            counts.Add(count);
+            foreach (var definition in HumanTraits.Catalog)
+                Check(!traits.Has(definition.Trait) || !traits.Has(definition.Opposite), "Incompatible traits.");
+            if (HumanTraits.Generate(seed, strong).Has(HumanTrait.BigGuy))
+                bigStrong++;
+            if (HumanTraits.Generate(seed, weak).Has(HumanTrait.BigGuy))
+                bigWeak++;
+        }
+        Check(counts.Count == 5 && HumanTraits.Catalog.Count == 24
+            && HumanTraits.Catalog.All(entry => seen.Has(entry.Trait)), "Unreachable trait or trait count.");
+        Check(bigStrong > bigWeak && bigWeak > 0 && bigStrong < 4096, "Attributes must bias the roll without forcing it.");
+
+        HumanAgent Make(HumanTrait traits) => new(new HumanEnvironment(InBounds), Vector2I.Zero, 9,
+            attributes: neutral, traits: traits);
+        var big = Make(HumanTrait.BigGuy | HumanTrait.LightningFast | HumanTrait.IronBody | HumanTrait.Tireless);
+        var tiny = Make(HumanTrait.Tiny | HumanTrait.Sluggish | HumanTrait.Frail);
+        Check(big.Needs.HP.Maximum == 120 && tiny.Needs.HP.Maximum == 60 && big.Attributes == tiny.Attributes,
+            "Physical traits changed base scores or used the wrong HP.");
+        Near(big.BodyScale, 1.25, "Big Guy scale");
+        Near(tiny.BodyScale, 0.8, "Tiny scale");
+        big.Advance(0.1);
+        tiny.Advance(0.1);
+        Near(big.Motion.Position.DistanceTo(HumanMotion.Anchor(Vector2I.Zero)), 0.112, "Fast travel");
+        Near(tiny.Motion.Position.DistanceTo(HumanMotion.Anchor(Vector2I.Zero)), 0.06, "Slow travel");
+        Near(big.Needs.Fatigue, 0.04 + 0.112 * 0.025 * 0.6, "Tireless exertion");
+        big.TryTakePredatorHit(20);
+        Near(big.Needs.HP.Current, 105, "Iron Body damage");
+        var genius = Make(HumanTrait.Genius | HumanTrait.LongLived);
+        genius.Skills.Practice(Kind.Till, neutral);
+        genius.Skills.Practice(Kind.Plant, neutral);
+        Check(genius.Skills[HumanSkill.Farming] == 9, "Genius learning rate");
+        Near(genius.MaximumAge, 117 * HumanLife.SecondsPerYear, "Long lifespan");
+        var child = new HumanAgent(new(InBounds), Vector2I.Zero, 81, 0, parents: [big, tiny]);
+        Check(child.Traits == HumanTraits.Generate(81, child.Attributes), "Traits depended on parents.");
+    }
+
+    private static void CheckLearning()
+    {
+        var neutral = HumanAttributes.Neutral;
+        foreach (byte score in new byte[] { 0, 50, 100 })
+        {
+            var world = new HumanEnvironment(InBounds);
+            var attributes = neutral with { Recall = score, Vitality = score, Dexterity = score, Empathy = score };
+            var human = new HumanAgent(world, Vector2I.Zero, 10, traits: HumanTrait.None, attributes: attributes);
+            human.Memory.Observe(Resource.Food, Vector2I.Right, true);
+            human.Memory.Now = 110;
+            Check(human.Memory.Remembers(Resource.Food, Vector2I.Right) == (score >= 50)
+                && human.Memory.Remembered(Resource.Food, Vector2I.Zero, 2).Any() == (score >= 50),
+                "Resource recall differed between direct lookup and search.");
+            human.Needs.HP.Damage(20);
+            human.Needs.Advance(8, 0, 1, HumanStage.Adult);
+            Near(human.Needs.HP.Current, 80, "Vitality bypassed the recovery delay");
+            human.Needs.Advance(10, 0, 1, HumanStage.Adult);
+            Near(human.Needs.HP.Current, 81.5 + score / 100.0, "Vitality recovery");
+            Near(attributes.WorkRate(Kind.Plant), 0.9 + score / 500.0, "Dexterity planting speed");
+
+            var neighbor = new HumanAgent(world, Vector2I.Right, 11);
+            neighbor.Needs.Hunger = 0.59;
+            human.Needs.Hunger = 0.1;
+            human.Inventory.StoreFood(3);
+            human.Advance(0.1);
+            Check((human.Action == Kind.OfferFood) == (score == 100), "Empathy did not affect early offers.");
+        }
+
+        var learner = new HumanSkills();
+        learner.Practice(Kind.Till, neutral);
+        Check(learner[HumanSkill.Farming] == 3 && learner[HumanSkill.Construction] == 0,
+            "Practice leaked into another skill.");
+        learner.Practice(Kind.Harvest, neutral with { Intelligence = 100, Diligence = 100 });
+        Check(learner[HumanSkill.Farming] == 7, "Learning aptitude did not increase skill gain.");
+        for (int i = 0; i < 100; i++)
+            learner.Practice(Kind.Plant, neutral);
+        Check(learner[HumanSkill.Farming] == 100, "Practice exceeded the skill cap.");
+        Near(learner.WorkRate(Kind.Weed), 1.15, "Farming bonus");
+        Near(learner.WorkRate(Kind.Flee), 1, "Practice affected escape");
+
+        int GatherTicks(bool experienced)
+        {
+            var patch = new Patch(cell => cell == Vector2I.Zero);
+            patch.Sites.Add((Resource.Food, Vector2I.Zero), "food_forage_berries");
+            var worker = new HumanAgent(patch.World, Vector2I.Zero, 9, traits: HumanTrait.None, attributes: neutral);
+            if (experienced)
+                for (int i = 0; i < 40; i++)
+                    worker.Skills.Practice(Kind.Gather, neutral);
+            worker.Needs.Hunger = 0.65;
+            for (int tick = 1; tick <= 120; tick++)
+            {
+                worker.Advance(1.0 / 60);
+                if (worker.Inventory.Food > 0)
+                    return tick;
+            }
+            throw new InvalidOperationException("Gathering did not complete.");
+        }
+        Check(GatherTicks(true) < GatherTicks(false), "Practice did not shorten the actual work phase.");
     }
 
     private static void CheckMotion()
@@ -165,7 +281,7 @@ public partial class HumanSimulationCheck : Node
         {
             Threats = _ => [new(1, HumanMotion.Anchor(Vector2I.Left * 3), hunting)],
         };
-        var observer = new HumanAgent(sightings, Vector2I.Zero, 42, traits: HumanTraits.Neutral);
+        var observer = new HumanAgent(sightings, Vector2I.Zero, 42, traits: HumanTrait.None, attributes: HumanAttributes.Neutral);
         observer.Advance(0.1);
         Check(!observer.HasThreat, "A passing predator interrupted a distant adult.");
         hunting = true;
@@ -188,7 +304,7 @@ public partial class HumanSimulationCheck : Node
                 return true;
             },
         };
-        var adult = new HumanAgent(world, Vector2I.Zero, 3);
+        var adult = new HumanAgent(world, Vector2I.Zero, 3, traits: HumanTrait.None);
         adult.Advance(0.25);
         Check(adult.Fighting is (true, 4) && hits == 0, "Fight windup or facing failed.");
         adult.Advance(0.125);
@@ -199,7 +315,7 @@ public partial class HumanSimulationCheck : Node
         adult.Advance(0.1);
         Check(hits == 1 && adult.Action == Kind.Flee, "Defense repeated during recovery.");
 
-        var other = new HumanAgent(world, Vector2I.Zero, 5, female: true);
+        var other = new HumanAgent(world, Vector2I.Zero, 5, female: true, traits: HumanTrait.None);
         other.Advance(0.1);
         Check(other.Action == Kind.Fight, "Female adult did not defend.");
         position = HumanMotion.Anchor(Vector2I.Left * 3);
@@ -238,7 +354,7 @@ public partial class HumanSimulationCheck : Node
         RunUntil(() => first.Action == Kind.Flee, first);
         Check(!world.HasRoamTarget(leisureTarget), "Interrupted travel leaked a leisure destination.");
         Check(first.Motion.Tile == waypoint, "Flee switched course before the in-flight step finished.");
-        Near(first.Motion.Position.DistanceTo(HumanMotion.Anchor(waypoint)), 0.128, "Flee move rate");
+        Near(first.Motion.Position.DistanceTo(HumanMotion.Anchor(waypoint)), 0.128 * first.Pace, "Flee move rate");
         Check(HumanMotion.Anchor(first.Destination.Value).DistanceTo(threat) > first.Motion.Position.DistanceTo(threat),
             "Flight did not choose a position farther from the threat.");
         threats = [];
@@ -311,6 +427,7 @@ public partial class HumanSimulationCheck : Node
         Check(human.Action == Kind.Gather, "Expected the reachable food goal.");
         patch.Threats = [new(1, HumanMotion.Anchor(site))];
         RunUntil(() => human.Action == Kind.Flee, human);
+        Check(human.Skills[HumanSkill.Gathering] == 0, "Interrupted work awarded practice.");
         Check(patch.World.SiteOpen(site, null)
             && human.Memory.Outcomes.Any(outcome => outcome.Action == Kind.Gather && outcome.Status == Status.Cancelled),
             "Predator interruption did not release the work site.");
@@ -318,6 +435,7 @@ public partial class HumanSimulationCheck : Node
         RunUntil(() => human.Action == Kind.Gather && human.Destination == site, human);
         RunUntil(() => Done(human, Kind.Gather), human);
         Check(patch.Takes == 1, "Resuming a gather goal committed more than once.");
+        Check(human.Skills[HumanSkill.Gathering] > 0, "Completed work awarded no practice.");
     }
 
     private static void CheckRememberedForage()
@@ -368,7 +486,7 @@ public partial class HumanSimulationCheck : Node
         Check(hunter.Inventory.Food == 0 && !world.PreyOpen(1), "Wounding prey yielded food or lost the claim.");
         RunUntil(() => Done(hunter, Kind.Hunt), hunter);
         var result = hunter.Memory.Outcomes.Last(outcome => outcome.Action == Kind.Hunt);
-        Near(result.AttemptFatigue, 0.13 / hunter.Traits.Stamina, "Hunt contact fatigue");
+        Near(result.AttemptFatigue, 0.13 / hunter.Stamina, "Hunt contact fatigue");
         Check(result.Distance > 0 && captures == 1 && hunter.Inventory.Food == 8 && world.PreyOpen(1),
             "A successful livestock pursuit did not move, award its full yield, and release its prey claim.");
         var village = new HumanVillage(Vector2I.Zero);
@@ -470,7 +588,7 @@ public partial class HumanSimulationCheck : Node
         var child = new HumanAgent(world, Vector2I.Zero, 5, 1) { Guardian = adult };
         child.Advance(0.1);
         Check(child.Action == Kind.FollowGuardian, "A child did not prefer following its guardian.");
-        Near(child.Motion.Position.DistanceTo(HumanMotion.Anchor(Vector2I.Zero)), 0.8 * 0.86 * 0.1, "Child move rate");
+        Near(child.Motion.Position.DistanceTo(HumanMotion.Anchor(Vector2I.Zero)), 0.8 * child.Pace * 0.1, "Child move rate");
 
         var donor = new HumanAgent(world, new(2, 4), 7);
         var dependent = new HumanAgent(world, new(3, 4), 6, 1) { Guardian = donor };
@@ -487,7 +605,7 @@ public partial class HumanSimulationCheck : Node
         var left = new HumanAgent(friends, Vector2I.Zero, 2, 1);
         var right = new HumanAgent(friends, Vector2I.Zero, 4, 1);
         RunUntil(() => left.GreetingsWith(right) == 2, left, right);
-        Near(right.AffinityWith(left), 2 * right.Traits.GreetingGain, "Reciprocal childhood affinity");
+        Near(right.AffinityWith(left), 2 * right.Attributes.GreetingGain, "Reciprocal childhood affinity");
     }
 
     private static void CheckVillage()
@@ -874,7 +992,8 @@ public partial class HumanSimulationCheck : Node
         elder.Advance(0.1);
         Check(elder.Death == HumanDeath.OldAge, "Elder did not age out.");
         mature.Needs.Hunger = 1;
-        RunUntil(() => mature.Death != HumanDeath.None, mature, ticks: 1_300);
+        int starvationTicks = (int)Math.Ceiling(mature.Needs.HP.Maximum / (0.8 * 0.1)) + 1;
+        RunUntil(() => mature.Death != HumanDeath.None, mature, ticks: starvationTicks);
         Check(mature.Death == HumanDeath.Deprivation, "Starvation did not kill the agent.");
     }
 

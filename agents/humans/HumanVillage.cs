@@ -162,11 +162,16 @@ internal sealed class HumanVillage(Vector2I stockpile)
     private static bool CanAfford(HumanInventory inventory, Vector2I cost) =>
         inventory.Wood >= cost.X && inventory.Stone >= cost.Y;
 
-    internal void UpdatePriority(IReadOnlyList<HumanAgent> members, double now)
+    internal void UpdatePriority(ReadOnlySpan<HumanAgent> members, double now)
     {
-        Priority = members.Any(member => member.HasThreat) ? HumanPriority.Safety
-            : Shared.Food < Math.Min(members.Count, Shared.FoodCapacity) ? HumanPriority.FoodSecurity
+        Priority = Shared.Food < Math.Min(members.Length, Shared.FoodCapacity) ? HumanPriority.FoodSecurity
             : RemainingCost != Vector2I.Zero ? HumanPriority.Construction : HumanPriority.Supplies;
+        foreach (var member in members)
+            if (member.HasThreat)
+            {
+                Priority = HumanPriority.Safety;
+                break;
+            }
         HumanAgent best = null;
         double bestScore = -1;
         bool incumbentEligible = false;
@@ -176,13 +181,18 @@ internal sealed class HumanVillage(Vector2I stockpile)
                 continue;
             var supplies = _contributions.GetValueOrDefault(candidate);
             int relevant = Priority == HumanPriority.FoodSecurity ? supplies.X : supplies.X + supplies.Y;
-            double trust = members.Sum(member => member == candidate ? 0 : member.AffinityWith(candidate))
-                / Math.Max(1, members.Count - 1);
-            double endurance = candidate.Traits.Endurance / 100.0;
+            double trust = 0;
+            foreach (var member in members)
+                if (member != candidate)
+                    trust += member.AffinityWith(candidate);
+            trust /= Math.Max(1, members.Length - 1);
+            double endurance = candidate.Attributes.Endurance / 100.0;
             double stamina = endurance * candidate.Needs.Health * (1 - candidate.Needs.Fatigue);
             var metrics = new Vector4(Math.Min(relevant / 6f, 1), (float)trust,
                 Math.Min(_completed.GetValueOrDefault(candidate) / 6f, 1), (float)stamina);
             double score = LeaderWeights[(int)Priority].Dot(metrics);
+            if (candidate.Traits.Has(HumanTrait.NaturalLeader))
+                score += 0.12;
             if (candidate == Leader)
             {
                 incumbentEligible = true;

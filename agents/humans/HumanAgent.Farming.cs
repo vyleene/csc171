@@ -39,12 +39,10 @@ internal sealed partial class HumanAgent
                     && (!plot.Watered || !plot.Weeded))
                 {
                     const double duration = 1.6;
-                    double travel = Motion.Position.DistanceTo(HumanMotion.Anchor(tile)) / HumanMotion.BaseSpeed;
-                    if (plot.ReadyAt - _world.Time > travel + duration)
-                    {
-                        var action = plot.Watered ? Kind.Weed : Kind.Water;
+                    var action = plot.Watered ? Kind.Weed : Kind.Water;
+                    double travel = Motion.Position.DistanceTo(HumanMotion.Anchor(tile)) / (HumanMotion.BaseSpeed * Pace);
+                    if (plot.ReadyAt - _world.Time > travel + duration / WorkRate(action))
                         tend = new(action, tile, 0.32, duration) { Group = village, Site = tile };
-                    }
                 }
                 if (volunteerFood && plot.Stage == FarmStage.Tilled && plant == null)
                     plant = new(Kind.Plant, tile, 0.33, 1.6) { Group = village, Site = tile };
