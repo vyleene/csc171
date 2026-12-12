@@ -57,6 +57,7 @@ public sealed partial class WorldChunks : RefCounted
 
     public void AdvanceSimulation(double delta)
     {
+        _vegetation.AdvanceTreeFalls(delta);
         _humans.Advance(delta);
         _animals.Advance(delta);
     }
@@ -84,6 +85,8 @@ public sealed partial class WorldChunks : RefCounted
         return "";
     }
     public Godot.Collections.Array<Vector2I> TakeChangedPropChunks() => _vegetation.TakeChangedChunks();
+
+    public Godot.Collections.Dictionary<Vector2I, int> GetFallingTreeFrames() => _vegetation.GetFallingTreeFrames();
 
     public float[] BuildChunkProps(Vector2I chunk, bool fullDetail) =>
         _vegetation.BuildChunkPlan(chunk, CollectRegionTypes(chunk), fullDetail);

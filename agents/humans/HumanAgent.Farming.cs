@@ -17,6 +17,7 @@ internal sealed partial class HumanAgent
             return;
 
         Plan plant = null;
+        Plan tend = null;
         Plan expand = null;
         double bestExpansion = double.PositiveInfinity;
         List<Vector2I> seeds = [];
@@ -28,11 +29,22 @@ internal sealed partial class HumanAgent
             {
                 if (plot.Village != village)
                     continue;
-                if (plot.Stage == FarmStage.Ripe && Inventory.CanStoreFood(HumanFarms.HarvestYield))
+                if (plot.Stage == FarmStage.Ripe && Inventory.CanStoreFood(plot.Yield))
                 {
                     double score = 0.90 * Math.Max(Needs.Hunger, volunteerFood ? 0.43 : 0);
                     options.Add(new(Kind.Harvest, tile, score, 1.6) { Group = village, Site = tile });
                     return;
+                }
+                if (volunteerFood && tend == null && plot.Stage == FarmStage.Growing
+                    && (!plot.Watered || !plot.Weeded))
+                {
+                    const double duration = 1.6;
+                    double travel = Motion.Position.DistanceTo(HumanMotion.Anchor(tile)) / HumanMotion.BaseSpeed;
+                    if (plot.ReadyAt - _world.Time > travel + duration)
+                    {
+                        var action = plot.Watered ? Kind.Weed : Kind.Water;
+                        tend = new(action, tile, 0.32, duration) { Group = village, Site = tile };
+                    }
                 }
                 if (volunteerFood && plot.Stage == FarmStage.Tilled && plant == null)
                     plant = new(Kind.Plant, tile, 0.33, 1.6) { Group = village, Site = tile };
@@ -52,7 +64,9 @@ internal sealed partial class HumanAgent
                 }
             }
         }
-        if ((plant ?? expand) is { } plan)
+        // Establish a compact patch before spending the remaining growth window on care.
+        var next = village.FarmPlotCount < 4 ? expand ?? tend : tend ?? expand;
+        if ((plant ?? next) is { } plan)
             options.Add(plan);
         else if (seeds.Count > 0 && FindFieldSeed(seeds, village) is { } seed)
             options.Add(new(Kind.Till, seed, 0.29, 1.6) { Group = village, Site = seed });

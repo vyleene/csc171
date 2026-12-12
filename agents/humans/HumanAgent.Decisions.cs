@@ -53,6 +53,7 @@ internal sealed partial class HumanAgent
         bool volunteerFood = work && demand.Food > 0 && group.WorkOpen(HumanWork.Food)
             && Inventory.HasFoodSpace && Inventory.Food <= HumanVillage.FoodReserve;
         var shortage = group != null && (work || !group.Specialization) ? group.Shortfall : Vector2I.Zero;
+        int firstTask = options.Count;
         AddResources(options, search, guardian, volunteerFood, shortage);
         AddHunt(options, search, volunteerFood);
         if (group != null)
@@ -61,6 +62,11 @@ internal sealed partial class HumanAgent
             AddFarming(options, search, group, volunteerFood);
             AddLivestock(options, search, group, volunteerFood, work);
         }
+        // Routine, guardian and emergency decisions retain their own scoring rules.
+        if (Needs.Hunger < Urgent && Needs.Fatigue < Urgent)
+            for (int i = firstTask; i < options.Count; i++)
+                options[i].Score *= Traits.Preference(options[i].Kind);
+
         bool canFeedDependent = AddFoodOffers(options);
         if (work)
             WeighWork(options, group, demand, members, canFeedDependent);
@@ -78,7 +84,7 @@ internal sealed partial class HumanAgent
                     Kind.Gather or Kind.Harvest or Kind.HarvestLivestock => 0.81 + 0.17 * Needs.Hunger,
                     _ => Math.Clamp(plan.Score, 0, 1) * 0.75,
                 };
-                options[index] = plan with { Score = score };
+                plan.Score = score;
             }
         }
     }
@@ -150,7 +156,10 @@ internal sealed partial class HumanAgent
         }
         roam ??= RoamTarget(cells);
         if (roam is { } targetTile)
-            options.Add(new(Kind.Roam, targetTile, 0.28 * Life.Curiosity * (1 - Needs.Fatigue)));
+        {
+            double curiosity = Needs.Hunger < Urgent ? Traits.Preference(Kind.Roam) : 1;
+            options.Add(new(Kind.Roam, targetTile, 0.28 * curiosity * (1 - Needs.Fatigue)));
+        }
     }
 
     private Vector2I? RoamTarget(ReadOnlySpan<Vector2I> cells)
@@ -389,7 +398,7 @@ internal sealed partial class HumanAgent
         double distance = Motion.Position.DistanceTo(HumanMotion.Anchor(home.Access));
         if (Needs.Fatigue >= HomeRestAt && Needs.Hunger < 0.70)
         {
-            double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), Life.Endurance);
+            double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), Traits.Stamina);
             int budget = Math.Clamp((int)Math.Floor((0.88 - Needs.Fatigue) / stepFatigue), 0, 10);
             if (distance <= budget * Math.Sqrt(2) && search.Within(budget).Contains(home.Access))
                 options.Add(new(Kind.ShelterRest, home.Access, Needs.Fatigue + 0.20 - distance * 0.018)
@@ -460,7 +469,7 @@ internal sealed partial class HumanAgent
             var plan = options[index];
             HumanWork? task = plan.Kind switch
             {
-                Kind.Gather or Kind.Hunt or Kind.Till or Kind.Plant or Kind.Harvest
+                Kind.Gather or Kind.Hunt or Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest
                     or Kind.BuildPasture or Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock => HumanWork.Food,
                 Kind.Chop => HumanWork.Materials,
                 Kind.GatherWood when Inventory.HasAxe || Inventory.Wood >= 2 || group.BuildingWoodPriority(members) => HumanWork.Materials,
@@ -484,7 +493,7 @@ internal sealed partial class HumanAgent
             bool building = preference is HumanWork.Construction or HumanWork.Materials;
             double weight = group.Beds > 0 && members >= group.Beds && building
                 && (preference == HumanWork.Construction || shortage != Vector2I.Zero) ? 0.50 : 0.34;
-            double aptitude = plan.Kind == Kind.Gather ? Life.Curiosity : Life.Endurance;
+            double aptitude = Traits.Preference(plan.Kind);
             double ceiling = feeding && building ? 0.79 : 1;
             options[index] = plan with
             {

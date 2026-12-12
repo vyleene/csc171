@@ -29,7 +29,7 @@ public sealed partial class WorldHumans : RefCounted
     private readonly Random _placementRandom;
     private int[] _renderIds = [];
     private Vector2[] _renderPositions = [];
-    private byte[] _renderPoses = [];
+    private int[] _renderPoses = [];
 
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
         PopulationLedger ledger)
@@ -135,9 +135,42 @@ public sealed partial class WorldHumans : RefCounted
     public Godot.Collections.Dictionary<Vector2I, int> GetPathRenderState() =>
         StructureRenderState.Paths(_environment.Layout);
 
+    // Only queried on a click. Keep personality data out of per-frame sprite buffers.
+    public Batch InspectTraits(Vector2 point)
+    {
+        HumanAgent closest = null;
+        float best = 0.5f * 0.5f;
+        foreach (var human in _environment.Humans)
+        {
+            if (human.Death != HumanDeath.None || human.IsIndoors)
+                continue;
+            var center = human.Motion.Position + Vector2.Up * 0.25f;
+            float distance = point.DistanceSquaredTo(center);
+            if (distance >= best)
+                continue;
+            best = distance;
+            closest = human;
+        }
+        if (closest == null)
+            return new();
+        var traits = closest.Traits;
+        return new()
+        {
+            ["id"] = closest.PopulationId,
+            ["scores"] = new Batch
+            {
+                [nameof(traits.Curiosity)] = traits.Curiosity, [nameof(traits.Endurance)] = traits.Endurance,
+                [nameof(traits.Strength)] = traits.Strength, [nameof(traits.Intelligence)] = traits.Intelligence,
+                [nameof(traits.Sociability)] = traits.Sociability, [nameof(traits.Generosity)] = traits.Generosity,
+                [nameof(traits.Courage)] = traits.Courage, [nameof(traits.Diligence)] = traits.Diligence,
+            },
+        };
+    }
+
     public Batch GetRenderState()
     {
         int count = 0;
+        Godot.Collections.Dictionary<Vector2I, int> treeHits = [];
         var humans = _environment.Humans;
         for (int index = 0; index < humans.Count; index++)
         {
@@ -155,9 +188,19 @@ public sealed partial class WorldHumans : RefCounted
             var stage = human.Life.Stage;
             _renderIds[count] = human.Id;
             _renderPositions[count] = human.Motion.Position;
-            // Low 3 bits: art variant. Next 4: animation. High bit: facing left.
-            _renderPoses[count] = (byte)(HumanEntityProfile.ArtId(stage, human.Female)
-                | ((int)Clip(human, stage) << 3) | (human.Motion.FacesLeft ? 128 : 0));
+            bool facesLeft = human.Motion.FacesLeft;
+            int chopFrame = 0;
+            if (human.ChoppingTree is { } chop)
+            {
+                treeHits[chop.Cell] = chop.Frame;
+                if (stage == HumanStage.Adult)
+                    chopFrame = chop.Frame + 1;
+                if (chop.Cell.X != human.Motion.Tile.X)
+                    facesLeft = chop.Cell.X < human.Motion.Tile.X;
+            }
+            // Low 3 bits: art; next 5: clip; bit 8: facing left; upper bits: chop frame + 1.
+            _renderPoses[count] = HumanEntityProfile.ArtId(stage, human.Female)
+                | ((int)Clip(human, stage) << 3) | (facesLeft ? 256 : 0) | (chopFrame << 9);
             count++;
         }
         // Godot copies these buffers into packed arrays; count excludes spare capacity.
@@ -167,7 +210,7 @@ public sealed partial class WorldHumans : RefCounted
         return new()
         {
             ["count"] = count, ["ids"] = ids, ["positions"] = positions, ["poses"] = poses,
-            ["art"] = _art, ["species_name"] = HumanEntityProfile.Name,
+            ["art"] = _art, ["species_name"] = HumanEntityProfile.Name, ["tree_hits"] = treeHits,
         };
     }
 
@@ -186,6 +229,8 @@ public sealed partial class WorldHumans : RefCounted
             Kind.Rest or Kind.ShelterRest => HumanClip.Rest,
             Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.Harvest or Kind.TameLivestock
                 or Kind.FeedLivestock or Kind.HarvestLivestock when human.IsWorking => HumanClip.Gather,
+            Kind.Water when human.IsWorking => HumanClip.Water,
+            Kind.Weed when human.IsWorking => HumanClip.Weed,
             Kind.GatherStone when human.IsWorking => HumanClip.GatherStone,
             Kind.CraftAxe when human.IsWorking => HumanClip.CraftAxe,
             Kind.Chop when human.IsWorking => HumanClip.Chop,

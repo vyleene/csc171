@@ -40,11 +40,21 @@ const FALLEN_WOOD_CHANCE := 6
 
 # Prop palettes: [sheet, min height (tiles), max height (tiles), weight, scale].
 const CANOPY := [
-	[preload("res://assets/vegetation/trees/oak/veg_trees_oak_4x4.svg"), 1.08, 1.46, 42, 1.0],
-	[preload("res://assets/vegetation/trees/oak/veg_trees_oak_ancient_4x4.svg"), 1.78, 1.85, 5, 1.0],
-	[preload("res://assets/vegetation/trees/oak/veg_trees_oak_apple_4x4.svg"), 0.94, 1.22, 14, 1.0],
-	[preload("res://assets/vegetation/trees/pine/veg_trees_pine_4x4.svg"), 1.27, 1.60, 28, 1.0],
-	[preload("res://assets/vegetation/trees/pine/veg_trees_pine_tall_4x4.svg"), 1.66, 1.80, 11, 1.0],
+	[preload("res://assets/vegetation/trees/oak/veg_trees_oak_4x4.svg"), 1.08, 1.46, 42, 1.0,
+		preload("res://assets/vegetation/trees/oak/hit/veg_trees_oak_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/oak/hit/veg_trees_oak_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/oak/veg_trees_oak_ancient_4x4.svg"), 1.78, 1.85, 5, 1.0,
+		preload("res://assets/vegetation/trees/oak/hit/veg_trees_oak_ancient_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/oak/hit/veg_trees_oak_ancient_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/oak/veg_trees_oak_apple_4x4.svg"), 0.94, 1.22, 14, 1.0,
+		preload("res://assets/vegetation/trees/oak/hit/veg_trees_oak_apple_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/oak/hit/veg_trees_oak_apple_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/pine/veg_trees_pine_4x4.svg"), 1.27, 1.60, 28, 1.0,
+		preload("res://assets/vegetation/trees/pine/hit/veg_trees_pine_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/pine/hit/veg_trees_pine_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/pine/veg_trees_pine_tall_4x4.svg"), 1.66, 1.80, 11, 1.0,
+		preload("res://assets/vegetation/trees/pine/hit/veg_trees_pine_tall_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/pine/hit/veg_trees_pine_tall_fall_4x4.svg")],
 ]
 const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_normal_4x4.svg"), 0.38, 0.56, 61, 1.0],

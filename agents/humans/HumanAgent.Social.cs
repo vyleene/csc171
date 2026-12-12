@@ -82,6 +82,8 @@ internal sealed partial class HumanAgent
             double score = dependent && recipient.Needs.Hunger >= Urgent && Needs.Fatigue < RestAt ? 0.95
                 : dependent && unfed ? 0.80
                 : 0.75 * recipient.Needs.Hunger * (0.65 + 0.35 * (dependent ? 1 : affinity)) * Math.Min(1, 0.7 + 0.15 * surplus);
+            if (!dependent)
+                score *= Traits.Sharing;
             options.Add(new(Kind.OfferFood, recipient.Motion.Tile, score) { Recipient = recipient });
             feeding |= dependent && unfed;
         }
@@ -130,7 +132,7 @@ internal sealed partial class HumanAgent
             if (!GreetingDue(bond, Memory.Now, childhood) || !GreetingDue(reciprocal, other.Memory.Now, childhood))
                 continue;
             Greet(bond, Memory.Now, childhood);
-            Greet(reciprocal, other.Memory.Now, childhood);
+            other.Greet(reciprocal, other.Memory.Now, childhood);
         }
         _socialScan = nextScan;
     }
@@ -139,12 +141,12 @@ internal sealed partial class HumanAgent
         ((childhood && bond.ChildhoodGreetings < 2) || bond.LastGreeted < bond.EncounterStart)
         && now - bond.LastGreeted >= 3;
 
-    private static void Greet(Relationship bond, double now, bool childhood)
+    private void Greet(Relationship bond, double now, bool childhood)
     {
         bond.LastGreeted = now;
         bond.Greetings++;
         if (childhood)
             bond.ChildhoodGreetings++;
-        bond.Affinity = Math.Min(1, bond.Affinity + 0.1);
+        bond.Affinity = Math.Min(1, bond.Affinity + Traits.GreetingGain);
     }
 }

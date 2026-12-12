@@ -20,6 +20,7 @@ public partial class HumanSimulationCheck : Node
     {
         try
         {
+            CheckTraits();
             CheckMotion();
             CheckPopulationSpace();
             CheckRoamAndEscape();
@@ -47,6 +48,88 @@ public partial class HumanSimulationCheck : Node
             GD.PushError(error.ToString());
             GetTree().Quit(1);
         }
+    }
+
+    private static void CheckTraits()
+    {
+        var neutral = HumanTraits.Neutral;
+        var low = new HumanTraits(0, 0, 0, 0, 0, 0, 0, 0);
+        var high = new HumanTraits(100, 100, 100, 100, 100, 100, 100, 100);
+        foreach (var action in Enum.GetValues<Kind>())
+        {
+            Near(neutral.Preference(action), 1, $"Neutral {action}");
+            Near(neutral.WorkRate(action), 1, $"Neutral rate {action}");
+            Check(low.Preference(action) >= 0.74999 && high.Preference(action) <= 1.25001,
+                $"Unbounded preference for {action}.");
+        }
+        const int samples = 4096;
+        var totals = new double[8];
+        var squares = new double[8];
+        for (int seed = 0; seed < samples; seed++)
+        {
+            var t = HumanTraits.Generate(seed);
+            Check(t == HumanTraits.Generate(seed), "Trait rolls changed on replay.");
+            byte[] values = [t.Curiosity, t.Endurance, t.Strength, t.Intelligence,
+                t.Sociability, t.Generosity, t.Courage, t.Diligence];
+            for (int i = 0; i < values.Length; i++)
+            {
+                Check(values[i] <= 100, "Trait out of range.");
+                totals[i] += values[i];
+                squares[i] += values[i] * values[i];
+            }
+        }
+        for (int i = 0; i < totals.Length; i++)
+        {
+            double mean = totals[i] / samples;
+            double deviation = Math.Sqrt(squares[i] / samples - mean * mean);
+            Check(Math.Abs(mean - 50) < 1.5 && Math.Abs(deviation - 15) < 1.5, $"Trait distribution {i} drifted.");
+        }
+
+        foreach (var traits in new[] { low, high })
+        {
+            var world = new HumanEnvironment(_ => true);
+            var parent = new HumanAgent(world, Vector2I.Zero, 22, traits: traits);
+            var child = new HumanAgent(world, Vector2I.Right, 81, 0, parents: [parent]);
+            Check(child.Traits == HumanTraits.Generate(81), "A parent changed the newborn trait roll.");
+            parent.Inventory.StoreFood(1);
+            parent.Needs.Hunger = 0.95;
+            parent.Advance(0.1);
+            Check(parent.Action == Kind.Eat, "Personality displaced urgent food.");
+            var danger = new Patch(cell => Math.Abs(cell.X) < 5 && cell.Y == 0)
+                { Threats = [new(1, HumanMotion.Anchor(Vector2I.Left))] };
+            var runner = new HumanAgent(danger.World, Vector2I.Zero, 42, traits: traits);
+            runner.Advance(0.1);
+            Check(runner.Action == Kind.Flee, "Personality displaced escape.");
+        }
+
+        Kind? ChooseWithSurplus(byte generosity)
+        {
+            var world = new HumanEnvironment(InBounds);
+            var giver = new HumanAgent(world, Vector2I.Zero, 7, traits: neutral with { Generosity = generosity });
+            var neighbor = new HumanAgent(world, Vector2I.Right, 8);
+            giver.Inventory.StoreFood(2);
+            neighbor.Needs.Hunger = 0.61;
+            giver.Advance(0.1);
+            return giver.Action;
+        }
+        Check(ChooseWithSurplus(100) == Kind.OfferFood && ChooseWithSurplus(0) == Kind.Roam,
+            "Generosity did not change a close sharing decision.");
+
+        int CraftTicks(byte intelligence)
+        {
+            var human = new HumanAgent(new(cell => cell == Vector2I.Zero), Vector2I.Zero, 5,
+                traits: neutral with { Intelligence = intelligence });
+            human.Inventory.Wood = 2;
+            human.Inventory.Stone = 3;
+            for (int tick = 1; tick <= 100; tick++)
+            {
+                human.Advance(1.0 / 60);
+                if (human.Inventory.HasAxe)
+                    return tick;
+            }
+            throw new InvalidOperationException("Crafting stalled.");
+        }
+        Check(CraftTicks(100) < CraftTicks(0), "Intelligence did not affect crafting.");
     }
 
     private static void CheckMotion()
@@ -222,7 +305,7 @@ public partial class HumanSimulationCheck : Node
         hunter.Needs.Hunger = 0.75;
         RunUntil(() => Done(hunter, Kind.Hunt), hunter);
         var result = hunter.Memory.Outcomes.Last(outcome => outcome.Action == Kind.Hunt);
-        Near(result.AttemptFatigue, 0.10 / hunter.Life.Endurance, "Hunt contact fatigue");
+        Near(result.AttemptFatigue, 0.10 / hunter.Traits.Stamina, "Hunt contact fatigue");
         Check(result.Distance > 0 && captures == 1 && hunter.Inventory.Food == 8 && world.PreyOpen(1),
             "A successful livestock pursuit did not move, award its full yield, and release its prey claim.");
         var village = new HumanVillage(Vector2I.Zero);
@@ -341,7 +424,7 @@ public partial class HumanSimulationCheck : Node
         var left = new HumanAgent(friends, Vector2I.Zero, 2, 1);
         var right = new HumanAgent(friends, Vector2I.Zero, 4, 1);
         RunUntil(() => left.GreetingsWith(right) == 2, left, right);
-        Near(right.AffinityWith(left), 0.2, "Reciprocal childhood affinity");
+        Near(right.AffinityWith(left), 2 * right.Traits.GreetingGain, "Reciprocal childhood affinity");
     }
 
     private static void CheckVillage()
@@ -516,15 +599,29 @@ public partial class HumanSimulationCheck : Node
         // Keep the fixture focused on village work rather than running out of wild food.
         StepUntil(() => world.Farms.Plots.TryGetValue(field, out var plot) && plot.Stage == FarmStage.Growing);
         var wheat = world.Farms.Plots[field];
-        for (int tick = 0; tick < (HumanFarms.GrowSeconds - 1) * 10; tick++)
+        double originalDeadline = wheat.ReadyAt;
+        StepUntil(() => Done(farmer, Kind.Water));
+        Near(wheat.ReadyAt, originalDeadline - HumanFarms.WaterBonusSeconds, "Watering time bonus");
+        Check(!world.Farms.Tend(field, village, Kind.Water), "Watering stacked.");
+        StepUntil(() => Done(farmer, Kind.Weed));
+        Check(wheat.Weeded && !world.Farms.Tend(field, village, Kind.Weed), "Weeding stacked.");
+        while (world.Time + 0.11 < wheat.ReadyAt)
             world.Advance(0.1);
         Check(wheat.Stage == FarmStage.Growing && farmer.Inventory.Food == 0, "Wheat was harvestable before maturity.");
 
         StepUntil(() => Done(farmer, Kind.Harvest));
-        Check(wheat.Stage == FarmStage.Tilled && farmer.Inventory.Food == 2, "Harvest did not produce two portions and free the plot for replanting.");
-        StepUntil(() => village.Shared.Food == 1);
+        Check(wheat.Stage == FarmStage.Tilled && farmer.Inventory.Food == 3, "Harvest did not produce three portions and free the plot for replanting.");
+        StepUntil(() => village.Shared.Food == 2);
         StepUntil(() => wheat.Stage == FarmStage.Growing);
+        Check(!wheat.Watered && !wheat.Weeded, "Care carried over to a new crop.");
         Check(village.FarmPlotCount == 1, "Replanting created a second plot.");
+
+        // Leave the second crop alone, including past the original pre-watering deadline.
+        world.Farms.Advance(wheat.ReadyAt - 0.1);
+        Check(wheat.Stage == FarmStage.Growing, "An obsolete deadline ripened the next planting.");
+        world.Farms.Advance(wheat.ReadyAt);
+        Check(world.Farms.Harvest(field, village, farmer.Inventory) == 2,
+            "Untended wheat must still produce two portions.");
 
         void StepUntil(Func<bool> condition)
         {

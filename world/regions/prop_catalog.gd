@@ -1,6 +1,7 @@
 extends RefCounted
 
 const SHEET_COLUMNS := 4
+const TREE_CLIP_FRAMES := SHEET_COLUMNS * SHEET_COLUMNS
 const SWAY_FPS := 0.5
 const SHARED_PALETTE := 0
 const MAX_ATLAS_SIZE := 2048
@@ -20,6 +21,9 @@ const FALLEN_WOOD := [
 
 class Prop:
 	var textures: Array[AtlasTexture] = []
+	var hit_frames: Array[AtlasTexture] = []
+	var fall_frames: Array[AtlasTexture] = []
+	var tree_crop_origin := Vector2.ZERO
 	var animated: bool
 	var height_range: Vector2
 	var reference_extent := 0.0
@@ -70,6 +74,10 @@ func _load_props(entries: Array, animated: bool, preserve_relative_size: bool, p
 		prop.weight = data[3]
 		prop.animated = animated
 		prop.textures = _slice_sheet(sheet, animated)
+		if data.size() > 5:
+			prop.tree_crop_origin = prop.textures[0].region.position
+			prop.hit_frames = _slice_tree_clip(data[5])
+			prop.fall_frames = _slice_tree_clip(data[6])
 		if preserve_relative_size:
 			# Sparse frames must not be enlarged independently to fill a patch.
 			for texture in prop.textures:
@@ -77,6 +85,19 @@ func _load_props(entries: Array, animated: bool, preserve_relative_size: bool, p
 				prop.reference_extent = maxf(prop.reference_extent, maxf(size.x, size.y))
 		props.append(prop)
 	return props
+
+
+func _slice_tree_clip(sheet: Texture2D) -> Array[AtlasTexture]:
+	var size := sheet.get_size() / SHEET_COLUMNS
+	var frames: Array[AtlasTexture] = []
+	for y in SHEET_COLUMNS:
+		for x in SHEET_COLUMNS:
+			var texture := AtlasTexture.new()
+			texture.atlas = sheet
+			texture.region = Rect2(Vector2(x, y) * size, size)
+			texture.filter_clip = true
+			frames.append(texture)
+	return frames
 
 
 func _slice_sheet(sheet: Texture2D, animated: bool) -> Array[AtlasTexture]:

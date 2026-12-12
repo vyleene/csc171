@@ -4,10 +4,10 @@ using Profile = Godot.Collections.Dictionary;
 
 namespace Kinfield.Entities;
 
-// Render snapshots reserve four bits for the requested animation.
+// Render snapshots reserve five bits for the requested animation.
 internal enum HumanClip : byte
 {
-    Idle, Move, Flee, Rest, Gather, Eat, Receive, GatherStone, CraftAxe, Chop, Give, Hunt, Stockpile, Carry, Build,
+    Idle, Move, Flee, Rest, Gather, Eat, Receive, GatherStone, CraftAxe, Chop, Give, Hunt, Stockpile, Carry, Build, Water, Weed,
 }
 
 // Humans share the entity rendering pipeline but use their own needs and life history.
@@ -77,6 +77,8 @@ internal static class HumanEntityProfile
             Add(HumanClip.Stockpile, "stockpile", "stockpile_use", 12, false);
             Add(HumanClip.Carry, "carry", "carry_walk", 10);
             Add(HumanClip.Build, "build", "build_work", 12);
+            Add(HumanClip.Water, "water", "water", 10, false);
+            Add(HumanClip.Weed, "weed", "weed", 10, false);
         }
         clips.MakeReadOnly();
         Profile result = new() { ["height_in_tiles"] = height, ["clips"] = clips };

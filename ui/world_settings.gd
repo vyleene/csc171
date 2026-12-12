@@ -5,6 +5,7 @@ signal world_submitted(seed_text: String, size: Vector2i)
 
 @onready var _seed: LineEdit = %Seed
 @onready var _seed_error: Label = %SeedError
+@onready var _seed_hint := _seed_error.text
 @onready var _small: Button = %Small
 @onready var _large: Button = %Large
 
@@ -13,7 +14,7 @@ func _ready() -> void:
 	%Back.pressed.connect(func() -> void: back_requested.emit())
 	%Randomize.pressed.connect(_randomize_seed)
 	%LoadWorld.pressed.connect(_submit)
-	_seed.text_changed.connect(func(_value: String) -> void: _seed_error.text = "")
+	_seed.text_changed.connect(func(_value: String) -> void: _restore_seed_hint())
 	_seed.text_submitted.connect(func(_value: String) -> void: _submit())
 
 
@@ -24,12 +25,18 @@ func focus_seed() -> void:
 
 func _randomize_seed() -> void:
 	_seed.text = str(randi())
-	_seed_error.text = ""
+	_restore_seed_hint()
+
+
+func _restore_seed_hint() -> void:
+	_seed_error.text = _seed_hint
+	_seed_error.remove_theme_color_override("font_color")
 
 
 func _submit() -> void:
 	var seed_text := _seed.text.strip_edges()
 	if seed_text.is_empty():
+		_seed_error.add_theme_color_override("font_color", Color(1, 0.72, 0.62))
 		_seed_error.text = "Enter a seed or choose Randomize."
 		focus_seed()
 		return

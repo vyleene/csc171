@@ -5,6 +5,7 @@ const WorldHUD = preload("res://ui/world_hud.gd")
 
 @onready var _setup: WorldSetup = $Interface/WorldSetup
 @onready var _hud: WorldHUD = $Interface/WorldHUD
+@onready var _veil: ColorRect = $Interface/Veil
 
 var _generator := Thread.new()
 
@@ -30,17 +31,41 @@ func _load_world(seed_text: String, size: Vector2i) -> void:
 		await get_tree().process_frame
 		bounds = _world.Generate(seed_text, size)
 
+	var animate := not DisplayServer.accessibility_should_reduce_animation()
 	_renderer.show()
 	_present_world(bounds)
+	if animate:
+		set_physics_process(false)
+		_set_intro_zoom(1.24)
 
 	# The overview is ready now, but the camera view and ocean are set on the
 	# next process pass. Leave the loading screen up through that pass.
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_setup.hide()
 	_hud.populate(_world.GetPlacementOptions())
 	_hud.bind_population(_world)
+	if animate:
+		_veil.modulate.a = 0.0
+		_veil.show()
+		var fade := create_tween().set_trans(Tween.TRANS_SINE)
+		fade.tween_property(_veil, "modulate:a", 1.0, 0.3)
+		await fade.finished
+	_setup.hide()
+	if animate:
+		var reveal := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		reveal.tween_property(_veil, "modulate:a", 0.0, 0.85)
+		reveal.tween_method(_set_intro_zoom, 1.24, 1.0, 1.05)
+		await reveal.finished
+		_veil.hide()
+		set_physics_process(_simulation_speed > 0)
+		_hud.modulate.a = 0.0
+		create_tween().tween_property(_hud, "modulate:a", 1.0, 0.28)
 	_hud.show()
+
+
+func _set_intro_zoom(factor: float) -> void:
+	_camera.zoom = Vector2.ONE * _fit_zoom() * factor
+	_constrain_camera()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -65,6 +90,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event is InputEventMouseMotion and not (event.button_mask & MOUSE_BUTTON_MASK_MIDDLE):
 			return
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		var point: Vector2 = get_canvas_transform().affine_inverse() * event.position / TILE_SIZE
+		_hud.show_traits(_humans.InspectTraits(point))
+		get_viewport().set_input_as_handled()
+		return
+	elif event.is_action_pressed(&"ui_cancel"):
+		_hud.show_traits({})
 	super._unhandled_input(event)
 
 

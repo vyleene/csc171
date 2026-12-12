@@ -34,7 +34,46 @@ public partial class HumanWorldCheck : Node
             Check(spawns.All(world.Environment.Walkable), "A founder spawned outside walkable terrain.");
             Check(layer.YSortEnabled && layer.GetChildCount() == humans.Count, "Humans were not added to the world object layer.");
             var founder = humans[0];
+            using (var info = world.InspectTraits(founder.Motion.Position))
+            {
+                Check(info["id"].AsInt64() == founder.PopulationId, "Trait inspection returned the wrong human.");
+                using var scores = info["scores"].AsGodotDictionary();
+                Check(scores.Count == 8 && scores["Curiosity"].AsInt32() == founder.Traits.Curiosity,
+                    "Trait inspection lost scores.");
+                var hud = GD.Load<PackedScene>("res://ui/world_hud.tscn").Instantiate();
+                AddChild(hud);
+                hud.Call("show_traits", info);
+                Check(hud.GetNode("Traits/Contents/Rows").GetChildCount() == 16, "Missing trait labels or values.");
+                using var empty = world.InspectTraits(new(-1000, -1000));
+                hud.Call("show_traits", empty);
+                Check(!hud.GetNode<Control>("Traits").Visible, "Empty terrain did not dismiss traits.");
+                hud.QueueFree();
+            }
             var sprite = Find(founder);
+            // Exercise both new clips, including the first clip beyond four bits.
+            using (var batch = world.GetRenderState())
+            {
+                var poses = batch["poses"].AsInt32Array();
+                foreach (var clip in new[] { HumanClip.Water, HumanClip.Weed })
+                {
+                    for (int i = 0; i < humans.Count; i++)
+                        poses[i] = HumanEntityProfile.ArtId(HumanStage.Adult, humans[i].Female)
+                            | ((int)clip << 3) | (i % 2 == 0 ? 256 : 0);
+                    batch["poses"] = poses;
+                    layer.Call("sync", batch, tileSize);
+                    for (int i = 0; i < humans.Count; i++)
+                    {
+                        var actor = Find(humans[i]);
+                        string name = clip == HumanClip.Water ? "water" : "weed";
+                        Check(actor.Animation == name && actor.FlipH == (i % 2 == 0)
+                            && actor.SpriteFrames.GetFrameCount(name) == 16, $"Invalid {name} animation.");
+                        var frame = (AtlasTexture)actor.SpriteFrames.GetFrameTexture(name, 0);
+                        Check(frame.Atlas.GetSize() == new Vector2(96, 96) && frame.Region.Size == new Vector2(24, 24),
+                            "Farm work sprites must have sixteen 24px frames.");
+                    }
+                }
+                layer.Call("sync", world.GetRenderState(), tileSize);
+            }
             var initialPosition = sprite.Position;
             Check(sprite.SpriteFrames.GetFrameCount("idle") == 16, "Human idle art was not sliced into a 4×4 atlas.");
             Check(Find(humans[1]).SpriteFrames != sprite.SpriteFrames, "Both founder variants received the same art.");
@@ -126,9 +165,12 @@ public partial class HumanWorldCheck : Node
         var humanLayer = main.GetNode<Node2D>("WorldRender/WorldObjects/Humans");
         var stages = new HashSet<int>();
         bool sawIndoorVisit = false;
+        bool sawWater = false, sawWeed = false;
         HumanVillage funded = null;
         const double delta = 1.0 / 60;
-        for (int tick = 0; tick < 1500 * 60 && !stages.Contains(8); tick++)
+        // Allow 30 simulated minutes for the seeded villagers to finish all tiers.
+        // This is a rendering check, including the time spent fleeing and raising families.
+        for (int tick = 0; tick < 1800 * 60 && !stages.Contains(8); tick++)
         {
             world.Advance(delta);
             animals.Advance(delta);
@@ -160,6 +202,12 @@ public partial class HumanWorldCheck : Node
                 funded.Shared.Stone += shortage.Y;
             }
             main.Call("_physics_process", 0.0);
+            if (!sawWater || !sawWeed)
+                foreach (var actor in humanLayer.GetChildren().OfType<AnimatedSprite2D>())
+                {
+                    sawWater |= actor.Animation == "water";
+                    sawWeed |= actor.Animation == "weed";
+                }
             var indoors = world.Environment.Humans.Where(human => human.IsIndoors).Select(human => human.Id).ToHashSet();
             if (indoors.Count > 0)
             {
@@ -179,6 +227,7 @@ public partial class HumanWorldCheck : Node
             + $"residents={world.Environment.Humans.Count(human => human.Village == village && human.Death == HumanDeath.None)}");
         Check(stages.IsSupersetOf([-1, 9, 10, 11, 0, 1, 2, 13, 14, 4, 5, 16, 17, 7, 8]),
             $"The generated world did not reach tier 3. Stages: {string.Join(", ", stages)}. Villages: {string.Join("; ", villages)}.");
+        Check(sawWater && sawWeed, "Farmers did not animate both watering and weeding in the village.");
         Check(sawIndoorVisit, "No villager entered a completed building.");
         var art = layer.GetChildren().OfType<Sprite2D>().Select(sprite => sprite.Texture.ResourcePath).ToArray();
         Check(art.Any(path => path.EndsWith("town_hall_tier_3_complete.svg"))

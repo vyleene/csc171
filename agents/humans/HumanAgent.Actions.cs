@@ -11,6 +11,11 @@ internal sealed partial class HumanAgent
     internal bool IsWorking => _active?.Phase == Phase.Work;
     internal bool IsPursuing => _active?.Approach?.Pursuit == true;
     internal bool IsIndoors => _active?.Inside == true;
+    internal (Vector2I Cell, int Frame)? ChoppingTree =>
+        _active is { Phase: Phase.Work, Plan.Kind: Kind.Chop } state
+            ? (state.Plan.Site.Value, Math.Clamp((int)(16 * state.PhaseTime * Traits.WorkRate(Kind.Chop)
+                / state.Plan.Duration), 0, 15))
+            : null;
 
     private enum Phase { Move, Work, Wait }
 
@@ -113,7 +118,7 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.Rest)
             Needs.Rest(0.22 * Math.Min(delta, Math.Max(0, plan.Duration - state.PhaseTime + delta)));
-        if (state.PhaseTime < plan.Duration)
+        if (state.PhaseTime * Traits.WorkRate(plan.Kind) < plan.Duration)
             return null;
         return Commit(state) ? Status.Success : Status.Failure;
     }
@@ -203,6 +208,9 @@ internal sealed partial class HumanAgent
                 return _world.TryTill(plan.Target, plan.Group, this);
             case Kind.Plant:
                 return _world.Farms.Plant(plan.Target, plan.Group);
+            case Kind.Water:
+            case Kind.Weed:
+                return _world.Farms.Tend(plan.Target, plan.Group, plan.Kind);
             case Kind.Harvest:
                 state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory);
                 return state.InventoryDelta > 0;
@@ -273,7 +281,7 @@ internal sealed partial class HumanAgent
         if (Motion.CanContact(Motion.Position, prey, 1.5))
         {
             Motion.Cancel();
-            state.AttemptFatigue = Math.Min(1 - Needs.Fatigue, 0.10 / Life.Endurance);
+            state.AttemptFatigue = Math.Min(1 - Needs.Fatigue, 0.10 / Traits.Stamina);
             Needs.Fatigue += state.AttemptFatigue;
             state.Phase = Phase.Work;
             state.PhaseTime = 0;

@@ -16,6 +16,7 @@ internal sealed class HumanMotion
     private IReadOnlyList<Vector2> _danger = [];
     private List<Vector2I> _route = [];
     private int _next;
+    internal const float BaseSpeed = 0.8f;
     private float _speed;
     private GroundAnimalNavigation _routeTerrain;
 
@@ -89,7 +90,7 @@ internal sealed class HumanMotion
             search.Navigation.VaryRoute(Tile, route, _routeRandom);
         _route = route;
         _next = 0;
-        _speed = 0.8f * pace;
+        _speed = BaseSpeed * pace;
         _routeTerrain = search.Navigation;
         _onStepChanged?.Invoke(Tile, Tile);
         return true;

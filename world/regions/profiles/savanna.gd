@@ -40,9 +40,15 @@ const FALLEN_WOOD_CHANCE := 5
 
 # Prop palettes: [sheet, min height (tiles), max height (tiles), weight, scale].
 const CANOPY := [
-	[preload("res://assets/vegetation/trees/savannah/veg_trees_savanna_acacia_4x4.svg"), 1.04, 1.36, 61, 1.0],
-	[preload("res://assets/vegetation/trees/savannah/veg_trees_savanna_baobab_4x4.svg"), 1.55, 1.75, 12, 1.0],
-	[preload("res://assets/vegetation/trees/savannah/veg_trees_savanna_thorn_4x4.svg"), 0.73, 1.02, 27, 1.0],
+	[preload("res://assets/vegetation/trees/savannah/veg_trees_savanna_acacia_4x4.svg"), 1.04, 1.36, 61, 1.0,
+		preload("res://assets/vegetation/trees/savannah/hit/veg_trees_savanna_acacia_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/savannah/hit/veg_trees_savanna_acacia_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/savannah/veg_trees_savanna_baobab_4x4.svg"), 1.55, 1.75, 12, 1.0,
+		preload("res://assets/vegetation/trees/savannah/hit/veg_trees_savanna_baobab_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/savannah/hit/veg_trees_savanna_baobab_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/savannah/veg_trees_savanna_thorn_4x4.svg"), 0.73, 1.02, 27, 1.0,
+		preload("res://assets/vegetation/trees/savannah/hit/veg_trees_savanna_thorn_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/savannah/hit/veg_trees_savanna_thorn_fall_4x4.svg")],
 ]
 const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_savanna_4x4.svg"), 0.33, 0.49, 100, 1.0],

@@ -1,6 +1,6 @@
 # Kinfield
 
-Kinfield is a WorldBox-inspired civilization simulator in development, built with Godot and C#. It explores how civilizations might emerge from the decisions of individual agents and how inherited traits might change across generations. The design combines an agent-based model with Utility AI and finite-state machines (FSMs) for behavior, and a planned genetic algorithm for trait evolution.
+Kinfield is a WorldBox-inspired civilization simulator in development, built with Godot and C#. It explores how civilizations emerge from individual decisions. Humans have distinct personalities and aptitudes. The simulation combines Utility AI with finite-state machines (FSMs) for behavior.
 
 ## Run locally
 
@@ -62,6 +62,25 @@ godot --headless res://tests/EcosystemCheck.tscn -- seed=kinfield size=256 secon
 ### Entity profiles
 
 Each live species has its own file in [world/entities/profiles](./world/entities/profiles). Edit the species’ display name, preferred habitats, adult and juvenile size, or overrides for movement, needs, and lifecycle. Predators such as the [lion](./world/entities/profiles/LionProfile.cs) also declare which species they hunt and their hunt settings. Shared defaults and units are in [EntityProfile.cs](./world/entities/profiles/EntityProfile.cs): durations are in seconds, speeds in tiles per second, and art heights are relative to one tile. Rebuild and regenerate the world to apply changes. Preferred habitat controls spawning, ordinary roaming, and breeding; it does not make blocked terrain walkable.
+
+### Crop care
+
+Adult villagers who volunteer for food work can water growing wheat and pull weeds. Watering advances maturity by up to four seconds. Weeding increases the harvest from two to three portions. Each bonus applies once per planting. Unattended wheat still ripens after 18 seconds. Farmers prefer planting and filling out the first four plots before tending crops when there is room to expand.
+
+![Watering and weeding animations](./docs/farm-work.gif)
+
+### Human traits
+
+With no placement tool selected, **right-click a human** to see their population ID and eight lifetime scores. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
+
+Founders, placed humans and newborns each roll their own [traits](./agents/humans/HumanTraits.cs) from a separate seeded random stream. Scores range from 0 to 100, centered on 50 with a standard deviation near 15. Parents pass down no scores. The current system uses no genetic algorithm.
+
+- **Curiosity** encourages exploration and foraging. **Endurance** reduces fatigue from travel and hunting and contributes to leadership stamina.
+- **Strength** speeds up physical work. **Intelligence** speeds up axe crafting and influences farming and construction choices.
+- **Sociability** affects how quickly greetings build affinity. **Generosity** encourages sharing surplus food and contributing to the stockpile.
+- **Courage** favors hunting and taming. **Diligence** favors productive work, including farming and livestock care.
+
+Preferences adjust eligible task scores by at most 25%. Escape, urgent food priorities and guardian handoffs retain their own rules. Run the behavioral checks with `godot --headless res://tests/HumanSimulationCheck.tscn` after building.
 
 ### Human simulation stress test
 

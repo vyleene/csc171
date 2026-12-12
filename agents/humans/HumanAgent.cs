@@ -12,7 +12,7 @@ internal enum HumanActionKind
 {
     Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
     GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildStructure, ShelterRest, FollowGuardian,
-    Till, Plant, Harvest, HomeDeposit, HomeWithdraw, BuildPasture, TameLivestock, FeedLivestock, HarvestLivestock,
+    Till, Plant, Harvest, HomeDeposit, HomeWithdraw, BuildPasture, TameLivestock, FeedLivestock, HarvestLivestock, Water, Weed,
 }
 
 internal sealed partial class HumanAgent
@@ -38,13 +38,16 @@ internal sealed partial class HumanAgent
 
     internal HumanAgent(HumanEnvironment world, Vector2I start, int seed,
         double age = HumanLife.AdultAge, bool female = false, IReadOnlyList<HumanAgent> parents = null,
-        EntryOrigin origin = EntryOrigin.Founder)
+        EntryOrigin origin = EntryOrigin.Founder, HumanTraits? traits = null)
     {
         _world = world;
         _random = new(seed);
-        double curiosity = 0.85 + 0.30 * _random.NextDouble();
+        Traits = traits ?? HumanTraits.Generate(seed);
+        // Preserve the original hunger and movement stream across the trait migration.
+        _random.NextDouble(); // formerly curiosity
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
-        Life = new(age, curiosity, 0.90 + 0.20 * _random.NextDouble());
+        _random.NextDouble(); // formerly endurance
+        Life = new(age);
         Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: seed);
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
@@ -62,6 +65,7 @@ internal sealed partial class HumanAgent
             world.Time, start, age, female, mother, father) ?? 0;
     }
 
+    internal HumanTraits Traits { get; }
     internal HumanLife Life { get; }
     internal HumanMotion Motion { get; }
     internal HumanNeeds Needs { get; } = new();
@@ -122,7 +126,7 @@ internal sealed partial class HumanAgent
         double distance = Motion.Advance(delta);
         if (_active != null)
             _active.Distance += distance;
-        Needs.Advance(delta, distance, Life.Endurance, Life.Stage);
+        Needs.Advance(delta, distance, Traits.Stamina, Life.Stage);
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else if (!IsIndoors)
@@ -247,7 +251,8 @@ internal sealed partial class HumanAgent
             HumanActionKind.CraftAxe or HumanActionKind.GatherWood or HumanActionKind.GatherStone or HumanActionKind.Chop
                 or HumanActionKind.StockpileDeposit or HumanActionKind.HomeDeposit =>
                 Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
-            HumanActionKind.BuildStructure or HumanActionKind.Till or HumanActionKind.Plant or HumanActionKind.BuildPasture =>
+            HumanActionKind.BuildStructure or HumanActionKind.Till or HumanActionKind.Plant
+                or HumanActionKind.Water or HumanActionKind.Weed or HumanActionKind.BuildPasture =>
                 Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
             HumanActionKind.Harvest or HumanActionKind.HarvestLivestock => Needs.Fatigue >= Urgent,
             HumanActionKind.ShelterRest => Needs.Hunger >= Urgent,
@@ -275,6 +280,8 @@ internal sealed partial class HumanAgent
 
     private sealed record Plan(HumanActionKind Kind, Vector2I Target, double Score, double Duration = 0)
     {
+        // Each decision owns its plans. Adjust scores in place without cloning candidates.
+        public double Score { get; set; } = Score;
         internal Vector2I? Site { get; init; }
         internal HumanVillage Group { get; init; }
         internal HumanVillage.Shelter Home { get; init; }

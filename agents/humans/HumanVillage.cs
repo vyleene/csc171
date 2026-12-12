@@ -178,7 +178,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
             int relevant = Priority == HumanPriority.FoodSecurity ? supplies.X : supplies.X + supplies.Y;
             double trust = members.Sum(member => member == candidate ? 0 : member.AffinityWith(candidate))
                 / Math.Max(1, members.Count - 1);
-            double endurance = Math.Clamp((candidate.Life.Endurance - 0.9) / 0.2, 0, 1);
+            double endurance = candidate.Traits.Endurance / 100.0;
             double stamina = endurance * candidate.Needs.Health * (1 - candidate.Needs.Fatigue);
             var metrics = new Vector4(Math.Min(relevant / 6f, 1), (float)trust,
                 Math.Min(_completed.GetValueOrDefault(candidate) / 6f, 1), (float)stamina);

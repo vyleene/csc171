@@ -11,6 +11,7 @@ internal sealed class HumanFarms
 {
     internal const double GrowSeconds = 18;
     internal const int HarvestYield = 2;
+    internal const double WaterBonusSeconds = 4;
     private const int MaxFieldSide = 4;
     private readonly Dictionary<Vector2I, Plot> _plots = [];
     private readonly List<Field> _fields = [];
@@ -29,6 +30,10 @@ internal sealed class HumanFarms
         internal Field Field { get; } = field;
         internal HumanVillage Village => Field.Village;
         internal FarmStage Stage { get; set; }
+        internal bool Watered { get; set; }
+        internal bool Weeded { get; set; }
+        internal double ReadyAt { get; set; }
+        internal int Yield => HarvestYield + (Weeded ? 1 : 0);
         internal int Gate { get; set; }
     }
 
@@ -104,18 +109,45 @@ internal sealed class HumanFarms
         if (!_plots.TryGetValue(tile, out var plot) || plot.Village != village || plot.Stage != FarmStage.Tilled)
             return false;
         plot.Stage = FarmStage.Growing;
-        _growing.Enqueue(plot, _now + GrowSeconds);
+        plot.ReadyAt = _now + GrowSeconds;
+        _growing.Enqueue(plot, plot.ReadyAt);
         Revision++;
+        return true;
+    }
+
+    internal bool Tend(Vector2I tile, HumanVillage village, HumanActionKind action)
+    {
+        if (!_plots.TryGetValue(tile, out var plot) || plot.Village != village || plot.Stage != FarmStage.Growing)
+            return false;
+        if (action == HumanActionKind.Weed && !plot.Weeded)
+        {
+            plot.Weeded = true;
+            return true;
+        }
+        // Replace the deadline so an old queue entry cannot ripen the next planting.
+        if (action != HumanActionKind.Water || plot.Watered || !_growing.Remove(plot, out _, out _))
+            return false;
+        plot.Watered = true;
+        plot.ReadyAt = Math.Max(_now, plot.ReadyAt - WaterBonusSeconds);
+        if (plot.ReadyAt <= _now)
+        {
+            plot.Stage = FarmStage.Ripe;
+            Revision++;
+        }
+        else
+            _growing.Enqueue(plot, plot.ReadyAt);
         return true;
     }
 
     internal int Harvest(Vector2I tile, HumanVillage village, HumanInventory inventory)
     {
         if (!_plots.TryGetValue(tile, out var plot) || plot.Village != village || plot.Stage != FarmStage.Ripe
-            || !inventory.StoreFood(HarvestYield))
+            || !inventory.StoreFood(plot.Yield))
             return 0;
+        int yieldCount = plot.Yield;
         plot.Stage = FarmStage.Tilled;
+        plot.Watered = plot.Weeded = false;
         Revision++;
-        return HarvestYield;
+        return yieldCount;
     }
 }

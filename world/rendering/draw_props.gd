@@ -6,6 +6,8 @@ const DETAIL_SIZE_MULTIPLIER := 0.75
 const TREE_SIZE_MULTIPLIER := 1.75
 const GRASS_OPACITY := 0.86
 const SWAY_PERIOD := 1.0 / PropCatalog.SWAY_FPS
+# In the wider fall frames the trunk starts two pixels left and four pixels down.
+const FALL_ORIGIN := Vector2(-2, 4)
 # Keep the packed record layout aligned with VegetationDrawPlan.cs.
 enum Field { CELL, KIND, PALETTE, PROP, FRAME, HEIGHT, PROGRESS, JITTER_X, JITTER_Y, STRIDE }
 const ANCHORS: Array[Vector2] = [
@@ -26,6 +28,9 @@ class Sway:
 
 	func advance() -> void:
 		frame = (frame + 1) % frames.size()
+		redraw()
+
+	func redraw() -> void:
 		RenderingServer.canvas_item_clear(item)
 		draw_frame(item, rect, frames[frame], tint)
 
@@ -36,15 +41,42 @@ class Sway:
 			texture.region, tint, false, texture.filter_clip)
 
 
+class TreeSprite extends Sway:
+	var prop: PropCatalog.Prop
+	var effect_frame := -1
+
+	func animation_rect(texture: AtlasTexture, falling: bool) -> Rect2:
+		var origin := rect.position - prop.tree_crop_origin
+		return Rect2(origin - FALL_ORIGIN if falling else origin, texture.get_size())
+
+	func show_effect(value: int) -> void:
+		if value == effect_frame:
+			return
+		effect_frame = value
+		if value < 0:
+			redraw()
+			return
+		var falling := value >= PropCatalog.TREE_CLIP_FRAMES
+		var texture := prop.fall_frames[value - PropCatalog.TREE_CLIP_FRAMES] if falling else prop.hit_frames[value]
+		RenderingServer.canvas_item_clear(item)
+		draw_frame(item, animation_rect(texture, falling), texture, tint)
+
+	func redraw() -> void:
+		if effect_frame < 0:
+			super.redraw()
+
+
 class FoliageChunk extends Node2D:
 	var draw_bounds := Rect2()
 	var _items: Array[RID] = []
 	var _sway: Array[Sway] = []
+	var _trees: Dictionary[Vector2i, TreeSprite] = {}
+	var _tree_effects: Dictionary = {}
 	var _elapsed := 0.0
 	var _next := 0
 
 	func add_plant(transform: Transform2D, rect: Rect2, tint: Color, prop: PropCatalog.Prop, frame: int,
-			progress: float, animate: bool) -> void:
+			progress: float, animate: bool, cell: Vector2i) -> void:
 		var item := RenderingServer.canvas_item_create()
 		RenderingServer.canvas_item_set_parent(item, get_canvas_item())
 		# Raw canvas items don't inherit the scene's per-node texture filter.
@@ -54,18 +86,40 @@ class FoliageChunk extends Node2D:
 		# All sway frames share this rectangle. Include canopy overhang and
 		# seed jitter rather than assuming the art fits the chunk's tiles.
 		var bounds := transform * rect
-		draw_bounds = bounds if _items.is_empty() else draw_bounds.merge(bounds)
-		_items.append(item)
 		Sway.draw_frame(item, rect, prop.textures[frame], tint)
-		if animate and prop.animated:
-			var sway := Sway.new()
+		var sways := animate and prop.animated
+		var sway: Sway
+		if not prop.fall_frames.is_empty():
+			var tree := TreeSprite.new()
+			tree.prop = prop
+			tree.rect = rect
+			var effect_bounds := tree.animation_rect(prop.hit_frames[0], false).merge(
+				tree.animation_rect(prop.fall_frames[0], true))
+			bounds = bounds.merge(transform * effect_bounds)
+			_trees[cell] = tree
+			sway = tree
+		elif sways:
+			sway = Sway.new()
+		if sway != null:
 			sway.item = item
 			sway.rect = rect
 			sway.tint = tint
 			sway.frames = prop.textures
 			sway.frame = frame
 			sway.due = (1.0 - progress) * SWAY_PERIOD
-			_sway.append(sway)
+			if sways:
+				_sway.append(sway)
+		draw_bounds = bounds if _items.is_empty() else draw_bounds.merge(bounds)
+		_items.append(item)
+
+	func sync_tree_animations(effects: Dictionary) -> void:
+		for cell in _tree_effects:
+			if not effects.has(cell) and _trees.has(cell):
+				_trees[cell].show_effect(-1)
+		for cell in effects:
+			if _trees.has(cell):
+				_trees[cell].show_effect(effects[cell])
+		_tree_effects = effects
 
 	func plant_count() -> int:
 		return _items.size()
@@ -119,5 +173,5 @@ func build_chunk(plan: PackedFloat32Array, tile_size: float, animate: bool) -> F
 		var rect := Rect2(Vector2(-size.x * 0.5, -size.y), size)
 		var tint := Color(1.0, 1.0, 1.0, GRASS_OPACITY) if kind == PropCatalog.Kind.GRASS else Color.WHITE
 		foliage.add_plant(Transform2D(0.0, Vector2.ONE * scale, 0.0, position),
-			rect, tint, prop, frame, plan[index + Field.PROGRESS], animate)
+			rect, tint, prop, frame, plan[index + Field.PROGRESS], animate, cell)
 	return foliage

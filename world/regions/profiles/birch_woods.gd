@@ -40,10 +40,18 @@ const FALLEN_WOOD_CHANCE := 6
 
 # Prop palettes: [sheet, min height (tiles), max height (tiles), weight, scale].
 const CANOPY := [
-	[preload("res://assets/vegetation/trees/birch/veg_trees_autumn_4x4.svg"), 1.00, 1.34, 42, 1.0],
-	[preload("res://assets/vegetation/trees/birch/veg_trees_autumn_crimson_4x4.svg"), 1.29, 1.60, 25, 1.0],
-	[preload("res://assets/vegetation/trees/birch/veg_trees_autumn_golden_4x4.svg"), 0.91, 1.19, 23, 1.0],
-	[preload("res://assets/vegetation/trees/birch/veg_trees_autumn_twin_4x4.svg"), 1.43, 1.79, 10, 1.0],
+	[preload("res://assets/vegetation/trees/birch/veg_trees_autumn_4x4.svg"), 1.00, 1.34, 42, 1.0,
+		preload("res://assets/vegetation/trees/birch/hit/veg_trees_autumn_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/birch/hit/veg_trees_autumn_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/birch/veg_trees_autumn_crimson_4x4.svg"), 1.29, 1.60, 25, 1.0,
+		preload("res://assets/vegetation/trees/birch/hit/veg_trees_autumn_crimson_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/birch/hit/veg_trees_autumn_crimson_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/birch/veg_trees_autumn_golden_4x4.svg"), 0.91, 1.19, 23, 1.0,
+		preload("res://assets/vegetation/trees/birch/hit/veg_trees_autumn_golden_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/birch/hit/veg_trees_autumn_golden_fall_4x4.svg")],
+	[preload("res://assets/vegetation/trees/birch/veg_trees_autumn_twin_4x4.svg"), 1.43, 1.79, 10, 1.0,
+		preload("res://assets/vegetation/trees/birch/hit/veg_trees_autumn_twin_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/birch/hit/veg_trees_autumn_twin_fall_4x4.svg")],
 ]
 const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_autumn_4x4.svg"), 0.37, 0.54, 100, 1.0],

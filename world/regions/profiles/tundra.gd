@@ -40,7 +40,9 @@ const FALLEN_WOOD_CHANCE := 4
 
 # Prop palettes: [sheet, min height (tiles), max height (tiles), weight, scale].
 const CANOPY := [
-	[preload("res://assets/vegetation/trees/pine/veg_trees_pine_snow_4x4.svg"), 1.18, 1.69, 100, 1.0],
+	[preload("res://assets/vegetation/trees/pine/veg_trees_pine_snow_4x4.svg"), 1.18, 1.69, 100, 1.0,
+		preload("res://assets/vegetation/trees/pine/hit/veg_trees_pine_snow_chop_hit_4x4.svg"),
+		preload("res://assets/vegetation/trees/pine/hit/veg_trees_pine_snow_fall_4x4.svg")],
 ]
 const UNDERSTORY := [
 	[preload("res://assets/vegetation/bushes/veg_bushes_snow_4x4.svg"), 0.34, 0.50, 100, 1.0],

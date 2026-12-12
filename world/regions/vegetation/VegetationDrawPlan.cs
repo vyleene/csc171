@@ -61,10 +61,11 @@ internal sealed partial class VegetationKernel
                 int local = localRow + x;
                 int regionType = cells[local];
                 byte flags = _placements[index];
-                bool harvested = _harvested.Contains(index);
+                // A falling tree is already harvested in the simulation, but still needs a sprite.
+                bool hideHarvest = _harvested.Contains(index) && !_fallStartedAt.ContainsKey(index);
                 if (!fullDetail)
                 {
-                    AddLargeProps(plan, local, regionType, flags, canopyRng, harvested);
+                    AddLargeProps(plan, local, regionType, flags, canopyRng, hideHarvest);
                     continue;
                 }
 
@@ -79,28 +80,28 @@ internal sealed partial class VegetationKernel
                     detailRng.Randf(); // The plot roll precedes the original sprite draws.
                     AddProp(plan, local, PropKind.Forage, regionType, Palette(PropKind.Forage, regionType), detailRng, forage - 1);
                 }
-                else if (flags == Wood && !harvested)
+                else if (flags == Wood && !hideHarvest)
                 {
                     detailRng.Seed = WoodSeed(cell);
                     AddProp(plan, local, PropKind.Wood, SharedPalette, Palette(PropKind.Wood, SharedPalette), detailRng);
                 }
                 else if (flags != 0)
                 {
-                    AddLargeProps(plan, local, regionType, flags, canopyRng, harvested);
+                    AddLargeProps(plan, local, regionType, flags, canopyRng, hideHarvest);
                 }
             }
         }
         return plan.ToArray();
     }
 
-    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng, bool harvested)
+    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng, bool hideHarvest)
     {
         if ((flags & Tree) != 0)
         {
             int start = plan.Count;
             AddProp(plan, local, PropKind.Tree, regionType, Palette(PropKind.Tree, regionType), rng);
             // Keep consuming the original seeded draws so neighboring plants don't change.
-            if (harvested)
+            if (hideHarvest)
                 plan.RemoveRange(start, plan.Count - start);
         }
         if ((flags & Brush) != 0)

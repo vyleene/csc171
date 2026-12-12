@@ -4,7 +4,7 @@ signal speed_requested(speed: int)
 
 const SpriteSheets = preload("res://world/entities/rendering/animal_sprite_sheets.gd")
 const WorldChunks = preload("res://world/chunks/WorldChunks.cs")
-const SPEED_LABELS := {0: "Pause", 1: "×1", 2: "×2", 4: "×4"}
+const SPEED_LABELS := {0: "Pause", 1: "x1", 2: "x2", 4: "x4"}
 const INVALID_COLOR := Color(1.0, 0.72, 0.56)
 const POPULATION_FIELDS := ["alive", "introduced", "born", "died"]
 
@@ -28,7 +28,7 @@ func _ready() -> void:
 	var columns := ["Species", "Alive", "Arrived", "Born", "Died"]
 	for index in columns.size():
 		_population_table.set_column_title(index, columns[index])
-		_population_table.set_column_expand_ratio(index, 4 if index == 0 else 2)
+		_population_table.set_column_expand_ratio(index, 6 if index == 0 else 2)
 	_population_button.toggled.connect(_toggle_population)
 	_population_timer.timeout.connect(_refresh_population)
 	$PopulationPanel/Contents/Export.pressed.connect(_export_population)
@@ -43,7 +43,30 @@ func _ready() -> void:
 		_speeds.add_child(button)
 
 
+func show_traits(person: Dictionary) -> void:
+	$Traits.visible = not person.is_empty()
+	if person.is_empty():
+		return
+	var rows: GridContainer = $Traits/Contents/Rows
+	for child in rows.get_children():
+		rows.remove_child(child)
+		child.queue_free()
+	$Traits/Contents/Title.text = "Human #%d" % person.id
+	for trait_name: String in person.scores:
+		var title := Label.new()
+		title.text = trait_name
+		title.add_theme_font_size_override("font_size", 16)
+		rows.add_child(title)
+		var value := Label.new()
+		value.text = str(person.scores[trait_name])
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		value.add_theme_font_size_override("font_size", 16)
+		value.modulate = Color("f6cf87")
+		rows.add_child(value)
+
+
 func bind_population(world: WorldChunks) -> void:
+	show_traits({})
 	_population_world = world
 	_population_revision = -1
 	_export_status.hide()
@@ -94,6 +117,7 @@ func populate(options: Array[Dictionary]) -> void:
 		child.queue_free()
 	for option in options:
 		var button := _make_button(_entity_group)
+		button.theme_type_variation = &"PortraitButton"
 		button.custom_minimum_size = Vector2(38, 42)
 		button.tooltip_text = option.name
 		button.accessibility_name = "Place %s" % option.name

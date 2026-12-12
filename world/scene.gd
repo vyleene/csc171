@@ -93,7 +93,9 @@ func _set_simulation_speed(speed: int) -> void:
 
 func _sync_entities() -> void:
 	_animal_renderer.sync(_animals, TILE_SIZE, float(_simulation_speed))
-	_human_renderer.sync(_humans.GetRenderState(), TILE_SIZE, float(_simulation_speed))
+	var humans: Dictionary = _humans.GetRenderState()
+	_human_renderer.sync(humans, TILE_SIZE, float(_simulation_speed))
+	_chunks.sync_tree_animations(humans.tree_hits, _world.GetFallingTreeFrames())
 	_village_renderer.sync(_humans.GetVillageRenderState(), TILE_SIZE)
 	_farm_renderer.sync(_humans, TILE_SIZE)
 	_pasture_renderer.sync(_humans, TILE_SIZE)

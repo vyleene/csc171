@@ -27,7 +27,7 @@ internal sealed class HumanNeeds
     internal void Rest(double amount) => Fatigue = Math.Clamp(Fatigue - amount, 0, 1);
 }
 
-internal sealed class HumanLife(double age, double curiosity, double endurance)
+internal sealed class HumanLife(double age)
 {
     internal const double SecondsPerYear = 36;
     internal const double AdultAge = 21 * SecondsPerYear;
@@ -35,8 +35,6 @@ internal sealed class HumanLife(double age, double curiosity, double endurance)
     internal const double MaximumAge = 90 * SecondsPerYear;
 
     internal double Age { get; private set; } = age;
-    internal double Curiosity => curiosity;
-    internal double Endurance => endurance;
     internal HumanStage Stage => Age < AdultAge ? HumanStage.Child : Age < ElderAge ? HumanStage.Adult : HumanStage.Elder;
     internal float Pace => Stage switch { HumanStage.Child => 0.86f, HumanStage.Elder => 0.75f, _ => 1f };
     internal bool SeekingFamily { get; set; }

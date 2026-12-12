@@ -16,6 +16,11 @@ internal sealed partial class VegetationKernel
     private byte[] _grazingRegrowth = [];
     private readonly HashSet<int> _harvested = [];
     private readonly HashSet<Vector2I> _changedChunks = [];
+    private readonly Dictionary<int, double> _fallStartedAt = [];
+    private double _treeTime;
+    private const int FirstFallFrame = 8; // Skip the wind-up; the chop has already connected.
+    private const int FallFrameCount = 16;
+    private const double FallFps = 12;
 
     internal bool IsClearVillageSite(Vector2I cell, bool allowForage = false)
     {
@@ -47,9 +52,32 @@ internal sealed partial class VegetationKernel
         // Boulders are sites for gathering loose stone; only wood and trees are removed.
         if (resource == HumanResource.Stone)
             return "stone";
-        _harvested.Add(_grid.Index(cell));
+        int index = _grid.Index(cell);
+        _harvested.Add(index);
+        if (resource == HumanResource.Tree)
+            _fallStartedAt[index] = _treeTime;
         _changedChunks.Add(FloorCell((Vector2)cell / ChunkSize));
         return "wood";
+    }
+
+    internal void AdvanceTreeFalls(double delta)
+    {
+        _treeTime += delta;
+        foreach (var (index, startedAt) in _fallStartedAt)
+        {
+            if ((_treeTime - startedAt) * FallFps < FallFrameCount - FirstFallFrame)
+                continue;
+            _fallStartedAt.Remove(index);
+            _changedChunks.Add(FloorCell((Vector2)_grid.CellAt(index) / ChunkSize));
+        }
+    }
+
+    internal Godot.Collections.Dictionary<Vector2I, int> GetFallingTreeFrames()
+    {
+        Godot.Collections.Dictionary<Vector2I, int> frames = [];
+        foreach (var (index, startedAt) in _fallStartedAt)
+            frames[_grid.CellAt(index)] = FirstFallFrame + (int)((_treeTime - startedAt) * FallFps);
+        return frames;
     }
 
     internal Godot.Collections.Array<Vector2I> TakeChangedChunks()
