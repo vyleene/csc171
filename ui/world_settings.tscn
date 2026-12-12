@@ -1,10 +1,13 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Theme" path="res://ui/world_setup_theme.tres" id="1"]
 [ext_resource type="Script" path="res://ui/world_settings.gd" id="2"]
 [ext_resource type="Script" path="res://ui/animated_button.gd" id="3"]
 
 [sub_resource type="ButtonGroup" id="ButtonGroup_size"]
+resource_local_to_scene = true
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_traits"]
 resource_local_to_scene = true
 
 [node name="WorldSettings" type="ScrollContainer"]
@@ -123,6 +126,48 @@ text = "Large
 512 × 512"
 accessibility_name = "Large, 512 by 512 tiles"
 script = ExtResource("3")
+
+[node name="TraitField" type="VBoxContainer" parent="Center/Card/Form"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Label" type="Label" parent="Center/Card/Form/TraitField"]
+layout_mode = 2
+text = "Trait system"
+
+[node name="Modes" type="HBoxContainer" parent="Center/Card/Form/TraitField"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="NonGA" type="Button" parent="Center/Card/Form/TraitField/Modes"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SizeButton"
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_traits")
+text = "Non-GA"
+accessibility_name = "Trait system without a genetic algorithm"
+script = ExtResource("3")
+
+[node name="GA" type="Button" parent="Center/Card/Form/TraitField/Modes"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SizeButton"
+toggle_mode = true
+button_group = SubResource("ButtonGroup_traits")
+text = "GA"
+accessibility_name = "Genetic algorithm trait system"
+script = ExtResource("3")
+
+[node name="Hint" type="Label" parent="Center/Card/Form/TraitField"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Preview only. Worlds still use the non-GA trait system."
 
 [node name="Actions" type="HBoxContainer" parent="Center/Card/Form"]
 layout_mode = 2
