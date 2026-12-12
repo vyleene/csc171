@@ -66,6 +66,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
     // of road work. The agent still checks availability, capacity and reachability.
     internal Dictionary<Vector2I, (HumanResource Resource, int Priority)> Clearing { get; } = [];
     internal Construction Pending { get; private set; }
+    internal int FarmPlotCount { get; set; }
     internal int Beds => Homes.Sum(home => TierBeds[home.Tier]);
     internal bool Specialization { get; set; } = true;
     internal bool IndependentFamily { get; set; }

@@ -1,19 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" shape-rendering="crispEdges">
-<!-- Add variation class(es) to <svg class="..."> or override CSS variables in :root. Available classes: wheat-gold, wheat-green, wheat-rye -->
-  <style>
-    :root {
-      --c-1: #241c12;
-      --c-2: #fff2a6;
-      --c-3: #f2cf4e;
-      --c-4: #cfa02d;
-      --c-5: #9e6d1c;
-      --c-6: #8f8236;
-    }
-    svg.wheat-gold { --c-5: #9e6d1c; --c-4: #cfa02d; --c-3: #f2cf4e; --c-2: #fff2a6; }
-    svg.wheat-green { --c-5: #2d6126; --c-4: #4a963a; --c-3: #78cc54; --c-2: #b4f288; }
-    svg.wheat-rye { --c-5: #8c4216; --c-4: #bf6222; --c-3: #e88b3a; --c-2: #ffd085; }
-  </style>
-  <g fill="var(--c-1)">
+  <g fill="#241c12">
     <rect x="4" y="1" width="2" height="1"/>
     <rect x="9" y="1" width="2" height="1"/>
     <rect x="13" y="1" width="2" height="1"/>
@@ -722,7 +708,7 @@
     <rect x="55" y="63" width="2" height="1"/>
     <rect x="60" y="63" width="2" height="1"/>
   </g>
-  <g fill="var(--c-2)">
+  <g fill="#fff2a6">
     <rect x="4" y="2" width="1" height="1"/>
     <rect x="9" y="2" width="1" height="1"/>
     <rect x="20" y="2" width="1" height="1"/>
@@ -748,7 +734,7 @@
     <rect x="40" y="50" width="1" height="1"/>
     <rect x="56" y="50" width="1" height="1"/>
   </g>
-  <g fill="var(--c-3)">
+  <g fill="#f2cf4e">
     <rect x="5" y="2" width="1" height="1"/>
     <rect x="10" y="2" width="1" height="1"/>
     <rect x="21" y="2" width="1" height="1"/>
@@ -870,7 +856,7 @@
     <rect x="56" y="57" width="2" height="2"/>
     <rect x="61" y="57" width="2" height="2"/>
   </g>
-  <g fill="var(--c-4)">
+  <g fill="#cfa02d">
     <rect x="3" y="3" width="1" height="1"/>
     <rect x="8" y="3" width="1" height="1"/>
     <rect x="12" y="3" width="1" height="1"/>
@@ -1064,7 +1050,7 @@
     <rect x="56" y="59" width="1" height="1"/>
     <rect x="61" y="59" width="1" height="1"/>
   </g>
-  <g fill="var(--c-5)">
+  <g fill="#9e6d1c">
     <rect x="3" y="4" width="1" height="1"/>
     <rect x="5" y="4" width="1" height="1"/>
     <rect x="8" y="4" width="1" height="1"/>
@@ -1391,7 +1377,7 @@
     <rect x="59" y="61" width="1" height="1"/>
     <rect x="62" y="61" width="1" height="1"/>
   </g>
-  <g fill="var(--c-6)">
+  <g fill="#8f8236">
     <rect x="4" y="5" width="2" height="3"/>
     <rect x="8" y="5" width="2" height="3"/>
     <rect x="12" y="5" width="2" height="3"/>

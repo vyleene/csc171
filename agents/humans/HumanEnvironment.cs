@@ -37,9 +37,20 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal Func<Vector2I, bool> BirthSiteOpen { get; init; } = _ => true;
     internal Func<Vector2I, bool> StockpileSiteOpen { get; init; }
     internal Func<Vector2I, bool> BuildingSiteOpen { get; init; }
+    internal Func<Vector2I, bool> FarmSiteOpen { get; init; }
+    internal HumanFarms Farms { get; } = new();
     internal IEnumerable<HumanVillage> Villages => _groups.Villages;
 
     internal bool IsVillageSite(Vector2I cell) => _groups.IsVillageSite(cell);
+    internal bool IsFarmSite(Vector2I cell) => Farms.Plots.ContainsKey(cell);
+    internal bool CanTill(Vector2I cell, HumanVillage village, HumanAgent actor)
+    {
+        int distance = (cell - village.Stockpile).LengthSquared();
+        return village.FarmPlotCount < HumanFarms.PlotLimit
+            && distance is >= 9 and <= HumanFarms.PlotRadius * HumanFarms.PlotRadius
+            && !IsVillageSite(cell) && !IsFarmSite(cell) && !HasTraffic(cell, actor)
+            && FarmSiteOpen?.Invoke(cell) == true;
+    }
     // Optional stress instrumentation; values are Stopwatch ticks.
     internal Action<long> RecordDecisionTime { get; set; }
     internal Action<HumanTickPhase, long> RecordTickTime { get; set; }
@@ -59,6 +70,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
         if (delta <= 0)
             return;
         _time += delta;
+        Farms.Advance(_time);
         foreach (var human in _humans)
             human.Advance(delta);
         var record = RecordTickTime;

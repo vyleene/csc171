@@ -96,6 +96,7 @@ public partial class HumanWorldCheck : Node
                 "Physics ticks did not switch to the new human generation.");
             CheckThreatLookup(replacement, chunks.GetAnimals());
             CheckVillageConstruction(main, chunks, size);
+            CheckFarming(main, chunks, size, tileSize);
 
             GD.Print("Human world rendering checks passed.");
             GetTree().Quit();
@@ -177,6 +178,46 @@ public partial class HumanWorldCheck : Node
                     "Indexed sightings differed from exhaustive sightings or changed their order.");
             }
         }
+    }
+
+    private static void CheckFarming(Node main, WorldChunks chunks, Vector2I size, float tileSize)
+    {
+        main.Call("generate_world", "", size);
+        main.SetPhysicsProcess(false);
+        var world = chunks.GetHumans();
+        var farms = world.Environment.Farms;
+        var layer = main.GetNode<Node2D>("WorldRender/WorldObjects/Farms");
+        var stages = new HashSet<FarmStage>();
+        bool harvested = false;
+        const double delta = 1.0 / 60;
+        for (int tick = 0; tick < 360 * 60 && !harvested; tick++)
+        {
+            world.Advance(delta);
+            chunks.GetAnimals().Advance(delta);
+            if (tick % 30 != 0)
+                continue;
+            main.Call("_physics_process", 0.0);
+            Check(layer.GetChildCount() == farms.Plots.Count, "The farm renderer did not match the world's plots.");
+            foreach (var plot in layer.GetChildren().Cast<Node2D>())
+            {
+                var tile = HumanMotion.Cell(plot.Position / tileSize);
+                var stage = farms.Plots[tile].Stage;
+                stages.Add(stage);
+                var soil = plot.GetChild<Sprite2D>(0);
+                var crop = plot.GetChild<Sprite2D>(1);
+                Check(soil.Texture != null && soil.ZIndex < crop.ZIndex, "Tilled soil was not drawn beneath the wheat.");
+                Check((crop.Texture != null) == (stage != FarmStage.Tilled), "Crop visibility did not match its stage.");
+                if (stage != FarmStage.Tilled)
+                    Check((crop.Scale.X < soil.Scale.X) == (stage == FarmStage.Growing), "Wheat did not grow to full size.");
+            }
+            var outcomes = world.Environment.Humans.SelectMany(human => human.Memory.Outcomes);
+            harvested |= outcomes.Any(outcome => outcome.Action == HumanActionKind.Harvest && outcome.InventoryDelta > 0);
+        }
+        Check(harvested && stages.IsSupersetOf([FarmStage.Tilled, FarmStage.Growing, FarmStage.Ripe]),
+            $"Humans did not complete the farming cycle: {string.Join(", ", stages)}.");
+        main.Call("generate_world", "", size);
+        Check(chunks.GetHumans().Environment.Farms.Plots.Count == 0 && layer.GetChildCount() == 0,
+            "Regeneration retained farms from the previous world.");
     }
 
     private static void Check(bool condition, string message)

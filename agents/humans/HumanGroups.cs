@@ -74,7 +74,7 @@ internal sealed class HumanGroups
                 continue;
             foreach (var cell in adult.Motion.SearchFrom(village.Stockpile).Within(6)[1..])
             {
-                if (IsVillageSite(cell) || world.HasTraffic(cell) || !world.SiteOpen(cell, null)
+                if (IsVillageSite(cell) || world.IsFarmSite(cell) || world.HasTraffic(cell) || !world.SiteOpen(cell, null)
                     || !world.BuildingSiteOpen(cell))
                     continue;
                 bool planned = needsTownHall ? village.PlanTownHall(cell) : village.PlanShelter(cell, count);
@@ -128,7 +128,7 @@ internal sealed class HumanGroups
         foreach (var cell in first.Motion.Search().Within(4)[1..])
         {
             if (!companion.Contains(cell) || world.HasTraffic(cell, first) || cell == first.Motion.Tile
-                || usedSites.Contains(cell) || _buildingSites.Contains(cell) || !world.SiteOpen(cell, null)
+                || usedSites.Contains(cell) || _buildingSites.Contains(cell) || world.IsFarmSite(cell) || !world.SiteOpen(cell, null)
                 || !world.StockpileSiteOpen(cell))
                 continue;
             double cost = _sites.ContainsKey(cell) ? -1

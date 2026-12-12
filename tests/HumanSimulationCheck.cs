@@ -27,6 +27,7 @@ public partial class HumanSimulationCheck : Node
             CheckHunting();
             CheckSocial();
             CheckVillage();
+            CheckFarming();
             CheckSiteClearing();
             CheckGroupFormation();
             CheckFamily();
@@ -336,6 +337,48 @@ public partial class HumanSimulationCheck : Node
         for (int tick = 0; tick < 150; tick++)
             world.Advance(0.1);
         Check(world.Humans.Count == children.Length + 2, "Birth cooldown allowed immediate repeat births.");
+    }
+
+    private static void CheckFarming()
+    {
+        var field = new Vector2I(3, 0);
+        HumanSighting[] threats = [];
+        var world = new HumanEnvironment(InBounds)
+        {
+            FarmSiteOpen = tile => tile == field,
+            Threats = _ => threats,
+        };
+        var village = new HumanVillage(Vector2I.Zero);
+        var farmer = new HumanAgent(world, field, 123) { Village = village };
+        StepUntil(() => farmer.Action == Kind.Till && farmer.IsWorking);
+        Check(!world.SiteOpen(field, null), "Tilling did not reserve the plot.");
+        threats = [new(1, farmer.Motion.Position)];
+        world.Advance(0.1);
+        Check(world.SiteOpen(field, null) && !world.IsFarmSite(field), "Fleeing left a claim or an unfinished plot.");
+        threats = [];
+
+        // Keep the fixture focused on village work rather than running out of wild food.
+        StepUntil(() => world.Farms.Plots.TryGetValue(field, out var plot) && plot.Stage == FarmStage.Growing);
+        var wheat = world.Farms.Plots[field];
+        for (int tick = 0; tick < (HumanFarms.GrowSeconds - 1) * 10; tick++)
+            world.Advance(0.1);
+        Check(wheat.Stage == FarmStage.Growing && farmer.Inventory.Food == 0, "Wheat was harvestable before maturity.");
+
+        StepUntil(() => Done(farmer, Kind.Harvest));
+        Check(wheat.Stage == FarmStage.Tilled && farmer.Inventory.Food == 2, "Harvest did not produce two portions and free the plot for replanting.");
+        StepUntil(() => village.Shared.Food == 1);
+        StepUntil(() => wheat.Stage == FarmStage.Growing);
+        Check(village.FarmPlotCount == 1, "Replanting created a second plot.");
+
+        void StepUntil(Func<bool> condition)
+        {
+            for (int tick = 0; tick < 600 && !condition(); tick++)
+            {
+                farmer.Needs.Hunger = 0.1;
+                world.Advance(0.1);
+            }
+            Check(condition(), $"Farm action did not complete. Last action: {farmer.Action}.");
+        }
     }
 
     private static void CheckSiteClearing()

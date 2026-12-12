@@ -53,6 +53,8 @@ public sealed partial class WorldHumans : RefCounted
             },
             StockpileSiteOpen = VillageSiteOpen,
             BuildingSiteOpen = VillageSiteOpen,
+            FarmSiteOpen = tile => (RegionType)terrain.RegionTypeAt(tile) is
+                (RegionType.Forest or RegionType.BirchWoods or RegionType.Savanna) && VillageSiteOpen(tile),
             BirthSiteOpen = tile => !animals.Ground.IsOccupied(tile),
             Threats = _ => _threats,
             CollectThreats = FindThreats,
@@ -78,7 +80,7 @@ public sealed partial class WorldHumans : RefCounted
     internal HumanEnvironment Environment => _environment;
 
     internal bool IsOccupied(Vector2I tile) => _environment.HasTraffic(tile) || !_environment.SiteOpen(tile, null)
-        || _environment.IsVillageSite(tile);
+        || _environment.IsVillageSite(tile) || _environment.IsFarmSite(tile);
 
     internal bool TryPlace(Vector2I tile)
     {
@@ -92,6 +94,16 @@ public sealed partial class WorldHumans : RefCounted
     {
         UpdateWildlife();
         _environment.Advance(delta);
+    }
+
+    public int GetFarmRevision() => _environment.Farms.Revision;
+
+    public Godot.Collections.Dictionary<Vector2I, int> GetFarmRenderState()
+    {
+        Godot.Collections.Dictionary<Vector2I, int> plots = new();
+        foreach (var (tile, plot) in _environment.Farms.Plots)
+            plots.Add(tile, (int)plot.Stage);
+        return plots;
     }
 
     public Godot.Collections.Dictionary<Vector2I, int> GetVillageRenderState()
@@ -166,7 +178,7 @@ public sealed partial class WorldHumans : RefCounted
         return human.Action switch
         {
             Kind.Rest or Kind.ShelterRest => HumanClip.Rest,
-            Kind.Gather or Kind.GatherWood when human.IsWorking => HumanClip.Gather,
+            Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.Harvest when human.IsWorking => HumanClip.Gather,
             Kind.GatherStone when human.IsWorking => HumanClip.GatherStone,
             Kind.CraftAxe when human.IsWorking => HumanClip.CraftAxe,
             Kind.Chop when human.IsWorking => HumanClip.Chop,

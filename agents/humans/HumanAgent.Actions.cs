@@ -160,6 +160,16 @@ internal sealed partial class HumanAgent
                 return state.InventoryDelta != 0;
             case Kind.BuildStructure:
                 return plan.Group.BuildStage(plan.Construction);
+            case Kind.Till:
+                if (!_world.CanTill(plan.Target, plan.Group, this))
+                    return false;
+                _world.Farms.Till(plan.Target, plan.Group);
+                return true;
+            case Kind.Plant:
+                return _world.Farms.Plant(plan.Target, plan.Group);
+            case Kind.Harvest:
+                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory);
+                return state.InventoryDelta > 0;
             case Kind.ShelterRest:
                 if (!plan.Group.Homes.Exists(home => home.Complete && home.Access == plan.Target)
                     || Needs.Hunger >= Urgent)

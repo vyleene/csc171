@@ -56,7 +56,10 @@ internal sealed partial class HumanAgent
         AddResources(options, search, guardian, volunteerFood, shortage);
         AddHunt(options, search, volunteerFood);
         if (group != null)
+        {
             AddVillage(options, search, group, members);
+            AddFarming(options, search, group, volunteerFood);
+        }
         bool canFeedDependent = AddFoodOffers(options);
         if (work)
             WeighWork(options, group, demand, members, canFeedDependent);
@@ -71,7 +74,7 @@ internal sealed partial class HumanAgent
                     Kind.Eat => 0.86 + 0.13 * Needs.Hunger,
                     Kind.StockpileWithdraw when plan.Transfer == HumanTransfer.WithdrawFood =>
                         (plan.Target == Motion.Tile ? 0.84 : 0.80) + 0.17 * Needs.Hunger,
-                    Kind.Gather => 0.81 + 0.17 * Needs.Hunger,
+                    Kind.Gather or Kind.Harvest => 0.81 + 0.17 * Needs.Hunger,
                     _ => Math.Clamp(plan.Score, 0, 1) * 0.75,
                 };
                 options[index] = plan with { Score = score };
@@ -79,7 +82,7 @@ internal sealed partial class HumanAgent
         }
     }
 
-    private static bool UrgentFood(Plan option) => option.Kind is Kind.Gather or Kind.Eat
+    private static bool UrgentFood(Plan option) => option.Kind is Kind.Gather or Kind.Eat or Kind.Harvest
         || option.Transfer == HumanTransfer.WithdrawFood;
 
     private void AddRoutine(List<Plan> options, HumanReachability search, HumanAgent guardian)
@@ -426,7 +429,7 @@ internal sealed partial class HumanAgent
             var plan = options[index];
             HumanWork? task = plan.Kind switch
             {
-                Kind.Gather or Kind.Hunt => HumanWork.Food,
+                Kind.Gather or Kind.Hunt or Kind.Till or Kind.Plant or Kind.Harvest => HumanWork.Food,
                 Kind.Chop => HumanWork.Materials,
                 Kind.GatherWood when Inventory.HasAxe || Inventory.Wood >= 2 || group.BuildingWoodPriority(members) => HumanWork.Materials,
                 Kind.GatherStone when Inventory.HasAxe => HumanWork.Materials,
