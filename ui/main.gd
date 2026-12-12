@@ -2,12 +2,16 @@ extends "res://world/scene.gd"
 
 const WorldSetup = preload("res://ui/world_setup.gd")
 const WorldHUD = preload("res://ui/world_hud.gd")
+const Pointer = preload("res://ui/world_pointer.gd")
+const Spawn = preload("res://world/entities/rendering/spawn_effect.gd")
 
 @onready var _setup: WorldSetup = $Interface/WorldSetup
 @onready var _hud: WorldHUD = $Interface/WorldHUD
 @onready var _veil: ColorRect = $Interface/Veil
 
 var _generator := Thread.new()
+var _seen_humans: Dictionary[int, bool] = {}
+var _pointer := Pointer.new()
 
 
 func _ready() -> void:
@@ -15,6 +19,25 @@ func _ready() -> void:
 	_renderer.hide()
 	_setup.world_requested.connect(_load_world)
 	_hud.speed_requested.connect(_set_simulation_speed)
+	_pointer.name = "WorldPointer"
+	_pointer.bind(self, _hud)
+	_hud.add_child(_pointer)
+	_hud.move_child(_pointer, 0)
+	if not DisplayServer.accessibility_should_reduce_animation():
+		for layer in [_human_renderer, _animal_renderer.get_node("GroundAnimals"),
+				_animal_renderer.get_node("FlyingAnimals"), _animal_renderer.get_node("Eggs")]:
+			layer.child_entered_tree.connect(_on_spawn)
+
+
+func _on_spawn(sprite: Node) -> void:
+	# Indoor humans leave the renderer temporarily. Only animate their first appearance.
+	if sprite.has_meta(&"human_id"):
+		var id: int = sprite.get_meta(&"human_id")
+		if _seen_humans.has(id):
+			return
+		_seen_humans[id] = true
+	if _hud.visible:
+		Spawn.start.call_deferred(sprite)
 
 
 func _load_world(seed_text: String, size: Vector2i) -> void:
@@ -33,6 +56,7 @@ func _load_world(seed_text: String, size: Vector2i) -> void:
 
 	var animate := not DisplayServer.accessibility_should_reduce_animation()
 	_renderer.show()
+	_seen_humans.clear()
 	_present_world(bounds)
 	if animate:
 		set_physics_process(false)
@@ -68,6 +92,10 @@ func _set_intro_zoom(factor: float) -> void:
 	_constrain_camera()
 
 
+func pick_radius() -> float:
+	return clampf(6.0 / (TILE_SIZE * _camera.zoom.x), 0.5, 1.5)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _hud.visible:
 		return
@@ -79,20 +107,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed:
-				var world_position: Vector2 = get_canvas_transform().affine_inverse() * event.position
-				var tile := Vector2i((world_position / TILE_SIZE).floor())
-				var placed := _world.TryPlaceEntity(_hud.selected_entity(), tile)
-				_hud.placement_feedback(placed)
-				if placed:
-					_sync_entities()
+			if event.pressed and _pointer.try_place(event.position):
+				_sync_entities()
 			get_viewport().set_input_as_handled()
 			return
 		if event is InputEventMouseMotion and not (event.button_mask & MOUSE_BUTTON_MASK_MIDDLE):
 			return
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		var point: Vector2 = get_canvas_transform().affine_inverse() * event.position / TILE_SIZE
-		_hud.show_traits(_humans.InspectTraits(point))
+		_hud.show_traits(_humans.InspectNearby(point, pick_radius()))
 		get_viewport().set_input_as_handled()
 		return
 	elif event.is_action_pressed(&"ui_cancel"):

@@ -12,7 +12,7 @@ bg_color = Color(0.07, 0.06, 0.14, 1)
 bg_color = Color(1, 1, 1, 1)
 
 [node name="Traits" type="PanelContainer"]
-custom_minimum_size = Vector2(268, 0)
+custom_minimum_size = Vector2(528, 0)
 script = ExtResource("script")
 
 [node name="Contents" type="VBoxContainer" parent="."]
@@ -25,7 +25,7 @@ theme_override_constants/separation = 8
 
 [node name="Portrait" type="TextureRect" parent="Contents/Header"]
 layout_mode = 2
-custom_minimum_size = Vector2(52, 62)
+custom_minimum_size = Vector2(78, 84)
 expand_mode = 1
 stretch_mode = 5
 
@@ -163,23 +163,35 @@ text = "Skills"
 [node name="TraitScroll" type="ScrollContainer" parent="Contents"]
 layout_mode = 2
 horizontal_scroll_mode = 0
+follow_focus = true
 
-[node name="Named" type="VBoxContainer" parent="Contents/TraitScroll"]
+[node name="Named" type="GridContainer" parent="Contents/TraitScroll"]
+columns = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 5
 layout_mode = 2
 size_flags_horizontal = 3
 
 
+[node name="Detail" type="Label" parent="Contents"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 62)
+autowrap_mode = 2
+theme_type_variation = &"Sign"
+
 [node name="Rows" type="GridContainer" parent="Contents"]
 layout_mode = 2
 visible = false
-columns = 2
-theme_override_constants/v_separation = 1
+columns = 4
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 9
 
 [node name="Skills" type="GridContainer" parent="Contents"]
 layout_mode = 2
 visible = false
-columns = 2
-theme_override_constants/v_separation = 1
+columns = 4
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 9
 
 [node name="SkillRefresh" type="Timer" parent="."]
 wait_time = 0.5

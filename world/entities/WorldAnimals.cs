@@ -60,6 +60,10 @@ public sealed partial class WorldAnimals : RefCounted
                 perches.Remove(cell);
     }
 
+    internal bool HasFreePerch(EntityProfile profile, Vector2I cell) =>
+        _birdPerches.TryGetValue((profile.Species, FloorCell((Vector2)cell / ChunkSize)), out var perches)
+        && perches.Contains(cell) && !Flying.IsOccupied(cell);
+
     internal bool TryPlace(EntityProfile profile, Vector2I cell, bool humanOccupied)
     {
         if (profile.Flight != null)

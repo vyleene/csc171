@@ -1,6 +1,7 @@
 extends PanelContainer
 
 const Art = preload("res://ui/hud_art.gd")
+const Transition = preload("res://ui/hud_transition.gd")
 const Icon = Art.Icon
 const SCORE_HINTS := {
 	"Curiosity": "Encourages exploration and foraging.",
@@ -24,16 +25,66 @@ const SCORE_HINTS := {
 
 
 const TRAIT_COLORS := {"Common": "f7ebd4", "Uncommon": "8ae7ab", "Rare": "ffcf65"}
+const SHEETS := [
+	preload("res://assets/ui/hud/traits_1_4x4.svg"),
+	preload("res://assets/ui/hud/traits_2_4x4.svg"),
+	preload("res://assets/ui/hud/traits_3_4x4.svg"),
+]
 const TRAIT_ICONS := {
-	"Green Thumb": Icon.SPROUT, "Beast Friend": Icon.PAW, "Genius": Icon.BOOK,
-	"Kindhearted": Icon.HEART, "Regenerative": Icon.HEART, "Workaholic": Icon.HAMMER,
-	"Long-Lived": Icon.CLOCK, "Lightning Fast": Icon.FASTEST, "Sluggish": Icon.CLOCK,
-	"Natural Leader": Icon.PEOPLE, "Lazy": Icon.MOON, "Tireless": Icon.SUN,
-	"Second Chance": Icon.HEART, "Mentor": Icon.BOOK, "Storyteller": Icon.SCROLL,
-	"Seed Saver": Icon.SPROUT, "Rainmaker": Icon.SPROUT, "Berry Nose": Icon.PINE,
-	"Pack Rat": Icon.PAW, "Catnapper": Icon.MOON, "Team Player": Icon.PEOPLE,
-	"Lone Wolf": Icon.PAW, "Living Map": Icon.SCROLL, "Scatterbrain": Icon.CLOCK,
+	"Big Guy": 0,
+	"Tiny": 1,
+	"Lightning Fast": 2,
+	"Sluggish": 3,
+	"Iron Body": 4,
+	"Frail": 5,
+	"Tireless": 6,
+	"Glutton": 7,
+	"Small Appetite": 8,
+	"Regenerative": 9,
+	"Brave": 10,
+	"Coward": 11,
+	"Kindhearted": 12,
+	"Greedy": 13,
+	"Workaholic": 14,
+	"Lazy": 15,
+	"Adventurous": 16,
+	"Homebody": 17,
+	"Genius": 18,
+	"Natural Leader": 19,
+	"Green Thumb": 20,
+	"Beast Friend": 21,
+	"Long-Lived": 22,
+	"Lucky": 23,
+	"Second Chance": 24,
+	"Mentor": 25,
+	"Storyteller": 26,
+	"Seed Saver": 27,
+	"Rainmaker": 28,
+	"Berry Nose": 29,
+	"Pack Rat": 30,
+	"Catnapper": 31,
+	"Team Player": 32,
+	"Lone Wolf": 33,
+	"Living Map": 34,
+	"Scatterbrain": 35,
 }
+var _selected_badge: Button
+var _badges := ButtonGroup.new()
+
+
+func _trait_icon(key: String) -> Texture2D:
+	var index: int = TRAIT_ICONS.get(key, 38)
+	var icon := AtlasTexture.new()
+	icon.atlas = SHEETS[index / 16]
+	icon.region = Rect2i(index % 4 * 24, index % 16 / 4 * 24, 24, 24)
+	icon.filter_clip = true
+	return icon
+
+
+func _describe(badge: Button) -> void:
+	_selected_badge = badge
+	$Contents/Detail.text = badge.text + "  /  " + badge.tooltip_text.replace(" / ", "\n")
+
 
 @onready var _info: VBoxContainer = $Contents/Header/Info
 @onready var _vitals: HBoxContainer = $Contents/Vitals
@@ -45,26 +96,38 @@ var inspected_index := -1
 
 
 func _ready() -> void:
+	minimum_size_changed.connect(_center)
 	_info.get_node("Line/Close").pressed.connect(display.bind({}))
 	for tab: Button in $Contents/Tabs.get_children():
 		tab.pressed.connect(_select_tab.bind(tab.get_index()))
+		tab.pressed.connect(_spark.bind(tab))
 	for stat in ["HP", "Food", "Energy"]:
 		var row := _vitals.get_node(stat)
 		row.get_node("Icon").texture = Art.icon({"HP": Icon.HEART, "Food": Icon.SPROUT, "Energy": Icon.MOON}[stat])
 		row.get_node("Bar").self_modulate = Color({"HP": "ff6564", "Food": "99da66", "Energy": "79c8ff"}[stat])
 
 
+func _spark(button: Button) -> void:
+	Transition.play(self, button.get_global_rect().get_center() - global_position, false)
+
+
+func _center() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+
+
 func _select_tab(index: int) -> void:
 	$Contents/TraitScroll.visible = index == 0
+	$Contents/Detail.visible = index == 0 and _selected_badge != null
 	$Contents/Rows.visible = index == 1
 	$Contents/Skills.visible = index == 2
-	reset_size()
+	_center()
 
 
 func display(person: Dictionary) -> void:
 	$SkillRefresh.stop()
 	_skill_labels.clear()
 	_second_chance = null
+	_selected_badge = null
 	visible = not person.is_empty()
 	if not visible:
 		inspected_index = -1
@@ -73,7 +136,7 @@ func display(person: Dictionary) -> void:
 	_maximum = person.max_hp
 	_info.get_node("Line/Title").text = "Human #%d" % person.id
 	var scroll: ScrollContainer = $Contents/TraitScroll
-	var named: VBoxContainer = scroll.get_node("Named")
+	var named: GridContainer = scroll.get_node("Named")
 	for child in named.get_children():
 		named.remove_child(child)
 		child.queue_free()
@@ -84,19 +147,27 @@ func display(person: Dictionary) -> void:
 	for key in person.traits:
 		var entry: Dictionary = person.traits[key]
 		var badge := Button.new()
-		badge.theme_type_variation = &"Bare"
+		badge.toggle_mode = true
+		badge.button_group = _badges
+		badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		badge.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		badge.pressed.connect(_describe.bind(badge))
+		badge.pressed.connect(_spark.bind(badge))
 		badge.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		badge.icon = Art.icon(TRAIT_ICONS.get(key, Icon.STAR))
-		badge.add_theme_constant_override("icon_max_width", 20)
+		badge.icon = _trait_icon(key)
+		badge.add_theme_constant_override("icon_max_width", 24)
 		badge.add_theme_constant_override("h_separation", 8)
 		badge.text = key
 		if key == "Second Chance":
 			_second_chance = badge
 		badge.add_theme_color_override("font_color", Color(TRAIT_COLORS[entry.rarity]))
 		badge.tooltip_text = "%s / %s" % [entry.rarity, entry.effect]
-		badge.focus_mode = Control.FOCUS_NONE
 		named.add_child(badge)
-	scroll.custom_minimum_size.y = minf(named.get_combined_minimum_size().y, 200.0)
+		if _selected_badge == null:
+			badge.button_pressed = true
+			_describe(badge)
+	$Contents/Tabs/Traits.text = "Traits (%d)" % person.traits.size()
+	scroll.custom_minimum_size.y = minf(named.get_combined_minimum_size().y, 190.0)
 	scroll.scroll_vertical = 0
 	_update_vitals(person.vitals)
 	_fill_scores($Contents/Rows, person.scores, false)
@@ -118,9 +189,11 @@ func refresh(humans) -> void:
 
 
 func _update_vitals(data: Dictionary) -> void:
-	if _second_chance and data.second_chance_spent:
+	if _second_chance and data.second_chance_spent and _second_chance.text == "Second Chance":
 		_second_chance.text = "Second Chance (used)"
 		_second_chance.tooltip_text = "Rare / Already survived a fatal predator hit"
+		if _selected_badge == _second_chance:
+			_describe(_second_chance)
 	if data.portrait != _portrait_path:
 		_portrait_path = data.portrait
 		$Contents/Header/Portrait.texture = Art.portrait(_portrait_path)
@@ -149,7 +222,7 @@ func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool) -> voi
 		title.mouse_filter = Control.MOUSE_FILTER_PASS
 		rows.add_child(title)
 		var value := Label.new()
-		value.custom_minimum_size.x = 90
+		value.custom_minimum_size.x = 74
 		if learned:
 			_skill_labels[trait_name] = value
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -157,7 +230,7 @@ func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool) -> voi
 		value.add_theme_color_override("font_color", color)
 		var track := ColorRect.new()
 		track.position = Vector2(0, 7)
-		track.size = Vector2(50, 6)
+		track.size = Vector2(36, 6)
 		track.color = Color("15132b")
 		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		value.add_child(track)
@@ -173,4 +246,4 @@ func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool) -> voi
 
 func _set_score(label: Label, score: int) -> void:
 	label.text = str(score)
-	label.get_node("Fill").size = Vector2(roundi(score * 0.5), 6)
+	label.get_node("Fill").size = Vector2(roundi(score * 0.36), 6)

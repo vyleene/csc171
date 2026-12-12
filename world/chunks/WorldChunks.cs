@@ -115,6 +115,56 @@ public sealed partial class WorldChunks : RefCounted
         return options;
     }
 
+    // A stationary pointer rechecks only its pinned tile, never a new neighbor.
+    public bool CanPlaceEntity(int id, Vector2I tile)
+    {
+        if (_terrain == null || !_terrain.Grid.Bounds.HasPoint(tile))
+            return false;
+        if (id == HumanPlacementId)
+            return _humans.CanPlace(tile);
+        return EntityProfiles.TryGet((AnimalSpecies)id, out var animal) && animal.Art != null
+            && (animal.Flight != null ? _animals.HasFreePerch(animal, tile) : _humans.CanPlace(tile));
+    }
+
+    // Find the initial target when the pointer enters a new tile.
+    public Profile PlacementTarget(int id, Vector2I tile)
+    {
+        if (_terrain == null || !_terrain.Grid.Bounds.HasPoint(tile))
+            return new() { ["reason"] = "Outside the map" };
+        EntityProfile animal = null;
+        if (id != HumanPlacementId && (!EntityProfiles.TryGet((AnimalSpecies)id, out animal) || animal.Art == null))
+            return new() { ["reason"] = "Unknown species" };
+        bool bird = animal?.Flight != null;
+        bool Available(Vector2I p) => bird ? _animals.HasFreePerch(animal, p) : _humans.CanPlace(p);
+        if (Available(tile))
+            return new() { ["tile"] = tile };
+
+        int radius = bird ? 6 : 3;
+        int best = radius * radius + 1;
+        Vector2I nearest = tile;
+        for (int y = -radius; y <= radius; y++)
+        for (int x = -radius; x <= radius; x++)
+        {
+            int distance = x * x + y * y;
+            if (distance == 0 || distance >= best)
+                continue;
+            var candidate = tile + new Vector2I(x, y);
+            if (!_terrain.Grid.Bounds.HasPoint(candidate) || !Available(candidate))
+                continue;
+            best = distance;
+            nearest = candidate;
+        }
+        if (nearest != tile)
+            return new() { ["tile"] = nearest };
+        string reason = bird ? "No free habitat tree nearby" : (RegionType)_terrain.RegionTypeAt(tile) switch
+        {
+            RegionType.Mountain => "Move away from mountains",
+            RegionType.Ocean or RegionType.DeepOcean or RegionType.Coast => "Move closer to land",
+            _ => "Nearby tiles are blocked"
+        };
+        return new() { ["reason"] = reason };
+    }
+
     public bool TryPlaceEntity(int id, Vector2I tile)
     {
         if (_terrain == null || !_terrain.Grid.Bounds.HasPoint(tile))

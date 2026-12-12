@@ -101,9 +101,12 @@ public sealed partial class WorldHumans : RefCounted
     internal bool IsOccupied(Vector2I tile) => _environment.HasTraffic(tile) || !_environment.SiteOpen(tile, null)
         || _environment.IsVillageSite(tile) || _environment.IsAgriculturalSite(tile);
 
+    internal bool CanPlace(Vector2I tile) =>
+        _environment.Walkable(tile) && !IsOccupied(tile) && !_animals.Ground.IsOccupied(tile);
+
     internal bool TryPlace(Vector2I tile)
     {
-        if (!_environment.Walkable(tile) || IsOccupied(tile) || _animals.Ground.IsOccupied(tile))
+        if (!CanPlace(tile))
             return false;
         _ = new HumanAgent(_environment, tile, _placementRandom.Next(), female: _placementRandom.Next(2) == 0,
             origin: EntryOrigin.Placement);
@@ -139,11 +142,10 @@ public sealed partial class WorldHumans : RefCounted
     public Godot.Collections.Dictionary<Vector2I, int> GetPathRenderState() =>
         StructureRenderState.Paths(_environment.Layout);
 
-    // Only queried on a click. Keep personality data out of per-frame sprite buffers.
-    public Batch InspectTraits(Vector2 point)
+    private HumanAgent HumanAt(Vector2 point, float radius)
     {
         HumanAgent closest = null;
-        float best = 0.5f * 0.5f;
+        float best = radius * radius;
         foreach (var human in _environment.Humans)
         {
             if (human.Death != HumanDeath.None || human.IsIndoors)
@@ -155,6 +157,18 @@ public sealed partial class WorldHumans : RefCounted
             best = distance;
             closest = human;
         }
+        return closest;
+    }
+
+    public Vector2 HoverHuman(Vector2 point, float radius) =>
+        HumanAt(point, radius)?.Motion.Position ?? Vector2.Inf;
+
+    // Only build the full profile on click.
+    public Batch InspectTraits(Vector2 point) => InspectNearby(point, 0.5f);
+
+    public Batch InspectNearby(Vector2 point, float radius)
+    {
+        var closest = HumanAt(point, radius);
         if (closest == null)
             return new();
         var attributes = closest.Attributes;

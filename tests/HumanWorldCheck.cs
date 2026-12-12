@@ -181,10 +181,10 @@ public partial class HumanWorldCheck : Node
             using var guideInfo = world.InspectTraits(guide.Motion.Position);
             inspector.Call("display", guideInfo);
             var scroll = inspector.GetNode<ScrollContainer>("Contents/TraitScroll");
-            var named = scroll.GetNode<VBoxContainer>("Named");
+            var named = scroll.GetNode<GridContainer>("Named");
             var badges = named.GetChildren().Cast<Button>().ToArray();
             Check(scroll.CustomMinimumSize.Y > 0 && scroll.CustomMinimumSize.Y < named.GetCombinedMinimumSize().Y,
-                "A long trait list should scroll inside the compact profile.");
+                "A long trait list should scroll inside the profile grid.");
             Check(badges.Length == System.Numerics.BitOperations.PopCount((ulong)compatible)
                 && badges.Any(b => b.Text == "Living Map")
                 && badges.All(b => b.Icon != null && b.TooltipText.Length > 10), "Expansion traits missing from profile.");

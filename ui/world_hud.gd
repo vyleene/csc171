@@ -4,6 +4,8 @@ signal speed_requested(speed: int)
 
 const Art = preload("res://ui/hud_art.gd")
 const Icon = Art.Icon
+const Transition = preload("res://ui/hud_transition.gd")
+const DOCK_SCALE := 0.85
 const WorldChunks = preload("res://world/chunks/WorldChunks.cs")
 const SPEED_ICONS := {0: Icon.PAUSE, 1: Icon.PLAY, 2: Icon.FAST, 4: Icon.FASTEST}
 const INVALID_COLOR := Color("ff927b")
@@ -26,11 +28,17 @@ var _running_speed := 1
 var _speed_group := ButtonGroup.new()
 var _entity_group := ButtonGroup.new()
 var _selection: Dictionary = {}
+var _placement_message := ""
 var _population_world: WorldChunks
 var _population_revision := -1
 
 
 func _ready() -> void:
+	for dock: Control in [$Census, $PopulationPanel, $SpeedDock, $Guide, $GuideToggle, $Hint]:
+		dock.scale = Vector2.ONE * DOCK_SCALE
+		dock.pivot_offset_ratio = Vector2(dock.anchor_left, dock.anchor_top)
+	for panel: Control in [$Guide, $Traits, $PopulationPanel, $Hint]:
+		panel.visibility_changed.connect(_transition.bind(panel))
 	if not DisplayServer.accessibility_should_reduce_animation():
 		_farm.draw.connect(_draw_smoke)
 		_falls.draw.connect(_draw_water)
@@ -70,6 +78,16 @@ func _ready() -> void:
 		button.button_pressed = speed == 1
 		button.pressed.connect(_choose_speed.bind(speed))
 		_speeds.add_child(button)
+
+
+func _transition(panel: Control) -> void:
+	if not is_visible_in_tree() or DisplayServer.accessibility_should_reduce_animation():
+		return
+	var rect := panel.get_global_rect()
+	Transition.play(self, Vector2(rect.get_center().x, rect.position.y + 12), panel.visible)
+	if panel.visible:
+		panel.modulate.a = 0.25
+		panel.create_tween().tween_property(panel, "modulate:a", 1.0, 0.14)
 
 
 func _advance_scenery() -> void:
@@ -125,8 +143,8 @@ func _toggle_pause() -> void:
 func _toggle_guide(open: bool) -> void:
 	$Guide.visible = open
 	$GuideToggle/Title.text = "PLACE  -" if open else "PLACE  +"
-	$GuideToggle.position.x = $Guide.position.x + ($Guide.size.x - $GuideToggle.size.x) / 2 if open else 14.0
-	$GuideToggle.offset_top = -233 if open else -68
+	$GuideToggle.position.x = $Guide.position.x + ($Guide.size.x - $GuideToggle.size.x) * DOCK_SCALE / 2 if open else 14.0
+	$GuideToggle.offset_top = -16 - $Guide.size.y * DOCK_SCALE - 49 if open else -68
 	$GuideToggle.offset_bottom = $GuideToggle.offset_top + 54
 	if open:
 		show_traits({})
@@ -137,6 +155,7 @@ func _toggle_guide(open: bool) -> void:
 func show_traits(person: Dictionary) -> void:
 	if not person.is_empty():
 		$GuideToggle.button_pressed = false
+		_population_button.button_pressed = false
 	$Traits.display(person)
 
 
@@ -155,6 +174,8 @@ func bind_population(world: WorldChunks) -> void:
 
 
 func _toggle_population(open: bool) -> void:
+	if open:
+		show_traits({})
 	_population_panel.visible = open
 	_population_button.tooltip_text = "Close the population ledger" if open else "Open the population ledger"
 	if open:
@@ -246,13 +267,18 @@ func clear_selection() -> void:
 	if pressed != null:
 		pressed.set_pressed_no_signal(false)
 	_selection = {}
+	_placement_message = ""
 	_hint.hide()
 
 
-func placement_feedback(placed: bool) -> void:
-	var target := "a tree in its habitat" if _selection.tree else "an open land tile"
-	var action := "Click %s" % target if placed else "Try %s" % target
-	_message.text = "%s   /   Esc cancels\n%s" % [_selection.name, action]
+func placement_feedback(placed: bool, reason := "") -> void:
+	var target := "perch" if _selection.tree else "tile"
+	var action := "Click to use the marked %s" % target if placed else reason
+	var message := "%s   /   Esc cancels\n%s" % [_selection.name, action]
+	if message == _placement_message:
+		return
+	_placement_message = message
+	_message.text = message
 	_message.add_theme_color_override("font_color", Color("fff0ce") if placed else INVALID_COLOR)
 
 
