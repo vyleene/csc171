@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Kinfield.Entities;
+using Kinfield.People;
 using Kinfield.Terrain;
 
 namespace Kinfield.Simulation;
@@ -48,6 +49,7 @@ internal sealed class GroundAnimalPopulation
 
     internal IReadOnlyList<AnimalMember<GroundAnimalBehavior>> Members => _members;
     internal IReadOnlyList<Egg> Eggs => _eggs;
+    internal HumanEnvironment? Humans { get; set; }
     internal bool HasForage(Vector2I tile) => _hasForage(tile);
     internal bool TryTakeForage(Vector2I tile) => _takeForage(tile);
 
@@ -259,7 +261,7 @@ internal sealed class GroundAnimalPopulation
                         _threats.Add(predator.Position);
             }
             animal.TickWithWildlife(delta, _threats, _hasForage, _takeForage, _wildlife, canHunt: _canHunt,
-                foragePenalty: _foragePenalty);
+                foragePenalty: _foragePenalty, humans: Humans);
             if (animal.Life.DeathCause == null && animal.ForageDestination is { } after)
                 AddForageTarget(after);
         }

@@ -1,20 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" shape-rendering="crispEdges">
-  <style>
-    :root {
-      --c-1: #1b2615;
-      --c-2: #4f8f34;
-      --c-3: #72b342;
-      --c-4: #9bd154;
-      --c-5: #366b28;
-      --c-6: #785235;
-      --c-7: #573b26;
-      --c-8: #9c6e49;
-      --c-9: #18150c;
-      --c-10: #edd09d;
-      --c-11: #b8834b;
-    }
-  </style>
-  <g fill="var(--c-1)">
+  <g fill="#1b2615">
     <rect x="9" y="10" width="1" height="1"/>
     <rect x="15" y="10" width="1" height="1"/>
     <rect x="41" y="10" width="1" height="1"/>
@@ -417,7 +402,7 @@
     <rect x="54" y="125" width="1" height="1"/>
     <rect x="86" y="125" width="1" height="1"/>
   </g>
-  <g fill="var(--c-2)">
+  <g fill="#4f8f34">
     <rect x="9" y="11" width="1" height="1"/>
     <rect x="15" y="11" width="1" height="1"/>
     <rect x="41" y="11" width="1" height="1"/>
@@ -579,7 +564,7 @@
     <rect x="54" y="123" width="1" height="1"/>
     <rect x="86" y="123" width="1" height="1"/>
   </g>
-  <g fill="var(--c-3)">
+  <g fill="#72b342">
     <rect x="8" y="12" width="2" height="1"/>
     <rect x="13" y="12" width="1" height="1"/>
     <rect x="40" y="12" width="2" height="1"/>
@@ -712,7 +697,7 @@
     <rect x="55" y="122" width="1" height="1"/>
     <rect x="87" y="122" width="1" height="1"/>
   </g>
-  <g fill="var(--c-4)">
+  <g fill="#9bd154">
     <rect x="8" y="13" width="1" height="1"/>
     <rect x="40" y="13" width="1" height="1"/>
     <rect x="72" y="13" width="1" height="1"/>
@@ -752,7 +737,7 @@
     <rect x="52" y="113" width="1" height="1"/>
     <rect x="60" y="120" width="1" height="1"/>
   </g>
-  <g fill="var(--c-5)">
+  <g fill="#366b28">
     <rect x="9" y="13" width="1" height="1"/>
     <rect x="13" y="13" width="2" height="1"/>
     <rect x="41" y="13" width="1" height="1"/>
@@ -883,7 +868,7 @@
     <rect x="54" y="124" width="1" height="1"/>
     <rect x="86" y="124" width="1" height="1"/>
   </g>
-  <g fill="var(--c-6)">
+  <g fill="#785235">
     <rect x="11" y="14" width="1" height="1"/>
     <rect x="43" y="14" width="1" height="1"/>
     <rect x="75" y="14" width="1" height="1"/>
@@ -953,7 +938,7 @@
     <rect x="57" y="122" width="1" height="1"/>
     <rect x="89" y="122" width="1" height="1"/>
   </g>
-  <g fill="var(--c-7)">
+  <g fill="#573b26">
     <rect x="10" y="14" width="1" height="2"/>
     <rect x="42" y="14" width="1" height="2"/>
     <rect x="74" y="14" width="1" height="2"/>
@@ -1010,7 +995,7 @@
     <rect x="54" y="120" width="1" height="3"/>
     <rect x="86" y="120" width="1" height="3"/>
   </g>
-  <g fill="var(--c-8)">
+  <g fill="#9c6e49">
     <rect x="10" y="17" width="1" height="1"/>
     <rect x="42" y="17" width="1" height="1"/>
     <rect x="74" y="17" width="1" height="1"/>
@@ -1067,7 +1052,7 @@
     <rect x="50" y="120" width="1" height="1"/>
     <rect x="82" y="120" width="1" height="1"/>
   </g>
-  <g fill="var(--c-9)" fill-opacity="0.34">
+  <g fill="#18150c" fill-opacity="0.34">
     <rect x="6" y="21" width="2" height="1"/>
     <rect x="12" y="21" width="3" height="1"/>
     <rect x="38" y="21" width="2" height="1"/>
@@ -1203,7 +1188,7 @@
     <rect x="47" y="123" width="4" height="1"/>
     <rect x="79" y="123" width="4" height="1"/>
   </g>
-  <g fill="var(--c-10)">
+  <g fill="#edd09d">
     <rect x="8" y="84" width="1" height="1"/>
     <rect x="40" y="84" width="1" height="1"/>
     <rect x="7" y="85" width="1" height="1"/>
@@ -1225,7 +1210,7 @@
     <rect x="51" y="122" width="1" height="1"/>
     <rect x="58" y="122" width="1" height="1"/>
   </g>
-  <g fill="var(--c-11)">
+  <g fill="#b8834b">
     <rect x="42" y="85" width="1" height="1"/>
     <rect x="74" y="85" width="1" height="1"/>
     <rect x="106" y="85" width="1" height="1"/>

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Kinfield.Entities;
+using Kinfield.People;
 
 namespace Kinfield.Simulation;
 
@@ -12,8 +13,26 @@ internal enum PredatorHuntStage { Stalk, Charge, Attack, Feed }
 
 internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnimalMotion motion, EntityHunt profile)
 {
-    internal sealed record Plan(GroundAnimalBehavior Prey, Vector2I PreyTile, List<Vector2I> Route);
+    internal sealed record Plan(Target Prey, Vector2I PreyTile, List<Vector2I> Route);
 
+    internal readonly record struct Target(GroundAnimalBehavior? Animal, HumanAgent? Human)
+    {
+        // Human positions already include the render anchor; hunts use integer tile centers.
+        internal Vector2 Position => Animal?.Position ?? Human!.Motion.Position - HumanMotion.Anchor(Vector2I.Zero);
+        internal bool IsAvailable => Animal is { Pasture: null, Life.DeathCause: null } || Human?.CanBeHunted == true;
+
+        internal bool TryCapture(GroundAnimalBehavior hunter)
+        {
+            if (Animal is not { } animal)
+                return Human!.TryMarkPredation();
+            if (!hunter.CanHunt(animal.Species))
+                return false;
+            animal.Life.MarkPredation();
+            return true;
+        }
+    }
+
+    private readonly List<HumanAgent> _nearbyHumans = [];
     private Plan? _plan;
     private int _step;
     private float _stepSpeed;
@@ -24,7 +43,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
     internal float? PreyX => _plan?.Prey.Position.X;
     internal void AdvanceRetry(double delta) => _retry = Math.Max(0, _retry - delta);
 
-    internal Plan? FindPlan(GroundAnimalBehavior hunter, IReadOnlyList<GroundAnimalBehavior> animals)
+    internal Plan? FindPlan(GroundAnimalBehavior hunter, IReadOnlyList<GroundAnimalBehavior> animals, HumanEnvironment? humans)
     {
         if (_retry > 0 || hunter.Hunger < profile.HungerThreshold)
             return null;
@@ -34,13 +53,32 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         float searchRadiusSquared = profile.SearchRadius * profile.SearchRadius;
         foreach (var prey in animals)
         {
-            if (!profile.Prey.Contains(prey.Species) || prey.Life.DeathCause != null
-                || motion.Position.DistanceSquaredTo(prey.Position) > searchRadiusSquared || !hunter.CanHunt(prey.Species))
-                continue;
-            var preyTile = PreyTile(prey);
-            var route = FindRoute(prey.Position, preyTile, penalty);
+            if (profile.Prey.Contains(prey.Species))
+                Consider(new(prey, null));
+        }
+        if (humans != null && profile.HumanHungerThreshold is { } threshold && hunter.Hunger >= threshold)
+        {
+            humans.FindNearby(motion.Position + HumanMotion.Anchor(Vector2I.Zero), profile.SearchRadius, _nearbyHumans);
+            foreach (var human in _nearbyHumans)
+                Consider(new(null, human));
+            _nearbyHumans.Clear();
+        }
+        if (best == null)
+            _retry = profile.RetrySeconds;
+        return best;
+
+        void Consider(Target prey)
+        {
+            if (!prey.IsAvailable)
+                return;
+            var position = prey.Position;
+            if (motion.Position.DistanceSquaredTo(position) > searchRadiusSquared
+                || (prey.Animal is { } animal && !hunter.CanHunt(animal.Species)))
+                return;
+            var preyTile = (Vector2I)position.Round();
+            var route = FindRoute(position, preyTile, penalty);
             if (route == null)
-                continue;
+                return;
             double cost = route.Count;
             if (penalty != 0)
             {
@@ -54,9 +92,6 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
                 best = new(prey, preyTile, route);
             }
         }
-        if (best == null)
-            _retry = profile.RetrySeconds;
-        return best;
     }
 
     internal void Start(Plan plan)
@@ -95,7 +130,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         }
         var preyPosition = plan.Prey.Position;
         float distanceSquared = motion.Position.DistanceSquaredTo(preyPosition);
-        if (plan.Prey.Pasture != null || plan.Prey.Life.DeathCause != null || _elapsed >= profile.TimeoutSeconds
+        if (!plan.Prey.IsAvailable || _elapsed >= profile.TimeoutSeconds
             || distanceSquared > profile.LostPreyRadius * profile.LostPreyRadius)
             return false;
 
@@ -104,9 +139,8 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         {
             if (_stageTime < profile.AttackSeconds)
                 return true;
-            if (!CanReach(motion.Tile, preyPosition, currentPreyTile) || !hunter.CanHunt(plan.Prey.Species))
+            if (!CanReach(motion.Tile, preyPosition, currentPreyTile) || !plan.Prey.TryCapture(hunter))
                 return false;
-            plan.Prey.Life.MarkPredation();
             Stage = PredatorHuntStage.Feed;
             _stageTime = 0;
             return true;
@@ -159,7 +193,6 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
         return from == target || navigation.CanMove(from, target);
     }
 
-    private static Vector2I PreyTile(GroundAnimalBehavior prey) => (Vector2I)prey.Position.Round();
     private double BiomePenalty(double hunger) =>
         2 * (1 - Mathf.SmoothStep(profile.HungerThreshold, Math.Max(0.9, profile.HungerThreshold + 0.01), hunger));
     private double OutsideCost(Vector2I tile, double penalty) => navigation.IsInHabitat(tile) ? 0 : penalty;

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Kinfield.AI.Fsm;
 using Kinfield.Entities;
+using Kinfield.People;
 using Godot;
 
 namespace Kinfield.Simulation;
@@ -112,7 +113,7 @@ public sealed partial class GroundAnimalBehavior
 
     internal void TickWithWildlife(double delta, IReadOnlyList<Vector2> threats, Func<Vector2I, bool> hasForage,
         Func<Vector2I, bool> tryConsumeForage, IReadOnlyList<GroundAnimalBehavior> animals, Vector2I? herdTarget = null,
-        Func<AnimalSpecies, bool>? canHunt = null, Func<Vector2I, int>? foragePenalty = null)
+        Func<AnimalSpecies, bool>? canHunt = null, Func<Vector2I, int>? foragePenalty = null, HumanEnvironment? humans = null)
     {
         if (Life.DeathCause != null)
             return;
@@ -138,7 +139,7 @@ public sealed partial class GroundAnimalBehavior
             if (Danger >= EmergencyDanger && Action != GroundAnimalAction.Flee && Escape(threats, nearestThreatSquared) is { } escape)
                 Start(new(GroundAnimalAction.Flee, escape, Danger, [escape]));
             if (_decisionRemaining <= 0)
-                Decide(threats, nearestThreatSquared, hasForage, animals, foragePenalty);
+                Decide(threats, nearestThreatSquared, hasForage, animals, foragePenalty, humans);
         }
 
         _consumeForage = tryConsumeForage;

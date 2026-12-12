@@ -1,29 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" shape-rendering="crispEdges">
-<!-- Add variation class(es) to <svg class="..."> or override CSS variables in :root. Available classes: season-summer, season-spring, season-savanna, season-desert, season-autumn, season-crimson, season-frost -->
+<!-- In browsers, add one of these classes to the root SVG to override the default palette: season-summer, season-spring, season-savanna, season-desert, season-autumn, season-crimson, season-frost. -->
   <style>
-    :root {
-      --c-1: #162113;
-      --c-2: #72ad42;
-      --c-3: #4c8a32;
-      --c-4: #346628;
-      --c-5: #22471e;
-      --c-6: #593826;
-      --c-7: #0b130b;
-      --c-8: #784e36;
-      --c-9: #21130d;
-      --c-10: #3b2419;
-      --c-11: #edd09d;
-      --c-12: #b8834b;
-    }
-    svg.season-summer { --c-2: #86c449; --c-3: #5ea33b; --c-4: #437d31; --c-5: #2e5926; }
-    svg.season-spring { --c-2: #9ee35b; --c-3: #73c445; --c-4: #529c34; --c-5: #377026; }
-    svg.season-savanna { --c-2: #e3e66c; --c-3: #c4ca49; --c-4: #9ca332; --c-5: #6e7521; }
-    svg.season-desert { --c-2: #add192; --c-3: #85a672; --c-4: #5f7d52; --c-5: #42593a; }
-    svg.season-autumn { --c-2: #f7ad45; --c-3: #e37830; --c-4: #bd4b28; --c-5: #8a3021; }
-    svg.season-crimson { --c-2: #f77e45; --c-3: #d94632; --c-4: #a8292b; --c-5: #731c22; }
-    svg.season-frost { --c-2: #d4edf7; --c-3: #9acbe3; --c-4: #5c97b8; --c-5: #386382; }
+    svg.season-summer > .c-2 { fill: #86c449; }
+    svg.season-summer > .c-3 { fill: #5ea33b; }
+    svg.season-summer > .c-4 { fill: #437d31; }
+    svg.season-summer > .c-5 { fill: #2e5926; }
+    svg.season-spring > .c-2 { fill: #9ee35b; }
+    svg.season-spring > .c-3 { fill: #73c445; }
+    svg.season-spring > .c-4 { fill: #529c34; }
+    svg.season-spring > .c-5 { fill: #377026; }
+    svg.season-savanna > .c-2 { fill: #e3e66c; }
+    svg.season-savanna > .c-3 { fill: #c4ca49; }
+    svg.season-savanna > .c-4 { fill: #9ca332; }
+    svg.season-savanna > .c-5 { fill: #6e7521; }
+    svg.season-desert > .c-2 { fill: #add192; }
+    svg.season-desert > .c-3 { fill: #85a672; }
+    svg.season-desert > .c-4 { fill: #5f7d52; }
+    svg.season-desert > .c-5 { fill: #42593a; }
+    svg.season-autumn > .c-2 { fill: #f7ad45; }
+    svg.season-autumn > .c-3 { fill: #e37830; }
+    svg.season-autumn > .c-4 { fill: #bd4b28; }
+    svg.season-autumn > .c-5 { fill: #8a3021; }
+    svg.season-crimson > .c-2 { fill: #f77e45; }
+    svg.season-crimson > .c-3 { fill: #d94632; }
+    svg.season-crimson > .c-4 { fill: #a8292b; }
+    svg.season-crimson > .c-5 { fill: #731c22; }
+    svg.season-frost > .c-2 { fill: #d4edf7; }
+    svg.season-frost > .c-3 { fill: #9acbe3; }
+    svg.season-frost > .c-4 { fill: #5c97b8; }
+    svg.season-frost > .c-5 { fill: #386382; }
   </style>
-  <g fill="var(--c-1)">
+  <g fill="#162113" class="c-1">
     <rect x="8" y="3" width="5" height="1"/>
     <rect x="32" y="3" width="5" height="1"/>
     <rect x="56" y="3" width="5" height="1"/>
@@ -580,7 +587,7 @@
     <rect x="86" y="93" width="1" height="1"/>
     <rect x="88" y="93" width="1" height="1"/>
   </g>
-  <g fill="var(--c-2)">
+  <g fill="#72ad42" class="c-2">
     <rect x="8" y="4" width="3" height="1"/>
     <rect x="32" y="4" width="3" height="1"/>
     <rect x="56" y="4" width="3" height="1"/>
@@ -778,7 +785,7 @@
     <rect x="51" y="82" width="3" height="1"/>
     <rect x="75" y="82" width="3" height="1"/>
   </g>
-  <g fill="var(--c-3)">
+  <g fill="#4c8a32" class="c-3">
     <rect x="11" y="4" width="2" height="1"/>
     <rect x="35" y="4" width="2" height="1"/>
     <rect x="59" y="4" width="2" height="1"/>
@@ -1054,7 +1061,7 @@
     <rect x="78" y="86" width="1" height="1"/>
     <rect x="16" y="92" width="1" height="1"/>
   </g>
-  <g fill="var(--c-4)">
+  <g fill="#346628" class="c-4">
     <rect x="17" y="5" width="1" height="1"/>
     <rect x="41" y="5" width="1" height="1"/>
     <rect x="65" y="5" width="1" height="1"/>
@@ -1472,7 +1479,7 @@
     <rect x="56" y="87" width="1" height="1"/>
     <rect x="80" y="87" width="1" height="1"/>
   </g>
-  <g fill="var(--c-5)">
+  <g fill="#22471e" class="c-5">
     <rect x="18" y="7" width="1" height="1"/>
     <rect x="42" y="7" width="1" height="1"/>
     <rect x="66" y="7" width="1" height="1"/>
@@ -1778,7 +1785,7 @@
     <rect x="78" y="87" width="1" height="1"/>
     <rect x="81" y="87" width="9" height="1"/>
   </g>
-  <g fill="var(--c-6)">
+  <g fill="#593826" class="c-6">
     <rect x="12" y="16" width="2" height="1"/>
     <rect x="36" y="16" width="2" height="1"/>
     <rect x="60" y="16" width="2" height="1"/>
@@ -1844,7 +1851,7 @@
     <rect x="57" y="92" width="2" height="1"/>
     <rect x="81" y="92" width="2" height="1"/>
   </g>
-  <g fill="var(--c-7)" fill-opacity="0.37">
+  <g fill="#0b130b" class="c-7" fill-opacity="0.37">
     <rect x="7" y="17" width="2" height="1"/>
     <rect x="16" y="17" width="2" height="1"/>
     <rect x="31" y="17" width="2" height="1"/>
@@ -2057,7 +2064,7 @@
     <rect x="55" y="94" width="11" height="1"/>
     <rect x="79" y="94" width="11" height="1"/>
   </g>
-  <g fill="var(--c-8)">
+  <g fill="#784e36" class="c-8">
     <rect x="10" y="16" width="2" height="3"/>
     <rect x="34" y="16" width="2" height="3"/>
     <rect x="58" y="16" width="2" height="3"/>
@@ -2107,7 +2114,7 @@
     <rect x="56" y="92" width="1" height="1"/>
     <rect x="80" y="92" width="1" height="1"/>
   </g>
-  <g fill="var(--c-9)">
+  <g fill="#21130d" class="c-9">
     <rect x="12" y="17" width="1" height="2"/>
     <rect x="36" y="17" width="1" height="2"/>
     <rect x="60" y="17" width="1" height="2"/>
@@ -2125,7 +2132,7 @@
     <rect x="60" y="89" width="1" height="2"/>
     <rect x="84" y="89" width="1" height="2"/>
   </g>
-  <g fill="var(--c-10)">
+  <g fill="#3b2419" class="c-10">
     <rect x="14" y="16" width="1" height="3"/>
     <rect x="38" y="16" width="1" height="3"/>
     <rect x="62" y="16" width="1" height="3"/>
@@ -2190,7 +2197,7 @@
     <rect x="86" y="92" width="1" height="1"/>
     <rect x="88" y="92" width="1" height="1"/>
   </g>
-  <g fill="var(--c-11)">
+  <g fill="#edd09d" class="c-11">
     <rect x="32" y="64" width="1" height="1"/>
     <rect x="9" y="65" width="1" height="1"/>
     <rect x="15" y="65" width="1" height="1"/>
@@ -2198,7 +2205,7 @@
     <rect x="55" y="66" width="1" height="1"/>
     <rect x="10" y="66" width="1" height="2"/>
   </g>
-  <g fill="var(--c-12)">
+  <g fill="#b8834b" class="c-12">
     <rect x="8" y="66" width="1" height="1"/>
     <rect x="11" y="66" width="2" height="1"/>
     <rect x="31" y="66" width="1" height="1"/>

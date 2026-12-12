@@ -70,6 +70,7 @@ public sealed partial class WorldHumans : RefCounted
             CapturePrey = Capture,
             AdoptPrey = Adopt,
         };
+        animals.Ground.Humans = _environment;
         UpdateWildlife();
         SeedFounders(terrain, vegetation, new Random(humanSeed));
 

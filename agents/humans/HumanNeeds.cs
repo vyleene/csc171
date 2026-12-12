@@ -3,7 +3,7 @@ using System;
 namespace Kinfield.People;
 
 internal enum HumanStage { Child, Adult, Elder }
-internal enum HumanDeath { None, OldAge, Deprivation }
+internal enum HumanDeath { None, OldAge, Deprivation, Predation }
 
 internal sealed class HumanNeeds
 {

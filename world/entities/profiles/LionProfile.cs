@@ -10,7 +10,11 @@ internal static class LionProfile
     {
         Ecology = new(1, 650, 5, MinimumCapacity: 4),
         Rates = new() { EatsForage = false, InitialHunger = 0, HungerPerSecond = 0.0045 },
-        Hunt = new([Gazelle, Doe, Stag, Camel, Cow]) { HungerThreshold = 0.50, SearchRadius = 18, RouteLimit = 21, StalkSeconds = 2, ChaseSpeed = 1.9f, FeedRelief = 0.92 },
+        Hunt = new([Gazelle, Doe, Stag, Camel, Cow])
+        {
+            HungerThreshold = 0.50, HumanHungerThreshold = 0.85, SearchRadius = 18, RouteLimit = 21,
+            StalkSeconds = 2, ChaseSpeed = 1.9f, FeedRelief = 0.92,
+        },
         Life = new() { BreedingCooldownSeconds = 240, BreedingMaxHunger = 0.60, MateRadius = 20 },
     };
 }

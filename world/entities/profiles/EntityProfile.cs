@@ -109,6 +109,7 @@ internal sealed record EntityLife
 internal sealed record EntityHunt(IReadOnlyList<AnimalSpecies> Prey)
 {
     internal double HungerThreshold { get; init; } = 0.7;
+    internal double? HumanHungerThreshold { get; init; }
     internal float SearchRadius { get; init; } = 6;
     internal double StalkSeconds { get; init; }
     internal float StalkSpeed { get; init; } = 0.75f;

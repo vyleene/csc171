@@ -93,6 +93,7 @@ internal sealed partial class HumanAgent
     internal HumanAgent Guardian { get; set; }
     internal Vector2I? FamilyHome { get; set; }
     internal HumanDeath Death { get; private set; }
+    internal bool CanBeHunted => Death == HumanDeath.None && !IsIndoors;
     internal bool HasThreat => _threats.Count != 0;
     internal HumanActionKind? Action => _incomingFood != null ? HumanActionKind.ReceiveFood : _active?.Plan.Kind;
     internal Vector2I? Destination => _active?.Target;
@@ -136,6 +137,14 @@ internal sealed partial class HumanAgent
             ScanSocial();
             record?.Invoke(HumanTickPhase.Social, Stopwatch.GetTimestamp() - started);
         }
+    }
+
+    internal bool TryMarkPredation()
+    {
+        if (!CanBeHunted)
+            return false;
+        Die(HumanDeath.Predation);
+        return true;
     }
 
     private void Die(HumanDeath cause)

@@ -9,6 +9,6 @@ internal static class PolarBearProfile
     {
         Ecology = new(2, 420, 10),
         Life = new() { BreedingMaxHunger = 0.60, BreedingMaxFatigue = 0.60, MateRadius = 18 },
-        Hunt = new([MeadowBunny, SnowBunny, Penguin]),
+        Hunt = new([MeadowBunny, SnowBunny, Penguin]) { HumanHungerThreshold = 0.85 },
     };
 }

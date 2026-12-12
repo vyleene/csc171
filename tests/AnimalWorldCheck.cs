@@ -4,6 +4,7 @@ using System.Linq;
 using Godot;
 using Kinfield.Chunks;
 using Kinfield.Entities;
+using Kinfield.People;
 using Kinfield.Simulation;
 
 namespace Kinfield.Tests;
@@ -64,6 +65,7 @@ public partial class AnimalWorldCheck : Node
             CheckProfileOverrides();
             CheckBears();
             CheckLionAndGazelle();
+            CheckHumanPredation();
             var matured = CheckBunniesAndFoxes(renderer);
             CheckFlyingAnimals(flyingRenderer, eggRenderer, regenerated.Ground);
             matured.UnionWith(CheckGeneratedWorld(world, "kinfield", new(160, 112), renderer, eggRenderer));
@@ -489,6 +491,36 @@ public partial class AnimalWorldCheck : Node
                 && pair.Members[2].Agent.Species == species && !pair.Members[2].Agent.Life.IsMature,
                 $"{species}: expected a juvenile of the same kind.");
         }
+    }
+
+    private static void CheckHumanPredation()
+    {
+        static bool Walkable(Vector2I tile) => tile.Y == 0 && tile.X is >= 0 and <= 2;
+        var navigation = new GroundAnimalNavigation(Walkable, Walkable);
+        var lion = EntityProfiles.Get(AnimalSpecies.Lion);
+        var ledger = new PopulationLedger();
+        var humans = new HumanEnvironment(Walkable) { Ledger = ledger };
+        var human = new HumanAgent(humans, Vector2I.Right, seed: 1);
+        var population = new GroundAnimalPopulation("human-predation", (_, _) => false, (_, _) => false, ledger)
+            { Humans = humans };
+
+        Check(population.TryPlace(lion, Vector2I.Zero, navigation) && population.TryPlace(lion, new(2, 0), navigation),
+            "The human predation fixture could not place both lions.");
+        const double delta = 0.1;
+        int warmupTicks = (int)Math.Ceiling(0.84 / (lion.Rates.HungerPerSecond * delta));
+        for (int tick = 0; tick < warmupTicks; tick++)
+            population.Advance(delta);
+        Check(human.Death == HumanDeath.None && population.Members.All(member => member.Agent.HuntStage == null),
+            "A lion below the human prey threshold started a hunt.");
+
+        for (int tick = 0; tick < 200; tick++)
+            population.Advance(delta);
+        Check(human.Death == HumanDeath.Predation && !humans.HasTraffic(Vector2I.Right),
+            "A hungry lion did not capture the exposed human and clear its traffic.");
+        Check(population.Members.Count(member => member.Agent.Hunger < 0.2) == 1,
+            "Exactly one lion should feed from a captured human.");
+        Check(ledger.Events.Count(entry => entry.Id == human.PopulationId && entry.Kind == "death"
+            && entry.Detail == "Predation") == 1, "Human predation was not recorded exactly once.");
     }
 
     private static void CheckBears()

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Kinfield.AI.Utility;
+using Kinfield.People;
 
 namespace Kinfield.Simulation;
 
@@ -12,7 +13,7 @@ public sealed partial class GroundAnimalBehavior
     private readonly List<Choice> _choices = new(6);
 
     private void Decide(IReadOnlyList<Vector2> threats, float nearestThreatSquared, Func<Vector2I, bool> hasForage,
-        IReadOnlyList<GroundAnimalBehavior> animals, Func<Vector2I, int>? foragePenalty)
+        IReadOnlyList<GroundAnimalBehavior> animals, Func<Vector2I, int>? foragePenalty, HumanEnvironment? humans)
     {
         _decisionRemaining = Rates.DecisionSeconds;
         if (_herdTarget is { } herdTarget && Danger < EmergencyDanger)
@@ -60,7 +61,7 @@ public sealed partial class GroundAnimalBehavior
                 else
                     _roamPause = StallPause;
             }
-            if (_hunt?.FindPlan(this, animals) is { } hunt)
+            if (_hunt?.FindPlan(this, animals, humans) is { } hunt)
                 _choices.Add(new(GroundAnimalAction.Hunt, hunt.PreyTile, Score(GroundAnimalAction.Hunt, Hunger), [], hunt));
         }
         if (Danger > 0 && Escape(threats, nearestThreatSquared) is { } escape)
