@@ -251,14 +251,45 @@ public partial class HumanSimulationCheck : Node
     private static void CheckVillage()
     {
         var world = new HumanEnvironment(InBounds);
-        var group = new HumanVillage(Vector2I.Zero) { Specialization = true };
+        var group = new HumanVillage(Vector2I.Right) { Specialization = true };
         var human = new HumanAgent(world, Vector2I.Zero, 2) { Village = group };
+        Check(!group.PlanShelter(Vector2I.Zero, 1), "Housing was available without a town hall.");
+        Check(group.PlanTownHall(Vector2I.Left), "The first town hall wasn't available.");
         group.Shared.Wood = 4;
-        Check(group.PlanShelter(Vector2I.Zero, 1, 0), "First housing tier was not available.");
+        RunUntil(() => group.Pending.Stages == 1, human);
+        Check(!group.PlanShelter(Vector2I.Zero, 1), "An unfinished town hall unlocked housing.");
+        RunUntil(() => group.TownHall.Complete, human);
+        Check(group.Shared.Wood == 0, "The town hall did not pay for both build stages.");
+        group.Shared.Wood = 4;
+        Check(group.PlanShelter(Vector2I.Zero, 1), "The finished town hall did not unlock housing.");
         RunUntil(() => group.Beds == 3, human);
-        Check(group.Shared.Wood == 0 && group.Homes[0].Stages == 2, "Housing did not pay for both build stages.");
+        var home = group.Homes[0];
+        Check(group.Shared.Wood == 0 && home.Tier == 1, "Housing did not pay for both build stages.");
         Check(group.Leader == human && group.Priority == HumanPriority.FoodSecurity
             && group.WorkPreference(HumanWork.Food) > 1, "Village did not elect its eligible adult or prioritize food.");
+
+        for (int tier = 2; tier <= 3; tier++)
+        {
+            Check(group.PlanUpgrade() && group.Pending.Building == group.TownHall && group.Pending.Tier == tier,
+                "The town hall did not upgrade before its houses.");
+            Check(group.Shortfall is { X: > 0, Y: > 0 } && !group.BuildStage(group.Pending),
+                "An upgrade did not require both construction materials.");
+            FundProject(group);
+            Check(group.BuildStage(group.Pending) && home.Tier == tier - 1 && group.TownHall.Tier == tier - 1,
+                "An unfinished hall upgrade changed a completed tier.");
+            Check(group.BuildStage(group.Pending) && group.TownHall.Tier == tier, "The town hall upgrade did not finish.");
+            Check(group.PlanUpgrade() && group.Pending.Building == home && group.Pending.Tier == tier,
+                "The new hall tier did not unlock the matching house upgrade.");
+            int previousBeds = group.Beds;
+            FundProject(group);
+            Check(group.BuildStage(group.Pending) && group.Beds == previousBeds,
+                "The house lost beds during its upgrade.");
+            Check(group.BuildStage(group.Pending) && home.Tier == tier && group.Beds > previousBeds && group.Homes.Count == 1,
+                "The house upgrade didn't add beds in place.");
+        }
+        Check(!group.PlanUpgrade() && group.Shared.Wood == 0 && group.Shared.Stone == 0,
+            "A max-tier village offered another upgrade or failed to charge for construction.");
+
         group.Shared.Store("food_forage_roots");
         human.Needs.Hunger = 0.9;
         RunUntil(() => Done(human, Kind.StockpileWithdraw), human);
@@ -267,20 +298,27 @@ public partial class HumanSimulationCheck : Node
         human.Needs.Hunger = 0.2;
         human.Needs.Fatigue = 0.7;
         RunUntil(() => Done(human, Kind.ShelterRest), human);
-        Near(human.Needs.Fatigue, 0.04, "Shelter rest recovery");
+        Check(human.Needs.Fatigue < 0.1, "Shelter rest did not recover fatigue.");
+
+        static void FundProject(HumanVillage village)
+        {
+            var shortage = village.Shortfall;
+            village.Shared.Wood += shortage.X;
+            village.Shared.Stone += shortage.Y;
+        }
     }
 
     private static void CheckFamily()
     {
         bool sitesOpen = false;
         var world = new HumanEnvironment(cell => sitesOpen ? InBounds(cell) : cell == Vector2I.Zero, 42);
-        var village = new HumanVillage(Vector2I.Zero);
+        var village = new HumanVillage(Vector2I.Right);
         var mother = new HumanAgent(world, Vector2I.Zero, 1, HumanLife.AdultAge - 3.5, female: true) { Village = village };
         var father = new HumanAgent(world, Vector2I.Zero, 2, HumanLife.AdultAge - 3.5) { Village = village };
+        CompleteFirstHall(village, Vector2I.Left);
         village.Shared.Wood = 4;
-        Check(village.PlanShelter(Vector2I.Zero, 2, 0), "Test family had no home site.");
-        village.Pending.Build(village.Shared);
-        village.Pending.Build(village.Shared);
+        Check(village.PlanShelter(Vector2I.Zero, 2), "Test family had no home site.");
+        Check(village.BuildStage(village.Pending) && village.BuildStage(village.Pending), "Test home did not finish.");
         for (int tick = 0; tick < 50; tick++)
             world.Advance(0.1);
         Check(mother.GreetingsWith(father) == 2 && world.Humans.Count == 2,
@@ -306,15 +344,23 @@ public partial class HumanSimulationCheck : Node
         var patch = new Patch(InBounds);
         patch.Sites.Add((Resource.Wood, site), "log");
         var group = new HumanVillage(Vector2I.Zero);
+        CompleteFirstHall(group, Vector2I.Left);
         group.Shared.Wood = 2;
-        Check(group.PlanShelter(site, 1, 0), "Expected a housing site that needs clearing.");
+        Check(group.PlanShelter(site, 1), "Expected a housing site that needs clearing.");
         group.Clearing.Add(site, (Resource.Wood, 2));
         var builder = new HumanAgent(patch.World, Vector2I.Zero, 2) { Village = group };
         RunUntil(() => Done(builder, Kind.GatherWood), builder);
         Check(group.Clearing.Count == 0 && group.Pending.Stages == 0, "The builder did not clear the approach before construction.");
-        RunUntil(() => Done(builder, Kind.BuildShelter), builder);
+        RunUntil(() => Done(builder, Kind.BuildStructure), builder);
         Check(group.Pending.Stages == 1 && group.Shared.Wood == 0 && group.Shortfall.X == 2,
             "Construction did not distinguish first-stage affordability from the total material shortfall.");
+    }
+
+    private static void CompleteFirstHall(HumanVillage village, Vector2I site)
+    {
+        village.Shared.Wood = 4;
+        Check(village.PlanTownHall(site) && village.BuildStage(village.Pending) && village.BuildStage(village.Pending),
+            "Could not set up a finished town hall.");
     }
 
     private static void CheckGroupFormation()

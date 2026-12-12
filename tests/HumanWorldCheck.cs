@@ -112,14 +112,15 @@ public partial class HumanWorldCheck : Node
 
     private static void CheckVillageConstruction(Node main, WorldChunks chunks, Vector2I size)
     {
-        main.Call("generate_world", "animals-small", size);
+        const string seed = "";
+        main.Call("generate_world", seed, size);
         main.SetPhysicsProcess(false);
         var world = chunks.GetHumans();
         var animals = chunks.GetAnimals();
         var layer = main.GetNode<Node2D>("WorldRender/WorldObjects/Villages");
         var stages = new HashSet<int>();
         const double delta = 1.0 / 60;
-        for (int tick = 0; tick < 180 * 60 && !stages.Contains(2); tick++)
+        for (int tick = 0; tick < 780 * 60 && !stages.Contains(8); tick++)
         {
             world.Advance(delta);
             animals.Advance(delta);
@@ -127,15 +128,24 @@ public partial class HumanWorldCheck : Node
                 continue;
             var sites = world.GetVillageRenderState();
             stages.UnionWith(sites.Values);
+            foreach (var village in world.Environment.Villages)
+            {
+                Check(village.Homes.All(home => village.TownHall is { Complete: true } && home.Tier <= village.TownHall.Tier),
+                    "Housing appeared before its required town hall tier.");
+                if (village.Pending is { Building: HumanVillage.Shelter } houseUpgrade)
+                    Check(houseUpgrade.Tier <= village.TownHall.Tier, "A house project exceeded the finished town hall tier.");
+            }
             main.Call("_physics_process", 0.0);
             Check(layer.GetChildCount() == sites.Count, "The village renderer did not match the planned sites.");
         }
-        Check(stages.IsSupersetOf([-1, 0, 1, 2]),
-            "The generated world did not found a village and build its first shelter through both stages.");
-        Check(layer.GetChildren().OfType<Sprite2D>().Any(sprite => sprite.Texture.ResourcePath.EndsWith("house_tier_1_complete.svg")),
-            "The completed shelter did not use its finished art.");
+        Check(stages.IsSupersetOf([-1, 9, 10, 11, 0, 1, 2, 13, 14, 4, 5, 16, 17, 7, 8]),
+            "The generated world did not build both structures and gather enough resources to upgrade them to tier 3.");
+        var art = layer.GetChildren().OfType<Sprite2D>().Select(sprite => sprite.Texture.ResourcePath).ToArray();
+        Check(art.Any(path => path.EndsWith("town_hall_tier_3_complete.svg"))
+            && art.Any(path => path.EndsWith("house_tier_3_complete.svg")),
+            "The finished village buildings did not use their tier 3 art.");
 
-        main.Call("generate_world", "animals-small", size);
+        main.Call("generate_world", seed, size);
         var regeneratedSites = chunks.GetHumans().GetVillageRenderState();
         Check(regeneratedSites.Count == 0 && layer.GetChildCount() == 0, "Regeneration retained the previous village.");
     }

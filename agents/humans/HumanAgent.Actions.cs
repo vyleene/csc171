@@ -158,8 +158,8 @@ internal sealed partial class HumanAgent
                 if (state.InventoryDelta < 0)
                     plan.Group.RecordSupplies(this, plan.Transfer.Value, -state.InventoryDelta);
                 return state.InventoryDelta != 0;
-            case Kind.BuildShelter:
-                return plan.Group.Homes.Contains(plan.Shelter) && plan.Shelter.Build(plan.Group.Shared);
+            case Kind.BuildStructure:
+                return plan.Group.BuildStage(plan.Construction);
             case Kind.ShelterRest:
                 if (!plan.Group.Homes.Exists(home => home.Complete && home.Access == plan.Target)
                     || Needs.Hunger >= Urgent)

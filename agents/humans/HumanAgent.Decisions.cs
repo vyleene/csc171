@@ -362,9 +362,9 @@ internal sealed partial class HumanAgent
         else if (group.Pending is { } pending && !group.Clearing.ContainsKey(pending.Access)
             && group.CanAffordStage && ResourceOpen(pending.Access)
             && Life.Stage == HumanStage.Adult && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
-            options.Add(new(Kind.BuildShelter, pending.Access, 0.65, 2 + pending.Tier)
+            options.Add(new(Kind.BuildStructure, pending.Access, 0.65, 1 + pending.Tier)
             {
-                Group = group, Shelter = pending, Site = pending.Access,
+                Group = group, Construction = pending, Site = pending.Access,
             });
         if (Needs.Fatigue < 0.45 || Needs.Hunger >= Urgent || group.Beds == 0)
             return;
@@ -430,7 +430,7 @@ internal sealed partial class HumanAgent
                 Kind.Chop => HumanWork.Materials,
                 Kind.GatherWood when Inventory.HasAxe || Inventory.Wood >= 2 || group.BuildingWoodPriority(members) => HumanWork.Materials,
                 Kind.GatherStone when Inventory.HasAxe => HumanWork.Materials,
-                Kind.BuildShelter => HumanWork.Construction,
+                Kind.BuildStructure => HumanWork.Construction,
                 Kind.StockpileDeposit => HumanWork.Hauling,
                 _ => null,
             };

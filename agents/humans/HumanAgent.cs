@@ -10,7 +10,7 @@ namespace Kinfield.People;
 internal enum HumanActionKind
 {
     Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
-    GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildShelter, ShelterRest, FollowGuardian,
+    GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildStructure, ShelterRest, FollowGuardian,
 }
 
 internal sealed partial class HumanAgent
@@ -207,7 +207,7 @@ internal sealed partial class HumanAgent
         {
             HumanActionKind.CraftAxe or HumanActionKind.GatherWood or HumanActionKind.GatherStone or HumanActionKind.Chop
                 or HumanActionKind.StockpileDeposit => Needs.Hunger >= Urgent,
-            HumanActionKind.BuildShelter => Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
+            HumanActionKind.BuildStructure => Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
             HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Hunger >= Urgent
                 && (Inventory.Food > 0 || (Needs.Hunger >= 0.90 && EmergencyStockpileAvailable())),
             HumanActionKind.OfferFood => !CanPause || Needs.Hunger >= 0.45,
@@ -231,7 +231,7 @@ internal sealed partial class HumanAgent
     {
         internal Vector2I? Site { get; init; }
         internal HumanVillage Group { get; init; }
-        internal HumanVillage.Shelter Shelter { get; init; }
+        internal HumanVillage.Construction Construction { get; init; }
         internal HumanTransfer? Transfer { get; init; }
         internal HumanWork? Work { get; init; }
         internal int Prey { get; init; }

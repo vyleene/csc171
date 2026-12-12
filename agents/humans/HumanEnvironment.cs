@@ -36,7 +36,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal Func<int, bool> CapturePrey { get; init; } = _ => false;
     internal Func<Vector2I, bool> BirthSiteOpen { get; init; } = _ => true;
     internal Func<Vector2I, bool> StockpileSiteOpen { get; init; }
-    internal Func<Vector2I, bool> ShelterSiteOpen { get; init; }
+    internal Func<Vector2I, bool> BuildingSiteOpen { get; init; }
     internal IEnumerable<HumanVillage> Villages => _groups.Villages;
 
     internal bool IsVillageSite(Vector2I cell) => _groups.IsVillageSite(cell);

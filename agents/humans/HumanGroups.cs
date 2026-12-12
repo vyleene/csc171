@@ -9,12 +9,12 @@ internal sealed class HumanGroups
 {
     private readonly Dictionary<HumanAgent, double> _lastNearStockpile = [];
     private readonly Dictionary<Vector2I, HumanVillage> _sites = [];
-    private readonly HashSet<Vector2I> _shelterSites = [];
+    private readonly HashSet<Vector2I> _buildingSites = [];
     private readonly List<HumanAgent> _neighbors = [];
     private double _nextScan;
 
     internal IEnumerable<HumanVillage> Villages => _sites.Values;
-    internal bool IsVillageSite(Vector2I cell) => _sites.ContainsKey(cell) || _shelterSites.Contains(cell);
+    internal bool IsVillageSite(Vector2I cell) => _sites.ContainsKey(cell) || _buildingSites.Contains(cell);
 
     internal void Advance(HumanEnvironment world, HumanFamilies families, double now)
     {
@@ -53,17 +53,20 @@ internal sealed class HumanGroups
             }
             Associate(world, humans, human, now);
         }
-        if (world.ShelterSiteOpen != null)
-            PlanShelters(world, humans, now);
+        if (world.BuildingSiteOpen != null)
+            PlanConstruction(world, humans);
     }
 
-    private void PlanShelters(HumanEnvironment world, HumanAgent[] humans, double now)
+    private void PlanConstruction(HumanEnvironment world, HumanAgent[] humans)
     {
         foreach (var residents in humans.Where(human => human.Village != null).GroupBy(human => human.Village))
         {
             var village = residents.Key;
+            if (village.Pending != null || village.PlanUpgrade())
+                continue;
             int count = residents.Count();
-            if (!village.CanPlanShelter(count))
+            bool needsTownHall = village.TownHall == null;
+            if (!needsTownHall && !village.CanPlanShelter(count))
                 continue;
             var adult = residents.FirstOrDefault(human => human.Life.Stage == HumanStage.Adult
                 && CanJoin(human, village));
@@ -72,10 +75,11 @@ internal sealed class HumanGroups
             foreach (var cell in adult.Motion.SearchFrom(village.Stockpile).Within(6)[1..])
             {
                 if (IsVillageSite(cell) || world.HasTraffic(cell) || !world.SiteOpen(cell, null)
-                    || !world.ShelterSiteOpen(cell))
+                    || !world.BuildingSiteOpen(cell))
                     continue;
-                if (village.PlanShelter(cell, count, now))
-                    _shelterSites.Add(cell);
+                bool planned = needsTownHall ? village.PlanTownHall(cell) : village.PlanShelter(cell, count);
+                if (planned)
+                    _buildingSites.Add(cell);
                 break;
             }
         }
@@ -87,7 +91,7 @@ internal sealed class HumanGroups
         int members = current == null ? 0 : humans.Count(other => other.Village == current);
         if (current != null && (current.IndependentFamily || members > 2
             || human.Life.Stage != HumanStage.Adult || !double.IsNegativeInfinity(human.LastBirth)
-            || current.Homes.Count > 0))
+            || current.TownHall != null))
             return;
         HumanAgent founder = null;
         world.FindNearby(human.Motion.Position, 4, _neighbors);
@@ -124,7 +128,7 @@ internal sealed class HumanGroups
         foreach (var cell in first.Motion.Search().Within(4)[1..])
         {
             if (!companion.Contains(cell) || world.HasTraffic(cell, first) || cell == first.Motion.Tile
-                || usedSites.Contains(cell) || _shelterSites.Contains(cell) || !world.SiteOpen(cell, null)
+                || usedSites.Contains(cell) || _buildingSites.Contains(cell) || !world.SiteOpen(cell, null)
                 || !world.StockpileSiteOpen(cell))
                 continue;
             double cost = _sites.ContainsKey(cell) ? -1

@@ -52,7 +52,7 @@ public sealed partial class WorldHumans : RefCounted
                 _ => vegetation.TakeMaterial(kind, tile),
             },
             StockpileSiteOpen = VillageSiteOpen,
-            ShelterSiteOpen = VillageSiteOpen,
+            BuildingSiteOpen = VillageSiteOpen,
             BirthSiteOpen = tile => !animals.Ground.IsOccupied(tile),
             Threats = _ => _threats,
             CollectThreats = FindThreats,
@@ -97,14 +97,24 @@ public sealed partial class WorldHumans : RefCounted
     public Godot.Collections.Dictionary<Vector2I, int> GetVillageRenderState()
     {
         Godot.Collections.Dictionary<Vector2I, int> sites = new();
-        // A stockpile is -1; a shelter indexes the three textures for its tier.
+        // A stockpile is -1. Houses use 0–8 and town halls 9–17, with three textures per tier.
         foreach (var village in _environment.Villages)
         {
             sites.Add(village.Stockpile, -1);
+            if (village.TownHall is { } hall)
+                sites.Add(hall.Access, 9 + BuildingTexture(hall, village.Pending));
             foreach (var home in village.Homes)
-                sites.Add(home.Access, home.Tier * 3 + home.Stages);
+                sites.Add(home.Access, BuildingTexture(home, village.Pending));
         }
         return sites;
+    }
+
+    private static int BuildingTexture(HumanVillage.Building building, HumanVillage.Construction project)
+    {
+        // An upgrade leaves the completed building visible until the new frame is built.
+        if (project?.Building == building && (!building.Complete || project.Stages > 0))
+            return (project.Tier - 1) * 3 + project.Stages;
+        return (building.Tier - 1) * 3 + 2;
     }
 
     public Batch GetRenderState()
@@ -165,7 +175,7 @@ public sealed partial class WorldHumans : RefCounted
             Kind.ReceiveFood => HumanClip.Receive,
             Kind.Hunt when human.IsWorking => HumanClip.Hunt,
             Kind.StockpileDeposit or Kind.StockpileWithdraw when human.IsWorking => HumanClip.Stockpile,
-            Kind.BuildShelter when human.IsWorking => HumanClip.Build,
+            Kind.BuildStructure when human.IsWorking => HumanClip.Build,
             _ => HumanClip.Idle,
         };
     }
