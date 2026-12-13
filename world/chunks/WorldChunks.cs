@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.IO;
 using Godot;
 using Kinfield.Entities;
+using Kinfield.People;
 using Kinfield.Regions;
 using Kinfield.Simulation;
 using Kinfield.Terrain;
@@ -23,6 +24,10 @@ public sealed partial class WorldChunks : RefCounted
     private WorldAnimals _animals = null!;
     private WorldHumans _humans = null!;
     internal PopulationLedger Population { get; private set; } = null!;
+    internal int HumanFounderCount { get; set; } = HumanEntityProfile.Founders;
+    internal bool GroupFounders { get; set; }
+    internal bool LegacyHousing { get; set; }
+    internal FamilyPolicy FamilyRules { get; set; } = FamilyPolicy.Exchange;
 
     public void ConfigureRegions(Godot.Collections.Array<Profile> profiles, Godot.Collections.Array<Profile> palettes)
     {
@@ -39,7 +44,8 @@ public sealed partial class WorldChunks : RefCounted
         vegetation.Initialize(seed, terrain, _profiles);
         var population = new PopulationLedger();
         var animals = new WorldAnimals(seed, terrain, vegetation, population);
-        var humans = new WorldHumans(seed, terrain, animals, vegetation, population);
+        var humans = new WorldHumans(seed, terrain, animals, vegetation, population, HumanFounderCount,
+            LegacyHousing, FamilyRules, GroupFounders);
 
         _terrain = terrain;
         _tiles = tiles;

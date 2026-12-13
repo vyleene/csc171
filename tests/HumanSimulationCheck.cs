@@ -24,6 +24,7 @@ public partial class HumanSimulationCheck : Node
             CheckNamedTraits();
             CheckLearning();
             HumanTraitChecks.Run();
+            HumanCharacteristicChecks.Run();
             CheckMotion();
             CheckPopulationSpace();
             CheckRoamAndEscape();
@@ -42,6 +43,9 @@ public partial class HumanSimulationCheck : Node
             CheckSiteClearing();
             CheckGroupFormation();
             CheckFamily();
+            CheckFamilyDiagnostics();
+            HumanHousingChecks.Run();
+            HumanFamilyChecks.Run();
             CheckLifeAndNeeds();
             CheckGeneratedTerrain();
             GD.Print("Human simulation checks passed.");
@@ -756,6 +760,75 @@ public partial class HumanSimulationCheck : Node
         for (int tick = 0; tick < 150; tick++)
             world.Advance(0.1);
         Check(world.Humans.Count == children.Length + 2, "Birth cooldown allowed immediate repeat births.");
+    }
+
+    private static void CheckFamilyDiagnostics()
+    {
+        var empty = new HumanEnvironment(_ => true);
+        var census = new PopulationDiagnostics(empty);
+        empty.RecordFamilyCheck = census.Observe;
+        empty.Advance(0.1);
+        _ = new HumanAgent(empty, Vector2I.Zero, 77);
+        empty.Advance(3.1);
+        Check(census.Checks is [{ VillageX: null, Living: 0 }, { VillageX: null, Living: 1, Members: 0 }],
+            "Missing empty or unsettled family check.");
+
+        foreach (int adults in new[] { 2, 4 })
+        {
+            var observed = Run(adults, true);
+            var control = Run(adults, false);
+            Check(observed.Events.SequenceEqual(control.Events) && observed.Profiles.SequenceEqual(control.Profiles),
+                "Exhaustive family diagnostics changed the litter or the draw sequence.");
+        }
+
+        static (PopulationLedger.Event[] Events, PopulationDiagnostics.Profile[] Profiles) Run(int count, bool observe)
+        {
+            bool open = false;
+            var world = new HumanEnvironment(cell => open || cell == Vector2I.Zero, 42) { Ledger = new() };
+            var village = new HumanVillage(Vector2I.Right);
+            village.Homes.Add(new(Vector2I.Zero) { Tier = 1 });
+            village.Homes.Add(new(Vector2I.Left) { Tier = 2 });
+            var adults = Enumerable.Range(0, count).Select(i => new HumanAgent(world, Vector2I.Zero, 123 + i,
+                HumanLife.AdultAge - 3.9, female: i % 2 == 0) { Village = village }).ToArray();
+            var trace = new PopulationDiagnostics(world);
+            if (observe)
+                world.RecordFamilyCheck = trace.Observe;
+            trace.CaptureEntries();
+
+            // Two greetings before adulthood, then a check with no open birth tiles.
+            for (int tick = 0; tick < 70; tick++)
+                world.Advance(0.1);
+            int pairs = count / 2 * (count / 2);
+            Check(world.Humans.Count == count && double.IsNegativeInfinity(village.LastBirth)
+                && village.Homes.All(h => h.Family == null) && adults.All(h => double.IsNegativeInfinity(h.LastBirth)),
+                "Rejected pairs changed family reservations or cooldowns.");
+            if (observe)
+                Check(trace.Checks[^1].Home == pairs && trace.Checks[^1].FeasiblePairs == 0,
+                    "Blocked tiles were not distinguished from missing homes.");
+
+            open = true;
+            for (int tick = 0; tick < 35 && world.Humans.Count == count; tick++)
+                world.Advance(0.1);
+            trace.CaptureEntries();
+            Check(world.Humans.Count > count && world.Humans.Skip(count).All(h => h.Parents.SequenceEqual(adults.Take(2)))
+                && adults.Skip(2).All(h => double.IsNegativeInfinity(h.LastBirth)), "Wrong first feasible pair.");
+            if (observe)
+            {
+                trace.VerifyLitters();
+                var check = trace.Checks[^1];
+                Check(check.Members == count && check.Beds == 7 && check.ReadyFemales == count / 2
+                    && check.ReadyMales == count / 2 && check.AdultPairs == pairs && check.Housing == pairs
+                    && check.VillageCooldown == pairs && check.Needs == pairs && check.ParentCooldown == pairs
+                    && check.Ancestry == pairs && check.Bond == pairs && check.Proximity == pairs
+                    && check.Dependents == pairs && check.Home == pairs && check.FeasiblePairs == pairs
+                    && check.LitterSize == world.Humans.Count - count, "Repeated homes inflated pair counts.");
+            }
+            world.Advance(3.1);
+            if (observe)
+                Check(trace.Checks[^1] is { Housing: > 0, VillageCooldown: 0, FeasiblePairs: 0 },
+                    "Village cooldown did not block a second litter.");
+            return (world.Ledger.Events.ToArray(), trace.Profiles());
+        }
     }
 
     private static void CheckFarming()

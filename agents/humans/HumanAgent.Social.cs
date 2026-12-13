@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Godot;
 using Kind = Kinfield.People.HumanActionKind;
 
 namespace Kinfield.People;
@@ -17,6 +18,7 @@ internal sealed partial class HumanAgent
         internal long EncounterScan;
         internal double EncounterStart;
         internal double LastGreeted = double.NegativeInfinity;
+        internal Vector2I MeetingPlace;
     }
 
     private readonly Dictionary<HumanAgent, Relationship> _relationships = [];
@@ -24,6 +26,95 @@ internal sealed partial class HumanAgent
     private long _socialScan = 1;
     private double _nextScan;
     private double _nextStory;
+    private double _nextVisit;
+    internal HumanExchange.Visit GuestVisit { get; set; }
+    internal HumanAgent ExpectedGuest { get; set; }
+    internal double NextExchange { get; set; }
+
+    internal bool FreeToVisit => Life.Stage == HumanStage.Adult && CanGreet
+        && Needs.Hunger < GatherAt && Needs.Fatigue < HomeRestAt && !HasHungryDependent();
+
+    internal bool CanDepart => Action is null or Kind.Idle or Kind.Roam;
+
+    internal bool CanSustainVisit(double distance, double seconds) =>
+        Needs.Hunger + Needs.HungerGain(seconds) < GatherAt
+        && Needs.Fatigue + HumanNeeds.TravelFatigue(distance, TravelStamina) < HomeRestAt;
+
+    internal void EndLeisure()
+    {
+        if (Action is Kind.Idle or Kind.Roam)
+            Finish(HumanActionStatus.Cancelled);
+    }
+
+    // Return to a remembered meeting place after separating. Only ScanSocial
+    // can award a greeting, and the normal encounter and time checks still apply.
+    private void AddPartnerVisit(List<Plan> options, HumanReachability search)
+    {
+        if (_world.Families.Policy == FamilyPolicy.Control || _world.StockpileSiteOpen == null)
+            return;
+        var invitation = _world.Families.CoordinateVisits ? GuestVisit ?? ExpectedGuest?.GuestVisit : null;
+        if ((invitation == null && Memory.Now < _nextVisit) || !FreeToVisit)
+            return;
+        if (invitation != null)
+        {
+            var partner = ExpectedGuest ?? invitation.Host;
+            if (partner.HasThreat || partner.Death != HumanDeath.None) return;
+            // After the first greeting let the visitor resume ordinary activities
+            // until the encounter ends. Only a real return can earn a second one.
+            if (GuestVisit != null && GreetingsWith(partner) == 1
+                && Motion.Position.DistanceSquaredTo(partner.Motion.Position) <= 16)
+                return;
+            AddVisit(options, search, invitation.MeetingSite, partner, coordinated: true);
+            return;
+        }
+        _nextVisit = Memory.Now + 6;
+        if (GuestVisit is { } visit)
+        {
+            var destination = visit.Destination.Stockpile;
+            if (visit.Host.Village == visit.Destination && search.Within(HumanExchange.Range).Contains(destination))
+                AddVisit(options, search, destination, visit.Host);
+            return;
+        }
+        HumanAgent contact = null;
+        Vector2I place = default;
+        double best = double.PositiveInfinity;
+        foreach (var (other, bond) in _relationships)
+        {
+            if (bond.Greetings != 1 || Memory.Now - bond.LastGreeted < 3
+                || other.Life.Stage != HumanStage.Adult || other.Death != HumanDeath.None || other.HasThreat
+                || other.Female == Female || (Village != null && other.Village != Village)
+                || Motion.Position.DistanceSquaredTo(other.Motion.Position) <= 16)
+                continue;
+            var meeting = other.Village?.Stockpile ?? bond.MeetingPlace;
+            if (Village != null && Village.Homes.Find(h => h.Complete) is { } home)
+                meeting = home.Access;
+            double distance = (meeting - Motion.Tile).LengthSquared();
+            if (distance >= best || distance > 18 * 18 || !_world.Families.Compatible(this, other)
+                || !search.Within(18).Contains(meeting))
+                continue;
+            best = distance;
+            place = meeting;
+            contact = other;
+        }
+        if (contact != null)
+            AddVisit(options, search, place, contact);
+    }
+
+    private void AddVisit(List<Plan> options, HumanReachability search, Vector2I place, HumanAgent contact, bool coordinated = false)
+    {
+        if ((Motion.Tile - place).LengthSquared() <= 2)
+        {
+            options.Add(new(Kind.Idle, Motion.Tile, coordinated ? 0.74 : 0.48, 1.5) { Visit = contact });
+            return;
+        }
+        foreach (var cell in search.Within(18)[1..])
+        {
+            if ((cell - place).LengthSquared() > 2 || !RoamTargetOpen(cell) || _world.HasTraffic(cell, this))
+                continue;
+            options.Add(new(Kind.Roam, cell, coordinated ? 0.74 : 0.58) { Visit = contact });
+            return;
+        }
+    }
 
     private bool CanPause => !IsIndoors && !HasThreat && Death == HumanDeath.None && Needs.Fatigue < Urgent;
     private bool CanGreet => !IsIndoors && !HasThreat && Death == HumanDeath.None && Needs.Hunger < Urgent
@@ -153,6 +244,7 @@ internal sealed partial class HumanAgent
     private void Greet(HumanAgent listener, Relationship bond, bool childhood)
     {
         bond.LastGreeted = Memory.Now;
+        bond.MeetingPlace = Id < listener.Id ? Motion.Tile : listener.Motion.Tile;
         bond.Greetings++;
         if (childhood)
             bond.ChildhoodGreetings++;

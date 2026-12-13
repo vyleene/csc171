@@ -7,6 +7,7 @@ using Kinfield.Entities;
 using Kinfield.People;
 using Kinfield.Simulation;
 using Kinfield.Structures;
+using Kinfield.Terrain;
 
 namespace Kinfield.Tests;
 
@@ -209,6 +210,9 @@ public partial class HumanWorldCheck : Node
             CheckLivestockHunting(replacement, chunks.GetAnimals());
             CheckVillageConstruction(main, chunks, size);
             CheckFarming(main, chunks, size, tileSize);
+            CheckPlacementStreams(chunks, size);
+            CheckFounderCounts(chunks);
+            CheckGroupedFounders(chunks);
 
             GD.Print("Human world rendering checks passed.");
             GetTree().Quit();
@@ -220,6 +224,113 @@ public partial class HumanWorldCheck : Node
         {
             GD.PushError(error.ToString());
             GetTree().Quit(1);
+        }
+    }
+
+    private static void CheckFounderCounts(WorldChunks chunks)
+    {
+        var size = new Vector2I(256, 256);
+        chunks.Generate("kinfield", size);
+        var original = chunks.GetHumans().Environment.Humans.Select(h =>
+            (h.Motion.Tile, h.Attributes, h.Traits, h.Female)).ToArray();
+        foreach (int count in new[] { 8, 12 })
+        {
+            chunks.HumanFounderCount = count;
+            chunks.Generate("kinfield", size);
+            var environment = chunks.GetHumans().Environment;
+            var people = environment.Humans;
+            Check(people.Count == count && original.SequenceEqual(people.Take(original.Length)
+                .Select(h => (h.Motion.Tile, h.Attributes, h.Traits, h.Female))),
+                "Increasing founder count changed the starting group.");
+            foreach (var human in people.Skip(original.Length))
+            {
+                var position = human.Motion.Position;
+                Check(environment.Threats(position).All(t => t.Position.DistanceTo(position) > HumanEntityProfile.ThreatClearance)
+                    && human.Motion.Search().Within(6).ToArray().Count(t => environment.HasResource(HumanResource.Food, t)) >= 10,
+                    "Additional founder spawned near danger or without reachable forage.");
+            }
+        }
+        chunks.HumanFounderCount = HumanEntityProfile.Founders;
+    }
+
+    private static void CheckGroupedFounders(WorldChunks chunks)
+    {
+        var size = new Vector2I(256, 256);
+        var policy = chunks.FamilyRules;
+        chunks.HumanFounderCount = 12;
+        chunks.FamilyRules = FamilyPolicy.Meetings;
+        foreach (var seed in new[] { "kinfield", "animals-small", "animals-mainland", "0", "42",
+            "171", "delta", "harvest", "winter", "orchard" })
+        {
+            chunks.GroupFounders = false;
+            chunks.Generate(seed, size);
+            var reference = chunks.GetHumans().Environment.Humans
+                .Select(h => (h.PopulationId, h.Attributes, h.Traits, h.Female, h.Needs.Hunger)).ToArray();
+            chunks.GroupFounders = true;
+            chunks.Generate(seed, size);
+            var environment = chunks.GetHumans().Environment;
+            var people = environment.Humans;
+            Check(people.Count == 12 && reference.SequenceEqual(people
+                .Select(h => (h.PopulationId, h.Attributes, h.Traits, h.Female, h.Needs.Hunger))),
+                $"{seed} changed a founder profile or random stream.");
+            for (int i = 0; i < people.Count; i++)
+            {
+                var h = people[i];
+                var tile = h.Motion.Tile;
+                Check(h.Village == null && h.Home == null && environment.Walkable(tile)
+                    && !chunks.GetAnimals().Ground.IsOccupied(tile)
+                    && environment.Threats(h.Motion.Position).All(t =>
+                        t.Position.DistanceTo(h.Motion.Position) > HumanEntityProfile.ThreatClearance)
+                    && h.Motion.Search().Within(6).ToArray().Count(t => environment.HasResource(HumanResource.Food, t)) >= 10,
+                    $"{seed} gave founder {i} a settlement or an unsuitable starting tile.");
+                Check(people[i / 4 * 4].Motion.Search().Within(3).Contains(tile),
+                    $"{seed} placed founder {i} outside the group.");
+                for (int j = 0; j < i; j++)
+                {
+                    var other = people[j].Motion.Tile;
+                    int distance = (tile - other).LengthSquared();
+                    Check(i / 4 == j / 4 ? distance >= 4 : distance > 16,
+                        $"{seed} violated spacing between founders {i} and {j}.");
+                    if (i % 4 == 0 && j % 4 == 0)
+                        Check(h.Motion.Search().Within(HumanExchange.Range).Contains(other),
+                            $"{seed} placed groups outside walking range.");
+                }
+            }
+        }
+        chunks.GroupFounders = false;
+        chunks.HumanFounderCount = HumanEntityProfile.Founders;
+        chunks.FamilyRules = policy;
+        GD.Print("Verified three connected groups with unchanged founder profiles on ten seeds.");
+    }
+
+    private static void CheckPlacementStreams(WorldChunks chunks, Vector2I size)
+    {
+        const string seed = "kinfield";
+        int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
+        foreach (bool reject in new[] { false, true })
+        {
+            chunks.Generate(seed, size);
+            var humans = chunks.GetHumans();
+            var people = humans.Environment.Humans;
+            var founders = new Random(humanSeed);
+            var behavior = new Random(humanSeed);
+            var profiles = new HumanCharacteristicSeeds(humanSeed);
+            for (int i = 0; i < people.Count; i++)
+            {
+                int original = founders.Next();
+                HumanCharacteristicChecks.CheckEntry(people[i], original, original, i % 2 == 0);
+            }
+            var openTiles = people[0].Motion.Search().Within(7).ToArray();
+            for (int i = 0; i < 4; i++)
+            {
+                if (reject)
+                    Check(!humans.TryPlace(people[^1].Motion.Tile), "Placement on an occupied tile succeeded.");
+                Check(humans.TryPlace(openTiles.First(humans.CanPlace)), "Expected an open placement site.");
+                HumanCharacteristicChecks.CheckEntry(people[^1], profiles.NextPlacement(), behavior.Next(),
+                    behavior.Next(2) == 0);
+            }
+            Check(humans.Environment.CharacteristicSeeds.NextBirth() == profiles.NextBirth(),
+                "Placements consumed the next birth profile or regeneration retained it.");
         }
     }
 

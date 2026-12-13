@@ -13,6 +13,7 @@ internal sealed class HumanGroups
     private readonly HashSet<Vector2I> _buildingSites = [];
     private readonly List<HumanAgent> _neighbors = [];
     private double _nextScan;
+    private readonly HumanExchange _exchange = new();
 
     internal IEnumerable<HumanVillage> Villages => _sites.Values;
     internal VillageLayout Layout { get; } = new();
@@ -25,15 +26,18 @@ internal sealed class HumanGroups
             return;
         _nextScan = now + 0.5;
         var humans = world.Humans.Where(human => human.Death == HumanDeath.None).ToArray();
+        bool exchange = families.ExchangeEnabled;
+        if (exchange)
+            _exchange.Advance(world, humans, now);
         foreach (var human in humans)
         {
-            if (human.Life.Stage == HumanStage.Child)
+            if (human.Life.Stage == HumanStage.Child || human.GuestVisit != null || now < human.NextExchange)
                 continue;
             if (human.Village is { } own)
             {
                 if (DistanceToStockpile(human, own) <= 24 || !_lastNearStockpile.ContainsKey(human))
                     _lastNearStockpile[human] = now;
-                if (now - _lastNearStockpile[human] >= 45)
+                if (now - _lastNearStockpile[human] >= 45 && (!exchange || !HumanExchange.HasHousehold(human, humans)))
                 {
                     human.Village = null;
                     _lastNearStockpile.Remove(human);
@@ -46,6 +50,8 @@ internal sealed class HumanGroups
             {
                 world.FindNearby(human.Motion.Position, 12, _neighbors);
                 var partner = _neighbors.Where(other => other.Life.Stage == HumanStage.Adult && CanAssociate(other)
+                    && other.GuestVisit == null && other.NextExchange <= now
+                    && (!exchange || (!HumanExchange.HasHousehold(human, humans) && !HumanExchange.HasHousehold(other, humans)))
                     && families.CanStartFamily(human, other))
                     .MinBy(other => Distance(human, other));
                 if (partner != null && TryFound(world, humans, human, partner, independent: true))
@@ -66,11 +72,16 @@ internal sealed class HumanGroups
         {
             var village = residents.Key;
             Layout.EnsureHub(world, village);
-            if (village.Pending != null || village.PlanUpgrade())
+            if (village.Pending != null)
                 continue;
             int count = residents.Count();
+            bool forFamily = !world.LegacyHousing && village.CanExpandForFamily(count)
+                && residents.Any(h => h.Female && h.Life.Stage == HumanStage.Adult)
+                && residents.Any(h => !h.Female && h.Life.Stage == HumanStage.Adult);
+            if (!forFamily && village.PlanUpgrade())
+                continue;
             bool needsTownHall = village.TownHall == null;
-            if (needsTownHall ? !village.CanPlanTownHall : !village.CanPlanShelter(count))
+            if (needsTownHall ? !village.CanPlanTownHall : !village.CanPlanShelter(count, forFamily))
                 continue;
             var adult = residents.FirstOrDefault(human => human.Life.Stage == HumanStage.Adult
                 && CanJoin(human, village));
@@ -78,8 +89,13 @@ internal sealed class HumanGroups
                 continue;
             var routes = Layout.FindRoutes(world, village);
             if (Layout.FindLot(world, village, routes, house: !needsTownHall) is not { } lot)
+            {
+                // A cramped site can still increase capacity by upgrading existing buildings.
+                if (forFamily)
+                    village.PlanUpgrade();
                 continue;
-            bool planned = needsTownHall ? village.PlanTownHall(lot.Access) : village.PlanShelter(lot.Access, count);
+            }
+            bool planned = needsTownHall ? village.PlanTownHall(lot.Access) : village.PlanShelter(lot.Access, count, forFamily);
             if (!planned)
                 continue;
             _buildingSites.Add(lot.Access);
@@ -93,6 +109,9 @@ internal sealed class HumanGroups
     private void Associate(HumanEnvironment world, HumanAgent[] humans, HumanAgent human, double now)
     {
         var current = human.Village;
+        // Settled adults can switch villages only through a checked move.
+        if (current != null && world.Families.ExchangeEnabled)
+            return;
         int members = current == null ? 0 : humans.Count(other => other.Village == current);
         if (current != null && (current.IndependentFamily || members > 2
             || human.Life.Stage != HumanStage.Adult || !double.IsNegativeInfinity(human.LastBirth)
@@ -150,9 +169,12 @@ internal sealed class HumanGroups
         if (!_sites.TryGetValue(site, out var group))
             group = new HumanVillage(site);
         group.IndependentFamily = independent;
+        if (world.Families.CoordinateVisits)
+            group.FoundingCouple = independent ? (first, second) : null;
         _sites[site] = first.Village = second.Village = group;
         _lastNearStockpile.Remove(first);
         _lastNearStockpile.Remove(second);
+        world.RecordFamilyEvent?.Invoke(independent ? "Independent" : "Settlement", first, second);
         return true;
     }
 

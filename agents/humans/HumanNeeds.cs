@@ -16,13 +16,14 @@ internal sealed class HumanNeeds(double healingRate = 0.2, int maximum = 100, do
     internal void Advance(double delta, double distance, double endurance, HumanStage stage)
     {
         double rate = stage switch { HumanStage.Child => 0.73, HumanStage.Elder => 0.92, _ => 1 };
-        Hunger = Math.Min(1, Hunger + 0.011 * delta * rate * appetite);
+        Hunger = Math.Min(1, Hunger + HungerGain(delta, rate));
         Fatigue = Math.Min(1, Fatigue + TravelFatigue(distance, endurance));
         if (Hunger >= 0.95)
             HP.Damage(0.8 * delta, combat: false);
         HP.Recover(delta, Hunger < 0.40 ? healingRate : 0);
     }
 
+    internal double HungerGain(double seconds, double ageRate = 1) => 0.011 * seconds * ageRate * appetite;
     internal static double TravelFatigue(double distance, double endurance) => 0.025 * distance / endurance;
     internal void Eat() => Hunger = Math.Clamp(Hunger - 0.55, 0, 1);
     internal void Rest(double amount) => Fatigue = Math.Clamp(Fatigue - amount, 0, 1);

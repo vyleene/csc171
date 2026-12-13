@@ -81,6 +81,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal int Beds => Homes.Sum(home => home.Beds);
     internal bool Specialization { get; set; } = true;
     internal bool IndependentFamily { get; set; }
+    internal (HumanAgent First, HumanAgent Second)? FoundingCouple { get; set; }
     internal HumanPriority Priority { get; private set; }
     internal HumanAgent Leader { get; private set; }
     internal double LeaderScore { get; private set; }
@@ -110,12 +111,21 @@ internal sealed class HumanVillage(Vector2I stockpile)
         return true;
     }
 
-    internal bool CanPlanShelter(int residents) => TownHall is { Complete: true } && Pending == null
-        && residents > 0 && (Homes.Count == 0 || residents >= Beds || Homes.Count < (NextHall?.RequiredHouses ?? 0));
+    // Extra capacity can take priority over an upgrade only with supplies on hand.
+    // Essential projects still create demand so workers will gather missing materials.
+    internal bool CanExpandForFamily(int residents) => Pending == null && TownHall is { Complete: true }
+        && residents >= 2 && Beds - residents < HumanFamilies.MaxBirthSize
+        && Shared.Food >= Math.Min(Shared.FoodCapacity, residents + FoodReserve)
+        && CanAfford(Shared, ConstructionProfiles.Houses[0].Materials);
 
-    internal bool PlanShelter(Vector2I access, int residents)
+    internal bool CanPlanShelter(int residents, bool forFamily = false) => forFamily
+        ? CanExpandForFamily(residents)
+        : TownHall is { Complete: true } && Pending == null && residents > 0
+            && (Homes.Count == 0 || residents >= Beds || Homes.Count < (NextHall?.RequiredHouses ?? 0));
+
+    internal bool PlanShelter(Vector2I access, int residents, bool forFamily = false)
     {
-        if (!CanPlanShelter(residents) || access == TownHall.Access
+        if (!CanPlanShelter(residents, forFamily) || access == TownHall.Access
             || Homes.Any(home => home.Access == access))
             return false;
         var home = new Shelter(access);

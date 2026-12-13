@@ -39,12 +39,15 @@ internal sealed partial class HumanAgent
 
     internal HumanAgent(HumanEnvironment world, Vector2I start, int seed,
         double age = HumanLife.AdultAge, bool female = false, IReadOnlyList<HumanAgent> parents = null,
-        EntryOrigin origin = EntryOrigin.Founder, HumanAttributes? attributes = null, HumanTrait? traits = null)
+        EntryOrigin origin = EntryOrigin.Founder, HumanAttributes? attributes = null, HumanTrait? traits = null,
+        int? characteristicSeed = null)
     {
         _world = world;
         _random = new(seed);
-        Attributes = attributes ?? HumanAttributes.Generate(seed);
-        Traits = traits ?? HumanTraits.Generate(seed, Attributes);
+        // Founders keep their original rolls. A profile seed never drives movement or decisions.
+        int profileSeed = characteristicSeed ?? seed;
+        Attributes = attributes ?? HumanAttributes.Generate(profileSeed);
+        Traits = traits ?? HumanTraits.Generate(profileSeed, Attributes);
         Inventory = Traits.Has(HumanTrait.PackRat)
             ? new(HumanInventory.BaseFood + 4, HumanInventory.BaseWood + 4, HumanInventory.BaseStone + 2)
             : new();
@@ -178,6 +181,12 @@ internal sealed partial class HumanAgent
     {
         Needs.HP.Damage(Needs.HP.Current);
         Death = cause;
+        if (GuestVisit is { } visit)
+        {
+            _world.RecordVisit?.Invoke(this, visit, null);
+            visit.Host.ExpectedGuest = null;
+            GuestVisit = null;
+        }
         _world.Ledger?.Die(PopulationId, HumanEntityProfile.Name, cause.ToString(), _world.Time, Motion.Tile, Life.Age, Female);
         if (!IsIndoors)
             _world.RemoveFromSpace(this);
@@ -283,6 +292,9 @@ internal sealed partial class HumanAgent
     private bool ShouldInterrupt(ActionState action)
     {
         var plan = action.Plan;
+        if (plan.Visit is { } contact && (!FreeToVisit || contact.Death != HumanDeath.None
+            || contact.HasThreat || contact.Life.Stage != HumanStage.Adult))
+            return true;
         if (plan.Work != null && (plan.Group != Village || !Village.Specialization
             || Life.Stage != HumanStage.Adult || Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent
             || (Village.WorkRadius < 14 && Motion.Position.DistanceTo(HumanMotion.Anchor(Village.Stockpile)) > Village.WorkRadius)))
@@ -339,5 +351,6 @@ internal sealed partial class HumanAgent
         internal int Prey { get; init; }
         internal int Opponent { get; init; }
         internal HumanAgent Recipient { get; init; }
+        internal HumanAgent Visit { get; init; }
     }
 }

@@ -21,6 +21,8 @@ public partial class HumanStressCheck : Node
             AddChild(main);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             var chunks = main.Get("_world").As<WorldChunks>();
+            if (OS.GetCmdlineUserArgs().Contains("--control"))
+                chunks.FamilyRules = FamilyPolicy.Control;
             var layer = main.GetNode<Node2D>("WorldRender/WorldObjects/Humans");
             float tileSize = main.GetNode<Node2D>("WorldRender").GetScript().As<Script>()
                 .GetScriptConstantMap()["TILE_SIZE"].AsSingle();

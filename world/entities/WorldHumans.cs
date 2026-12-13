@@ -34,14 +34,15 @@ public sealed partial class WorldHumans : RefCounted
     private int[] _renderPoses = [];
 
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
-        PopulationLedger ledger)
+        PopulationLedger ledger, int founderCount, bool legacyHousing, FamilyPolicy policy, bool groupFounders)
     {
         _animals = animals;
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
         _placementRandom = new(humanSeed);
-        _environment = new(animals.IsWalkable, humanSeed)
+        _environment = new(animals.IsWalkable, humanSeed, policy)
         {
             Ledger = ledger,
+            LegacyHousing = legacyHousing,
             // Until a group has a stockpile, leave founders free to meet and forage.
             CanGatherMaterials = human => human.Village != null,
             HasResource = (kind, tile) => kind switch
@@ -73,7 +74,7 @@ public sealed partial class WorldHumans : RefCounted
         };
         animals.Ground.Humans = _environment;
         UpdateWildlife();
-        SeedFounders(terrain, vegetation, new Random(humanSeed));
+        SeedFounders(terrain, vegetation, new Random(humanSeed), founderCount, groupFounders);
 
         bool VillageSiteOpen(Vector2I tile) => animals.IsWalkable(tile) && vegetation.IsClearVillageSite(tile)
             && !animals.Ground.IsOccupied(tile);
@@ -109,7 +110,7 @@ public sealed partial class WorldHumans : RefCounted
         if (!CanPlace(tile))
             return false;
         _ = new HumanAgent(_environment, tile, _placementRandom.Next(), female: _placementRandom.Next(2) == 0,
-            origin: EntryOrigin.Placement);
+            origin: EntryOrigin.Placement, characteristicSeed: _environment.CharacteristicSeeds.NextPlacement());
         return true;
     }
 
@@ -320,7 +321,8 @@ public sealed partial class WorldHumans : RefCounted
         };
     }
 
-    private void SeedFounders(TerrainKernel terrain, VegetationKernel vegetation, Random random)
+    private void SeedFounders(TerrainKernel terrain, VegetationKernel vegetation, Random random, int founderCount,
+        bool groupFounders)
     {
         var occupied = _animals.Ground.Members.Select(member => member.Agent.Tile).ToHashSet();
         List<(Vector2I Tile, int Rank)> candidates = [];
@@ -330,8 +332,7 @@ public sealed partial class WorldHumans : RefCounted
             var tile = grid.CellAt(index);
             if (occupied.Contains(tile) || !_environment.Walkable(tile))
                 continue;
-            bool clear = _threats.All(threat => threat.Position.DistanceSquaredTo(HumanMotion.Anchor(tile))
-                > HumanEntityProfile.ThreatClearance * HumanEntityProfile.ThreatClearance);
+            bool clear = ClearOfThreats(tile);
             bool preferred = HumanEntityProfile.Prefers((RegionType)terrain.RegionTypeAt(tile));
             candidates.Add((tile, (clear ? 0 : 2) + (preferred ? 0 : 1)));
         }
@@ -339,6 +340,16 @@ public sealed partial class WorldHumans : RefCounted
         // sacrificing safer inland placement when the center is blocked.
         var centered = candidates.OrderBy(candidate => candidate.Rank).ThenBy(candidate => candidate.Tile.LengthSquared())
             .Select(candidate => candidate.Tile).ToArray();
+        if (groupFounders)
+        {
+            if (founderCount != 12)
+                throw new ArgumentException("Grouped placement requires twelve founders.");
+            var sites = FindFounderGroups(centered, tile => ClearOfThreats(tile) && HasStartingFood(tile));
+            // Pick every site before consuming any founder randomness.
+            for (int i = 0; i < sites.Length; i++)
+                _ = new HumanAgent(_environment, sites[i], random.Next(), female: i % 2 == 0);
+            return;
+        }
         if (centered.Length == 0)
             return;
         // A patch across a river or behind a cliff cannot sustain the first settlement.
@@ -347,6 +358,10 @@ public sealed partial class WorldHumans : RefCounted
         List<Vector2I> founders = [];
         Place(HumanEntityProfile.FounderSpacing);
         Place(1);
+
+        bool ClearOfThreats(Vector2I tile) => _threats.All(threat =>
+            threat.Position.DistanceSquaredTo(HumanMotion.Anchor(tile))
+                > HumanEntityProfile.ThreatClearance * HumanEntityProfile.ThreatClearance);
 
         bool HasStartingFood(Vector2I tile)
         {
@@ -362,14 +377,77 @@ public sealed partial class WorldHumans : RefCounted
         {
             foreach (var tile in ordered)
             {
-                if (founders.Count == HumanEntityProfile.Founders)
+                if (founders.Count == founderCount)
                     return;
                 if (founders.Any(other => (tile - other).LengthSquared() < spacing * spacing))
+                    continue;
+                // Preserve the control's starting group. Only extend it on safe, food-rich tiles.
+                if (founders.Count >= HumanEntityProfile.Founders && (!ClearOfThreats(tile) || !HasStartingFood(tile)))
                     continue;
                 _ = new HumanAgent(_environment, tile, random.Next(), female: founders.Count % 2 == 0);
                 founders.Add(tile);
             }
         }
+    }
+
+    // Experimental placement only. Groups start beyond greeting range and must
+    // still form villages through ordinary encounters. No free stockpiles or beds.
+    private Vector2I[] FindFounderGroups(Vector2I[] candidates, Func<Vector2I, bool> suitable)
+    {
+        const int spacing = HumanEntityProfile.FounderSpacing;
+        var open = candidates.ToHashSet();
+        Dictionary<Vector2I, bool> cache = [];
+        HumanReachability Search(Vector2I tile) =>
+            new HumanMotion(tile, _environment.Walkable, (_, _) => { }).Search();
+
+        bool Eligible(Vector2I tile)
+        {
+            if (!cache.TryGetValue(tile, out bool ok))
+                cache[tile] = ok = open.Contains(tile) && suitable(tile);
+            return ok;
+        }
+
+        Vector2I[] Group(Vector2I anchor)
+        {
+            if (!Eligible(anchor)) return [];
+            List<Vector2I> members = [];
+            foreach (var tile in Search(anchor).Within(3))
+            {
+                if (members.Any(p => (p - tile).LengthSquared() < spacing * spacing) || !Eligible(tile))
+                    continue;
+                members.Add(tile);
+                if (members.Count == 4) return members.ToArray();
+            }
+            return [];
+        }
+
+        static bool Separate(Vector2I[] a, Vector2I[] b) =>
+            a.All(x => b.All(y => (x - y).LengthSquared() > 16));
+
+        foreach (var anchor in candidates)
+        {
+            var first = Group(anchor);
+            if (first.Length == 0) continue;
+            // Try a triangle near the original start, favouring twelve tiles
+            // between anchors. Check actual walking routes on all three sides.
+            var nearby = Search(anchor).Within(HumanExchange.Range).ToArray()
+                .Where(p => (p - anchor).LengthSquared() >= 81)
+                .OrderBy(p => Math.Abs((p - anchor).LengthSquared() - 144)).ToArray();
+            foreach (var second in nearby)
+            {
+                var middle = Group(second);
+                if (middle.Length == 0 || !Separate(first, middle)) continue;
+                var reachable = Search(second).Within(HumanExchange.Range).ToArray().ToHashSet();
+                foreach (var third in nearby.Where(p => (p - second).LengthSquared() >= 81 && reachable.Contains(p))
+                    .OrderBy(p => Math.Abs((p - second).LengthSquared() - 144) + Math.Abs((p - anchor).LengthSquared() - 144)))
+                {
+                    var last = Group(third);
+                    if (last.Length != 0 && Separate(first, last) && Separate(middle, last))
+                        return [.. first, .. middle, .. last];
+                }
+            }
+        }
+        throw new InvalidOperationException("No three connected, safe founder groups with reachable food.");
     }
 
     private void UpdateWildlife()

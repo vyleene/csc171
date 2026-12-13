@@ -5,13 +5,20 @@ using Godot;
 
 namespace Kinfield.People;
 
+// Cumulative rules for replaying earlier population experiments.
+internal enum FamilyPolicy { Control, Visits, Kinship, Exchange, Meetings, Routes }
+
 // Population-side family checks. The environment supplies settled members and
 // unobstructed sites; newborns become ordinary agents on the following tick.
-internal sealed class HumanFamilies(int seed)
+internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy.Exchange)
 {
+    internal FamilyPolicy Policy => policy;
+    internal bool ExchangeEnabled => policy == FamilyPolicy.Exchange || CoordinateVisits;
+    internal bool CoordinateVisits => policy is FamilyPolicy.Meetings or FamilyPolicy.Routes;
     private const double FamilyRadiusSquared = 16;
-    private const int MaxBirthSize = 3;
+    internal const int MaxBirthSize = 3;
     private readonly Random _random = new(seed);
+    private readonly Dictionary<HumanAgent, Pedigree> _pedigrees = [];
     private double _nextCheck;
 
     internal void Advance(HumanEnvironment world, double now)
@@ -19,15 +26,19 @@ internal sealed class HumanFamilies(int seed)
         if (now < _nextCheck)
             return;
         _nextCheck = now + 3;
-        foreach (var group in world.Humans.Where(human => human.Death == HumanDeath.None && human.Village != null)
-            .GroupBy(human => human.Village).ToArray())
+        var groups = world.Humans.Where(human => human.Death == HumanDeath.None && human.Village != null)
+            .GroupBy(human => human.Village).ToArray();
+        if (groups.Length == 0)
+            world.RecordFamilyCheck?.Invoke(this, null, [], now);
+        foreach (var group in groups)
         {
             var village = group.Key;
             var members = group.ToArray();
             AssignHomes(village, members);
             foreach (var member in members)
                 member.FamilyHome = VisitHome(member, members, village, now);
-            if (village.Beds <= members.Length || now - village.LastBirth < 12)
+            world.RecordFamilyCheck?.Invoke(this, village, members, now);
+            if (!HasRoom(village, members.Length) || !VillageCooldownPassed(village, now))
                 continue;
             foreach (var mother in members.Where(member => member.Female && Ready(member, members.Length, now)))
             {
@@ -76,36 +87,59 @@ internal sealed class HumanFamilies(int seed)
         }
     }
 
+    internal static bool HasRoom(HumanVillage village, int members) => village.Beds > members;
+    internal static bool VillageCooldownPassed(HumanVillage village, double now) => now - village.LastBirth >= 12;
+
+    // Last restriction passed by a ready female/male pair. Only TryBirth commits a litter.
+    internal enum PairStage { Ready, Ancestry, Bond, Proximity, Dependents, Home, Tiles }
+
+    internal PairStage EvaluatePair(HumanEnvironment world, HumanAgent mother, HumanAgent partner,
+        HumanAgent[] members, HumanVillage group, out HumanVillage.Shelter home, out List<Vector2I> birthTiles)
+    {
+        home = null;
+        birthTiles = null;
+        if (!Compatible(mother, partner))
+            return PairStage.Ready;
+        if (!Bonded(mother, partner))
+            return PairStage.Ancestry;
+        if (mother.Motion.Position.DistanceSquaredTo(partner.Motion.Position) > FamilyRadiusSquared)
+            return PairStage.Bond;
+        int dependents = members.Count(child => child.Life.Stage == HumanStage.Child
+            && (child.Parents.Contains(mother) || child.Parents.Contains(partner)));
+        if (dependents >= 2)
+            return PairStage.Proximity;
+        home = group.Homes.Where(site => site.Complete && Distance(mother, site) <= FamilyRadiusSquared
+            && Distance(partner, site) <= FamilyRadiusSquared)
+            .OrderByDescending(site => HomePriority(site, mother, partner, group)).FirstOrDefault();
+        if (home == null)
+            return PairStage.Dependents;
+
+        var search = mother.Motion.SearchFrom(home.Access);
+        birthTiles = [];
+        foreach (var tile in search.Within(2)[1..])
+            if (!world.HasTraffic(tile) && world.BirthSiteOpen(tile))
+                birthTiles.Add(tile);
+        return birthTiles.Count < MaxBirthSize ? PairStage.Home : PairStage.Tiles;
+    }
+
     private bool TryBirth(HumanEnvironment world, HumanAgent mother, HumanAgent[] members, HumanVillage group, double now)
     {
         foreach (var partner in members)
         {
-            if (!Ready(partner, members.Length, now) || !Compatible(mother, partner) || !Bonded(mother, partner)
-                || mother.Motion.Position.DistanceSquaredTo(partner.Motion.Position) > FamilyRadiusSquared)
-                continue;
-            int dependents = members.Count(child => child.Life.Stage == HumanStage.Child
-                && (child.Parents.Contains(mother) || child.Parents.Contains(partner)));
-            if (dependents >= 2)
-                continue;
-            var home = group.Homes.Where(home => home.Complete && Distance(mother, home) <= FamilyRadiusSquared
-                && Distance(partner, home) <= FamilyRadiusSquared)
-                .OrderByDescending(home => HomePriority(home, mother, partner, group)).FirstOrDefault();
-            if (home == null)
+            if (partner.Female || !Ready(partner, members.Length, now)
+                || EvaluatePair(world, mother, partner, members, group, out var home, out var birthTiles) != PairStage.Tiles)
                 continue;
 
-            var search = mother.Motion.SearchFrom(home.Access);
-            List<Vector2I> birthTiles = [];
-            foreach (var tile in search.Within(2)[1..])
-                if (!world.HasTraffic(tile) && world.BirthSiteOpen(tile))
-                    birthTiles.Add(tile);
-            if (birthTiles.Count < MaxBirthSize)
-                continue;
-
-            int roll = _random.Next(100);
-            int count = roll < 50 ? 1 : roll < 90 ? 2 : MaxBirthSize;
+            // Recheck immediately before the only draw. Preserve the original roll
+            // when all sizes fit and keep the relative weights of smaller litters.
+            int spare = group.Beds - members.Length;
+            if (!home.Complete || spare <= 0)
+                return false;
+            int count = DrawLitter(_random, world.LegacyHousing ? MaxBirthSize : spare);
             HumanAgent[] parents = [mother, partner];
             for (int index = 0; index < count; index++)
-                _ = new HumanAgent(world, birthTiles[index], _random.Next(), 0, _random.Next(2) == 0, parents)
+                _ = new HumanAgent(world, birthTiles[index], _random.Next(), 0, _random.Next(2) == 0, parents,
+                    characteristicSeed: world.CharacteristicSeeds.NextBirth())
                 {
                     Village = group,
                 };
@@ -116,6 +150,14 @@ internal sealed class HumanFamilies(int seed)
             return true;
         }
         return false;
+    }
+
+    internal static int DrawLitter(Random random, int spareBeds)
+    {
+        if (spareBeds <= 0)
+            return 0;
+        int roll = random.Next(spareBeds switch { 1 => 50, 2 => 90, _ => 100 });
+        return roll < 50 ? 1 : roll < 90 ? 2 : MaxBirthSize;
     }
 
     private Vector2I? VisitHome(HumanAgent member, HumanAgent[] members, HumanVillage group, double now)
@@ -131,10 +173,12 @@ internal sealed class HumanFamilies(int seed)
             .ThenBy(home => Distance(member, home) + Distance(partner, home)).FirstOrDefault()?.Access;
     }
 
-    private static bool Ready(HumanAgent human, int members, double now) =>
+    internal static bool Ready(HumanAgent human, int members, double now) =>
+        MeetsNeeds(human, members) && now - human.LastBirth >= (members <= 4 ? 45 : 85);
+
+    internal static bool MeetsNeeds(HumanAgent human, int members) =>
         human.Life.Stage == HumanStage.Adult && !human.HasThreat && human.Needs.Health >= 0.75
-        && human.Needs.Hunger < (members <= 4 ? 0.68 : 0.60) && human.Needs.Fatigue < 0.60
-        && now - human.LastBirth >= (members <= 4 ? 45 : 85);
+        && human.Needs.Hunger < (members <= 4 ? 0.68 : 0.60) && human.Needs.Fatigue < 0.60;
 
     private static bool Bonded(HumanAgent first, HumanAgent second) =>
         first.GreetingsWith(second) >= 2 || second.GreetingsWith(first) >= 2;
@@ -144,18 +188,36 @@ internal sealed class HumanFamilies(int seed)
         && double.IsNegativeInfinity(first.LastBirth) && double.IsNegativeInfinity(second.LastBirth)
         && Compatible(first, second);
 
-    private bool Compatible(HumanAgent first, HumanAgent second)
+    internal bool Compatible(HumanAgent first, HumanAgent second)
     {
         if (first.Female == second.Female)
             return false;
-        if (!Ancestors(first).Overlaps(Ancestors(second)))
-            return true;
+        var a = Lineage(first);
+        var b = Lineage(second);
+        if (policy == FamilyPolicy.Kinship || ExchangeEnabled)
+        {
+            // No direct relatives at any depth. Sharing a parent or grandparent
+            // on both sides also covers half siblings, aunts/uncles and first cousins.
+            return !a.All.Contains(second) && !b.All.Contains(first) && !a.Close.Overlaps(b.Close);
+        }
+        return HistoricalCompatibility(first, second, a, b);
+    }
+
+    // Only the pre-kinship replay configurations retain the original hash exception.
+    private bool HistoricalCompatibility(HumanAgent first, HumanAgent second, Pedigree a, Pedigree b)
+    {
+        if (!a.All.Overlaps(b.All)) return true;
         using Godot.Collections.Array key = [seed, first.Female ? first.Id : second.Id, first.Female ? second.Id : first.Id];
         return unchecked((uint)GD.Hash(key)) % 100 < 10;
     }
 
-    private static HashSet<HumanAgent> Ancestors(HumanAgent human)
+    private sealed record Pedigree(HashSet<HumanAgent> All, HashSet<HumanAgent> Close);
+
+    // Parent links are fixed at birth. Keep the cache scoped to one simulation.
+    private Pedigree Lineage(HumanAgent human)
     {
+        if (_pedigrees.TryGetValue(human, out var known))
+            return known;
         HashSet<HumanAgent> ancestors = [];
         Stack<HumanAgent> pending = new();
         pending.Push(human);
@@ -163,7 +225,13 @@ internal sealed class HumanFamilies(int seed)
             if (ancestors.Add(member))
                 foreach (var parent in member.Parents)
                     pending.Push(parent);
-        return ancestors;
+        HashSet<HumanAgent> close = [];
+        foreach (var parent in human.Parents)
+        {
+            close.Add(parent);
+            close.UnionWith(parent.Parents);
+        }
+        return _pedigrees[human] = new(ancestors, close);
     }
 
     private static double Distance(HumanAgent human, HumanVillage.Shelter home) =>

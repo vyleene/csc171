@@ -172,6 +172,8 @@ internal sealed partial class HumanAgent
         }
 
         bool leisure = Needs.Hunger < GatherAt;
+        if (leisure)
+            AddPartnerVisit(options, search);
         bool explore = leisure && Traits.Has(HumanTrait.Adventurous);
         bool stayClose = leisure && Traits.Has(HumanTrait.Homebody);
         int steps = explore ? 20 : stayClose ? 5 : Needs.Hunger >= 0.70 ? 8 : 16;

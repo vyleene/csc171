@@ -59,6 +59,16 @@ dotnet build
 godot --headless res://tests/EcosystemCheck.tscn -- seed=kinfield size=256 seconds=1800 hz=60 csv=ecosystem.csv
 ```
 
+For the [population experiments](./tests/fixtures/population-non-ga-v4/README.md), add `diagnostics=population.json verify=true`. This records profiles, family decisions, construction and moves, then runs the same world again without the observer to check for divergence. The [population plan](./docs/human-population-and-reproduction-plan.md) compares founder counts, housing and family rules. Use `families=meetings` for the [coordinated visit experiment](./tests/fixtures/population-non-ga-v4-meetings/README.md). Gameplay retains `families=exchange`.
+
+To compare [three nearby groups of four founders](./tests/fixtures/population-non-ga-v4-groups/README.md) with one compact start, use `families=meetings founders=12` and choose `layout=groups` or `layout=compact`. These headless options leave the gameplay defaults unchanged.
+
+For the [village travel experiment](./tests/fixtures/population-non-ga-v4-routes/README.md), keep the same twelve founders and layout and switch to `families=routes`. This tests nearer meeting sites and departure timing. Diagnostic JSON includes each traveler's activity, needs and route length, plus adult locations at three checkpoints.
+
+Worlds start with four humans. Settlements can build ahead when a potential family has fewer than three spare beds and the village has enough supplies. Births require three open tiles and at least one spare bed in completed housing. One spare bed permits a single child. Two permit singles and twins in a 5:4 ratio. With three or more, the chances are 50% singles, 40% twins and 10% triplets.
+
+Adults can return to a meeting place during leisure time. A second greeting must happen in a separate encounter. Direct relatives, siblings, aunts or uncles with nieces or nephews, and first cousins cannot form a reproductive pair. An isolated adult can visit another village and move after meeting a compatible resident if food and housing are available. Dependent care and existing households take priority.
+
 ### Entity profiles
 
 Each live species has its own file in [world/entities/profiles](./world/entities/profiles). Edit the species’ display name, preferred habitats, adult and juvenile size, or overrides for movement, needs, and lifecycle. Predators such as the [lion](./world/entities/profiles/LionProfile.cs) also declare which species they hunt and their hunt settings. Shared defaults and units are in [EntityProfile.cs](./world/entities/profiles/EntityProfile.cs): durations are in seconds, speeds in tiles per second, and art heights are relative to one tile. Rebuild and regenerate the world to apply changes. Preferred habitat controls spawning, ordinary roaming, and breeding; it does not make blocked terrain walkable.
@@ -87,6 +97,8 @@ Founders, placed humans and newborns each roll their own [attributes](./agents/h
 Humans can have **any number of compatible traits**, including none, from a [catalog of 36](./agents/humans/HumanTraits.cs). Each roll starts at 9% for common, 6% for uncommon or 3% for rare. The relevant attribute score or average scales that chance from 0.25× to 1.75×. For example, Strength 90 and Vitality 90 give Big Guy a 9.6% chance when considered. Lucky always uses the neutral chance.
 
 The original 24 traits roll first, followed by the 12 additions below. Each group is shuffled and every compatible trait gets a roll. Opposite traits exclude each other. The same seed and attributes reproduce the same traits. No parent scores, traits or skills are inherited. Long lists scroll within the profile's Traits tab.
+
+Founders keep their original profile sequence. Manual placements and newborns draw their attributes and named traits from [separate random streams](./agents/humans/HumanCharacteristicSeeds.cs). Regenerating the same world resets both streams. A rejected placement or blocked birth consumes no profile draw.
 
 | Traits | Effects |
 | --- | --- |

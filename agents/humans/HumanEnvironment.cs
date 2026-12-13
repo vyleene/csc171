@@ -15,7 +15,7 @@ internal enum HumanTickPhase { Perception, Action, Social, Families }
 
 // A simulation fixture or world adapter supplies terrain and live sites.
 // Claims are shared by all humans in the environment; read queries don't mutate sites.
-internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0)
+internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0, FamilyPolicy policy = FamilyPolicy.Exchange)
 {
     internal const float ThreatSightRadius = 4;
     private readonly Dictionary<Vector2I, HumanAgent> _sites = [];
@@ -26,12 +26,15 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     private readonly Dictionary<Vector2I, int> _traffic = [];
     private readonly HashSet<Vector2I> _roamTargets = [];
     private readonly Dictionary<Vector2I, List<HumanAgent>> _neighborhoods = [];
-    private readonly HumanFamilies _families = new(seed);
     private readonly HumanGroups _groups = new();
     private HumanReachability _decisionSearch;
     private double _time;
 
     internal IReadOnlyList<HumanAgent> Humans => _humans;
+    internal HumanFamilies Families { get; } = new(seed, policy);
+    // Only the headless control runs opt into the pre-capacity rules.
+    internal bool LegacyHousing { get; init; }
+    internal HumanCharacteristicSeeds CharacteristicSeeds { get; } = new(seed);
     internal PopulationLedger Ledger { get; init; }
     internal double Time => _time;
     internal Func<Vector2I, bool> Walkable { get; } = walkable;
@@ -127,6 +130,10 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     // Optional stress instrumentation; values are Stopwatch ticks.
     internal Action<long> RecordDecisionTime { get; set; }
     internal Action<HumanTickPhase, long> RecordTickTime { get; set; }
+    // Optional pre-birth observer. A null village marks a check with no settled members.
+    internal Action<HumanFamilies, HumanVillage, HumanAgent[], double> RecordFamilyCheck { get; set; }
+    internal Action<string, HumanAgent, HumanAgent> RecordFamilyEvent { get; set; }
+    internal Action<HumanAgent, HumanExchange.Visit, HumanExchange.Barrier?> RecordVisit { get; set; }
 
     internal int Register(HumanAgent human)
     {
@@ -149,8 +156,8 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
         var record = RecordTickTime;
         long started = record == null ? 0 : Stopwatch.GetTimestamp();
         if (StockpileSiteOpen != null)
-            _groups.Advance(this, _families, _time);
-        _families.Advance(this, _time);
+            _groups.Advance(this, Families, _time);
+        Families.Advance(this, _time);
         record?.Invoke(HumanTickPhase.Families, Stopwatch.GetTimestamp() - started);
     }
 
