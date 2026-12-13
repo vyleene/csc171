@@ -16,7 +16,8 @@ internal enum ExpansionReserve { Standard, Always, AtCapacity, BaseCapacity }
 
 // A simulation fixture or world adapter supplies terrain and live sites.
 // Claims are shared by all humans in the environment; read queries don't mutate sites.
-internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0, FamilyPolicy policy = FamilyPolicy.Exchange)
+internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0,
+    FamilyPolicy policy = FamilyPolicy.Exchange, GeneticMode genetics = GeneticMode.NonGA)
 {
     internal const float ThreatSightRadius = 4;
     private readonly Dictionary<Vector2I, HumanAgent> _sites = [];
@@ -32,7 +33,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     private double _time;
 
     internal IReadOnlyList<HumanAgent> Humans => _humans;
-    internal HumanFamilies Families { get; } = new(seed, policy);
+    internal HumanFamilies Families { get; } = new(seed, policy, genetics);
     // Only the headless control runs opt into the pre-capacity rules.
     internal bool LegacyHousing { get; init; }
     internal ExpansionReserve HousingReserve { get; set; }

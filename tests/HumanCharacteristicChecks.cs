@@ -11,12 +11,69 @@ internal static class HumanCharacteristicChecks
     internal static void Run()
     {
         CheckDrawOrder();
+        CheckCrossover();
+        CheckSelection();
         // Keep the same adults and birth site while changing unrelated draws and rejected checks.
+        foreach (var mode in Enum.GetValues<GeneticMode>())
         foreach (int seed in new[] { 1, 42, 8 }) // Single, twins, triplets.
         {
-            var first = Litter(seed, 0, 0);
-            Require(first.SequenceEqual(Litter(seed, 11, 0)), "Placement rolls shifted newborns.");
-            Require(first.SequenceEqual(Litter(seed, 0, 2)), "Rejected checks shifted newborns.");
+            var first = Litter(seed, 0, 0, mode);
+            Require(first.SequenceEqual(Litter(seed, 11, 0, mode)), "Placement rolls shifted newborns.");
+            Require(first.SequenceEqual(Litter(seed, 0, 2, mode)), "Rejected checks shifted newborns.");
+        }
+    }
+
+    private static void CheckCrossover()
+    {
+        HumanAttributes low = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        HumanAttributes high = new(100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100);
+        bool mixed = false, mutated = false, newTrait = false;
+        for (int seed = 0; seed < 1024; seed++)
+        {
+            var a = HumanGenetics.InheritAttributes(seed, low, high);
+            byte[] values = [a.Curiosity, a.Endurance, a.Strength, a.Intelligence, a.Sociability,
+                a.Generosity, a.Courage, a.Diligence, a.Recall, a.Vitality, a.Dexterity, a.Empathy];
+            Require(values.All(v => v is <= 10 or >= 90 and <= 100), "Mutation exceeded its bounds.");
+            mixed |= values.Min() == 0 && values.Max() == 100;
+            mutated |= values.Any(v => v is > 0 and < 100);
+            const HumanTrait first = HumanTrait.BigGuy | HumanTrait.LivingMap;
+            const HumanTrait second = HumanTrait.Tiny | HumanTrait.Scatterbrain;
+            var traits = HumanGenetics.InheritTraits(seed, a, first, second);
+            Require(HumanTraits.Catalog.All(d => !traits.Has(d.Trait) || !traits.Has(d.Opposite)),
+                "A child inherited opposing traits.");
+            newTrait |= (traits & ~(first | second)) != 0;
+        }
+        Require(mixed && mutated && newTrait, "Missing crossover or mutation.");
+    }
+
+    private static void CheckSelection()
+    {
+        // Two eligible fathers. With the same draw, improving the second father's
+        // condition can only move the boundary in his favor.
+        int changes = 0;
+        for (int seed = 0; seed < 128; seed++)
+        {
+            bool uniform = SecondFather(seed, GeneticMode.Inheritance);
+            bool weighted = SecondFather(seed, GeneticMode.GA);
+            Require(!uniform || weighted, "Fitness selection favored the hungrier, more tired parent.");
+            if (uniform != weighted) changes++;
+        }
+        Require(changes > 0, "Fitness weights never changed parent selection.");
+
+        static bool SecondFather(int seed, GeneticMode mode)
+        {
+            bool open = false;
+            var world = new HumanEnvironment(tile => open || tile == Vector2I.Zero, seed, genetics: mode);
+            var village = new HumanVillage(Vector2I.Right);
+            village.Homes.Add(new(Vector2I.Zero) { Tier = 3 });
+            var adults = Enumerable.Range(0, 3).Select(i => new HumanAgent(world, Vector2I.Zero,
+                123 + i, HumanLife.AdultAge - 3.9, female: i == 0) { Village = village }).ToArray();
+            for (int i = 0; i < 50; i++) world.Advance(0.1);
+            adults[1].Needs.Hunger = adults[1].Needs.Fatigue = 0.59;
+            adults[2].Needs.Hunger = adults[2].Needs.Fatigue = 0;
+            open = true;
+            world.Families.Advance(world, 7);
+            return world.Humans[3].Parents[1] == adults[2];
         }
     }
 
@@ -71,10 +128,11 @@ internal static class HumanCharacteristicChecks
         }
     }
 
-    private static (HumanAttributes, HumanTrait, bool, double)[] Litter(int seed, int placements, int rejections)
+    private static (HumanAttributes, HumanTrait, bool, double)[] Litter(int seed, int placements, int rejections,
+        GeneticMode mode)
     {
         bool open = false;
-        var world = new HumanEnvironment(tile => open || tile == Vector2I.Zero, seed);
+        var world = new HumanEnvironment(tile => open || tile == Vector2I.Zero, seed, genetics: mode);
         var village = new HumanVillage(Vector2I.Left);
         village.Homes.Add(new(Vector2I.Zero) { Tier = 3 });
         var parents = Enumerable.Range(0, 2).Select(i => new HumanAgent(world, Vector2I.Zero,
@@ -91,7 +149,7 @@ internal static class HumanCharacteristicChecks
             world.CharacteristicSeeds.NextPlacement();
 
         // Drive just the family clock to keep all other agent state fixed.
-        var family = new HumanFamilies(seed);
+        var family = new HumanFamilies(seed, genetics: mode);
         for (int i = 0; i < rejections; i++)
             family.Advance(world, i * 3);
         Require(world.Humans.Count == 2, "A blocked site accepted a birth.");
@@ -108,7 +166,7 @@ internal static class HumanCharacteristicChecks
         Require(children.Length == (roll < 50 ? 1 : roll < 90 ? 2 : 3), "Litter size changed.");
         foreach (var child in children)
         {
-            CheckEntry(child, profiles.NextBirth(), behavior.Next(), behavior.Next(2) == 0);
+            CheckEntry(child, profiles.NextBirth(), behavior.Next(), behavior.Next(2) == 0, mode);
             Require(child.Parents.SequenceEqual(parents) && child.Life.Age == 0
                 && child.Inventory is { Food: 0, Wood: 0, Stone: 0, HasAxe: false }
                 && Enum.GetValues<HumanSkill>().All(skill => child.Skills[skill] == 0)
@@ -119,10 +177,15 @@ internal static class HumanCharacteristicChecks
         return children.Select(c => (c.Attributes, c.Traits, c.Female, c.Needs.Hunger)).ToArray();
     }
 
-    internal static void CheckEntry(HumanAgent human, int profileSeed, int behaviorSeed, bool female)
+    internal static void CheckEntry(HumanAgent human, int profileSeed, int behaviorSeed, bool female,
+        GeneticMode mode = GeneticMode.NonGA)
     {
-        var attributes = HumanAttributes.Generate(profileSeed);
-        Require(human.Attributes == attributes && human.Traits == HumanTraits.Generate(profileSeed, attributes),
+        bool inherit = mode is GeneticMode.Inheritance or GeneticMode.GA;
+        var attributes = inherit ? HumanGenetics.InheritAttributes(profileSeed,
+            human.Parents[0].Attributes, human.Parents[1].Attributes) : HumanAttributes.Generate(profileSeed);
+        var traits = inherit ? HumanGenetics.InheritTraits(profileSeed, attributes,
+            human.Parents[0].Traits, human.Parents[1].Traits) : HumanTraits.Generate(profileSeed, attributes);
+        Require(human.Attributes == attributes && human.Traits == traits,
             "Profile did not come from the expected characteristic stream.");
         var behavior = new Random(behaviorSeed);
         behavior.NextDouble();

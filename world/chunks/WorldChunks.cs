@@ -35,7 +35,12 @@ public sealed partial class WorldChunks : RefCounted
         _palettes = palettes;
     }
 
-    public Rect2I Generate(string seed, Vector2I size)
+    public Rect2I Generate(string seed, Vector2I size) => GenerateWithGenetics(seed, size, false);
+
+    public Rect2I GenerateWithGenetics(string seed, Vector2I size, bool useGA) =>
+        GenerateForMode(seed, size, useGA ? GeneticMode.GA : GeneticMode.NonGA);
+
+    internal Rect2I GenerateForMode(string seed, Vector2I size, GeneticMode mode)
     {
         var terrain = new TerrainKernel(seed, size);
         var tiles = new RegionTilePlanner(terrain, seed, _profiles);
@@ -45,7 +50,7 @@ public sealed partial class WorldChunks : RefCounted
         var population = new PopulationLedger();
         var animals = new WorldAnimals(seed, terrain, vegetation, population);
         var humans = new WorldHumans(seed, terrain, animals, vegetation, population, HumanFounderCount,
-            LegacyHousing, FamilyRules, GroupFounders);
+            LegacyHousing, FamilyRules, GroupFounders, mode);
 
         _terrain = terrain;
         _tiles = tiles;

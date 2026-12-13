@@ -164,10 +164,11 @@ text = "GA"
 accessibility_name = "Genetic algorithm trait system"
 script = ExtResource("3")
 
-[node name="Hint" type="Label" parent="Center/Card/Form/TraitField"]
+[node name="TraitHint" type="Label" parent="Center/Card/Form/TraitField"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-text = "Preview only. Worlds still use the non-GA trait system."
+text = "Children roll their own attributes and traits."
 
 [node name="Actions" type="HBoxContainer" parent="Center/Card/Form"]
 layout_mode = 2

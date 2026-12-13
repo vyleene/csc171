@@ -40,11 +40,12 @@ func _on_spawn(sprite: Node) -> void:
 		Spawn.start.call_deferred(sprite)
 
 
-func _load_world(seed_text: String, size: Vector2i) -> void:
+func _load_world(seed_text: String, size: Vector2i, use_ga: bool) -> void:
 	# The generator owns the world data until it finishes. Scene and GPU
 	# resources (including the overview texture) stay on the main thread.
 	var bounds: Rect2i
-	if _generator.start(_world.Generate.bind(seed_text, size)) == OK:
+	var generate := _world.GenerateWithGenetics.bind(seed_text, size, use_ga)
+	if _generator.start(generate) == OK:
 		while _generator.is_alive():
 			await get_tree().process_frame
 		bounds = _generator.wait_to_finish()
@@ -52,7 +53,7 @@ func _load_world(seed_text: String, size: Vector2i) -> void:
 		# Give the loading screen a frame even if a worker could not start.
 		await get_tree().process_frame
 		await get_tree().process_frame
-		bounds = _world.Generate(seed_text, size)
+		bounds = generate.call()
 
 	var animate := not DisplayServer.accessibility_should_reduce_animation()
 	_renderer.show()

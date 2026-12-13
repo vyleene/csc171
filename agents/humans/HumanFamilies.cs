@@ -10,8 +10,11 @@ internal enum FamilyPolicy { Control, Visits, Kinship, Exchange, Meetings, Route
 
 // Population-side family checks. The environment supplies settled members and
 // unobstructed sites; newborns become ordinary agents on the following tick.
-internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy.Exchange)
+internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy.Exchange,
+    GeneticMode genetics = GeneticMode.NonGA)
 {
+    internal GeneticMode Mode => genetics;
+    private readonly Random _selection = new(seed ^ 0x50414952);
     internal FamilyPolicy Policy => policy;
     internal bool ExchangeEnabled => policy == FamilyPolicy.Exchange || CoordinateVisits;
     internal bool CoordinateVisits => policy is FamilyPolicy.Meetings or FamilyPolicy.Routes;
@@ -40,11 +43,8 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
             world.RecordFamilyCheck?.Invoke(this, village, members, now);
             if (!HasRoom(village, members.Length) || !VillageCooldownPassed(village, now))
                 continue;
-            foreach (var mother in members.Where(member => member.Female && Ready(member, members.Length, now)))
-            {
-                if (TryBirth(world, mother, members, village, now))
-                    break;
-            }
+            if (SelectPair(world, members, village, now) is { } pair)
+                GiveBirth(world, pair, members.Length, village, now);
         }
     }
 
@@ -90,7 +90,7 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
     internal static bool HasRoom(HumanVillage village, int members) => village.Beds > members;
     internal static bool VillageCooldownPassed(HumanVillage village, double now) => now - village.LastBirth >= 12;
 
-    // Last restriction passed by a ready female/male pair. Only TryBirth commits a litter.
+    // Last restriction passed by a ready female/male pair. Only GiveBirth commits a litter.
     internal enum PairStage { Ready, Ancestry, Bond, Proximity, Dependents, Home, Tiles }
 
     internal PairStage EvaluatePair(HumanEnvironment world, HumanAgent mother, HumanAgent partner,
@@ -122,34 +122,61 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
         return birthTiles.Count < MaxBirthSize ? PairStage.Home : PairStage.Tiles;
     }
 
-    private bool TryBirth(HumanEnvironment world, HumanAgent mother, HumanAgent[] members, HumanVillage group, double now)
+    private readonly record struct Pair(HumanAgent Mother, HumanAgent Partner,
+        HumanVillage.Shelter Home, List<Vector2I> Tiles);
+
+    private Pair? SelectPair(HumanEnvironment world, HumanAgent[] members, HumanVillage group, double now)
     {
+        List<(Pair Pair, double Upper)> candidates = [];
+        double total = 0;
+        foreach (var mother in members.Where(member => member.Female && Ready(member, members.Length, now)))
         foreach (var partner in members)
         {
             if (partner.Female || !Ready(partner, members.Length, now)
                 || EvaluatePair(world, mother, partner, members, group, out var home, out var birthTiles) != PairStage.Tiles)
                 continue;
 
-            // Recheck immediately before the only draw. Preserve the original roll
-            // when all sizes fit and keep the relative weights of smaller litters.
-            int spare = group.Beds - members.Length;
-            if (!home.Complete || spare <= 0)
-                return false;
-            int count = DrawLitter(_random, world.LegacyHousing ? MaxBirthSize : spare);
-            HumanAgent[] parents = [mother, partner];
-            for (int index = 0; index < count; index++)
-                _ = new HumanAgent(world, birthTiles[index], _random.Next(), 0, _random.Next(2) == 0, parents,
-                    characteristicSeed: world.CharacteristicSeeds.NextBirth())
-                {
-                    Village = group,
-                };
-            if (HomePriority(home, mother, partner, group) == 1
-                && !group.Homes.Any(other => HomePriority(other, mother, partner, group) == 2))
-                home.Family = (mother, partner);
-            mother.LastBirth = partner.LastBirth = group.LastBirth = now;
-            return true;
+            Pair pair = new(mother, partner, home, birthTiles);
+            if (Mode == GeneticMode.NonGA)
+                return pair;
+            total += Mode == GeneticMode.GA
+                ? (HumanGenetics.Fitness(mother.Needs) + HumanGenetics.Fitness(partner.Needs)) / 2
+                : 1;
+            candidates.Add((pair, total));
         }
-        return false;
+        if (candidates.Count == 0)
+            return null;
+        if (candidates.Count == 1)
+            return candidates[0].Pair;
+        double roll = _selection.NextDouble() * total;
+        return candidates.First(candidate => roll < candidate.Upper).Pair;
+    }
+
+    private void GiveBirth(HumanEnvironment world, Pair pair, int members, HumanVillage group, double now)
+    {
+        var (mother, partner, home, birthTiles) = pair;
+        int spare = group.Beds - members;
+        if (!home.Complete || spare <= 0)
+            return;
+        int count = DrawLitter(_random, world.LegacyHousing ? MaxBirthSize : spare);
+        HumanAgent[] parents = [mother, partner];
+        for (int index = 0; index < count; index++)
+        {
+            int profileSeed = world.CharacteristicSeeds.NextBirth();
+            HumanAttributes? attributes = null;
+            HumanTrait? traits = null;
+            if (Mode is GeneticMode.Inheritance or GeneticMode.GA)
+            {
+                attributes = HumanGenetics.InheritAttributes(profileSeed, mother.Attributes, partner.Attributes);
+                traits = HumanGenetics.InheritTraits(profileSeed, attributes.Value, mother.Traits, partner.Traits);
+            }
+            _ = new HumanAgent(world, birthTiles[index], _random.Next(), 0, _random.Next(2) == 0, parents,
+                attributes: attributes, traits: traits, characteristicSeed: profileSeed) { Village = group };
+        }
+        if (HomePriority(home, mother, partner, group) == 1
+            && !group.Homes.Any(other => HomePriority(other, mother, partner, group) == 2))
+            home.Family = (mother, partner);
+        mother.LastBirth = partner.LastBirth = group.LastBirth = now;
     }
 
     internal static int DrawLitter(Random random, int spareBeds)

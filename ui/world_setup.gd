@@ -1,6 +1,6 @@
 extends Control
 
-signal world_requested(seed_text: String, size: Vector2i)
+signal world_requested(seed_text: String, size: Vector2i, use_ga: bool)
 
 const WorldSettings = preload("res://ui/world_settings.gd")
 const FADE_DURATION := 0.24
@@ -35,14 +35,14 @@ func _show_settings() -> void:
 	_fade_in(_settings)
 
 
-func _show_loading(seed_text: String, size: Vector2i) -> void:
+func _show_loading(seed_text: String, size: Vector2i, use_ga: bool) -> void:
 	if not _settings.visible:
 		return
 	if _screen_fade != null:
 		_screen_fade.kill()
 	_settings.hide()
 	_loading.show()
-	world_requested.emit(seed_text, size)
+	world_requested.emit(seed_text, size, use_ga)
 
 
 func _fade_in(screen: Control) -> void:

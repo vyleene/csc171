@@ -29,6 +29,7 @@ for (const [index, spec] of [config.runs].flat().entries()) {
     assert.equal(run.Seconds, +spec.seconds);
     assert.equal(run.Hz, 60);
     assert.equal(!!run.UseVillageJobs, !!config.villageJobs);
+    assert.equal((run.Genetics ?? 'NonGA').toLowerCase(), (config.genetics ?? 'NonGA').toLowerCase());
     assert.ok(run.VerifiedReplay);
     for (const [job, samples] of Map.groupBy(run.JobSamples ?? [], s => s.Job)) {
         const seconds = task => samples.find(s => s.Task === task)?.Seconds ?? 0;

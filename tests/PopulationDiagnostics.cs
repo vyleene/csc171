@@ -43,6 +43,7 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
         public int Dependents { get; set; }
         public int Home { get; set; }
         public int FeasiblePairs { get; set; }
+        internal List<(long Mother, long Father)> Candidates { get; } = [];
         public long? Mother { get; set; }
         public long? Father { get; set; }
         public int LitterSize { get; set; }
@@ -383,6 +384,8 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             if (stage >= Stage.Home) check.Home++;
             if (stage != Stage.Tiles) continue;
             check.FeasiblePairs++;
+            if (world.Families.Mode != GeneticMode.NonGA)
+                check.Candidates.Add((mother.PopulationId, partner.PopulationId));
             if (_feasible.Add((mother.PopulationId, partner.PopulationId)))
             {
                 RecordEvent("Feasible", mother, partner);
@@ -413,8 +416,13 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             .ToDictionary(g => g.Key, g => g.Count());
         foreach (var check in Checks.Where(c => c.FeasiblePairs > 0))
         {
+            // In the control, keep checking the first eligible pair. For sampled
+            // modes identify the actual pair from the independently observed set.
+            if (world.Families.Mode != GeneticMode.NonGA)
+                (check.Mother, check.Father) = check.Candidates.Single(pair =>
+                    litters.ContainsKey((check.Time, pair.Mother, pair.Father)));
             if (!litters.Remove((check.Time, check.Mother, check.Father), out int count) || count is < 1 or > 3)
-                throw new InvalidOperationException($"First feasible pair did not match a litter at {check.Time}.");
+                throw new InvalidOperationException($"Eligible pair did not match a litter at {check.Time}.");
             if (!world.LegacyHousing && check.Members + count > check.Beds)
                 throw new InvalidOperationException($"Litter exceeded completed beds at {check.Time}.");
             check.LitterSize = count;
@@ -437,7 +445,8 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             Build = assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration,
             AssemblyId = assembly.ManifestModule.ModuleVersionId,
             Godot = Engine.GetVersionInfo()["string"].AsString(), DotNet = System.Environment.Version.ToString(),
-            FamilyPolicy = world.Families.Policy.ToString(), Grouped = grouped, world.LegacyHousing,
+            FamilyPolicy = world.Families.Policy.ToString(), Genetics = world.Families.Mode.ToString(),
+            Grouped = grouped, world.LegacyHousing,
             HousingReserve = world.HousingReserve.ToString(),
             world.UseVillageJobs,
             FirstEncounter = _firstEncounter, FirstHome = _firstHome, FirstChild = _firstChild,

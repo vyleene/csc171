@@ -70,7 +70,9 @@ Each live species has its own file in [world/entities/profiles](./world/entities
 
 With no placement tool selected, **right-click a human** to see their population ID, maximum HP, named traits, twelve attributes and six learned skills. Hover over a name for its effect. Skill scores refresh every half second while the panel is open. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
 
-Founders, placed humans and newborns each roll their own [attributes](./agents/humans/HumanAttributes.cs) from a separate seeded random stream. Scores range from 0 to 100, centered on 50 with a standard deviation near 15. Parents pass down no scores. The current system uses no genetic algorithm.
+Choose **World Settings → Trait system** when creating a world. **Non-GA** is the default. The first eligible pair has children with independently rolled attributes and traits. **GA** gives eligible pairs a higher chance when they are healthier, better fed and better rested. Each child inherits a mix of both parents’ attributes and traits, with occasional mutations. Skills develop through practice in both modes. See the [GA implementation plan](./docs/ga-implementation-plan.md) for the rules and comparison tests.
+
+The eight founders and any humans you place always roll their own [attributes](./agents/humans/HumanAttributes.cs). Fresh scores range from 0 to 100, centered on 50 with a standard deviation near 15.
 
 - **Curiosity** encourages exploration and foraging. **Endurance** reduces fatigue from travel and hunting and contributes to leadership stamina.
 - **Strength** speeds up physical work. **Intelligence** speeds up axe crafting and influences farming and construction choices.
@@ -83,7 +85,7 @@ Founders, placed humans and newborns each roll their own [attributes](./agents/h
 
 Humans can have **any number of compatible traits**, including none, from a [catalog of 36](./agents/humans/HumanTraits.cs). Each roll starts at 9% for common, 6% for uncommon or 3% for rare. The relevant attribute score or average scales that chance from 0.25× to 1.75×. For example, Strength 90 and Vitality 90 give Big Guy a 9.6% chance when considered. Lucky always uses the neutral chance.
 
-The original 24 traits roll first, followed by the 12 additions below. Each group is shuffled and every compatible trait gets a roll. Opposite traits exclude each other. The same seed and attributes reproduce the same traits. No parent scores, traits or skills are inherited. Long lists scroll within the profile's Traits tab.
+For fresh profiles the original 24 traits roll first, followed by the 12 additions below. Each group is shuffled and every compatible trait gets a roll. In GA births, opposite traits such as Big Guy and Tiny are inherited together as a single choice, which can also be empty. Long lists scroll within the profile's Traits tab.
 
 Founders keep their original profile sequence. Manual placements and newborns draw their attributes and named traits from [separate random streams](./agents/humans/HumanCharacteristicSeeds.cs). Regenerating the same world resets both streams. A rejected placement or blocked birth consumes no profile draw.
 
@@ -142,4 +144,4 @@ Base attributes adjust eligible task scores by at most 25%. Named traits can fur
 ## Planned development
 
 - Expand human villages into larger civilizations.
-- Add a **genetic algorithm** so offspring inherit traits that can vary through recombination and mutation. Over generations, selection can change which traits are common in the population. This is separate from Utility AI, which chooses what an individual agent does in the current step.
+- Compare population stability and trait diversity across multiple generations with GA on and off.

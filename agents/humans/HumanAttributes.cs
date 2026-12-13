@@ -3,7 +3,7 @@ using Kind = Kinfield.People.HumanActionKind;
 
 namespace Kinfield.People;
 
-// Lifetime scores, independent of parentage, age and the agent's decision RNG.
+// Lifetime scores, independent of age and the agent's decision RNG.
 internal readonly record struct HumanAttributes(byte Curiosity, byte Endurance, byte Strength,
     byte Intelligence, byte Sociability, byte Generosity, byte Courage, byte Diligence,
     byte Recall, byte Vitality, byte Dexterity, byte Empathy)

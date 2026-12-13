@@ -33,13 +33,16 @@ public sealed partial class WorldHumans : RefCounted
     private Vector2[] _renderPositions = [];
     private int[] _renderPoses = [];
 
+    public bool IsGeneticAlgorithmEnabled() => _environment.Families.Mode == GeneticMode.GA;
+
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
-        PopulationLedger ledger, int founderCount, bool legacyHousing, FamilyPolicy policy, bool groupFounders)
+        PopulationLedger ledger, int founderCount, bool legacyHousing, FamilyPolicy policy, bool groupFounders,
+        GeneticMode mode)
     {
         _animals = animals;
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
         _placementRandom = new(humanSeed);
-        _environment = new(animals.IsWalkable, humanSeed, policy)
+        _environment = new(animals.IsWalkable, humanSeed, policy, mode)
         {
             Ledger = ledger,
             LegacyHousing = legacyHousing,

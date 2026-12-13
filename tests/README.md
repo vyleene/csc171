@@ -5,11 +5,12 @@ Run from the project root in PowerShell 7.2 or later. Use Godot 4.7.2 .NET with 
 | Purpose | Command |
 | --- | --- |
 | One two-hour seed, with full replay | `pwsh -File tests/stability.ps1 -Seed kinfield` |
+| Same world with GA enabled | `pwsh -File tests/stability.ps1 -Seed kinfield -Genetics GA` |
 | Ten development seeds and both map checks, verified against every reference field | `pwsh -File tests/stability.ps1 -Set Reference` |
 | Eight compact founders (gameplay default) | `pwsh -File tests/stability.ps1 -Set Development` |
 | Four compact founders with current jobs | `pwsh -File tests/stability.ps1 -Set Development -Founders 4` |
 | Twelve compact founders | `pwsh -File tests/stability.ps1 -Set Development -Founders 12` |
-| Family, housing, trait, characteristic, speed and wildlife checks | `pwsh -File tests/regression.ps1` |
+| World Settings, genetics, family, housing, trait, characteristic, speed and wildlife checks | `pwsh -File tests/regression.ps1` |
 | Include three sequential fresh stress and settled village processes | `pwsh -File tests/regression.ps1 -Benchmark` |
 | Check matching founders and compute per-seed changes | `node tests/compare.cjs <control-directory> <candidate-directory>` |
 
@@ -20,6 +21,8 @@ Pass the same founder count, family policy and layout to `-Set Sizes`, `-Set End
 Village jobs are enabled in normal gameplay and in the PowerShell runner. The Reference set uses the historical shared food slot automatically. Add `-LegacyWork` to reproduce earlier founder and housing experiments. `-Jobs` controls only how many simulations run in parallel. For direct EcosystemCheck scene invocations, pass `villageJobs=true` to use the new system. Construction snapshots include adult counts by primary job.
 
 The `JobSamples` array in each diagnostic JSON groups adult person-seconds by primary `Job` and claimed `Task`, including travel to the work site. A null task means no village claim at that sample. To measure specialization, divide seconds where job and task match by all claimed seconds excluding shared `Hauling`. Check hunger and construction times alongside this share.
+
+The [GA implementation plan](../docs/ga-implementation-plan.md) describes the four values of `-Genetics`. The default is `NonGA`. The reference set requires this mode. For direct scene runs pass `genetics=GA` and `villageJobs=true` to match the GA option in World Settings. Each diagnostic JSON records the selected mode in `Genetics`. The shared `CharacteristicVersion` identifies the seed streams used by all modes.
 
 ## Reading the data
 

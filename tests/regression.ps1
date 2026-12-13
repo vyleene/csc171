@@ -15,6 +15,11 @@ function Invoke-CheckScene($Scene, $Marker, $Label, $Options = @()) {
     }
     Get-Content $out | Write-Host
 }
+godot_console --headless --log-file "$dir/settings.log" --script res://tests/ga_settings_check.gd *> "$dir/settings.out"
+if ($LASTEXITCODE -or (Select-String 'ERROR:' "$dir/settings.out") -or
+    !(Select-String -SimpleMatch 'GA settings checks passed.' "$dir/settings.out")) {
+    throw "GA settings check failed. See $dir/settings.out"
+}
 Invoke-CheckScene StabilityChecks 'Stability checks passed.' stability
 Invoke-CheckScene AnimalWorldCheck 'Animal headless checks passed.' wildlife @('--simulation-only')
 if ($Benchmark) {

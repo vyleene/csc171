@@ -1,7 +1,7 @@
 extends ScrollContainer
 
 signal back_requested
-signal world_submitted(seed_text: String, size: Vector2i)
+signal world_submitted(seed_text: String, size: Vector2i, use_ga: bool)
 
 @onready var _seed: LineEdit = %Seed
 @onready var _seed_error: Label = %SeedError
@@ -14,8 +14,17 @@ func _ready() -> void:
 	%Back.pressed.connect(func() -> void: back_requested.emit())
 	%Randomize.pressed.connect(_randomize_seed)
 	%LoadWorld.pressed.connect(_submit)
+	%GA.toggled.connect(_update_trait_hint)
+	_update_trait_hint(%GA.button_pressed)
 	_seed.text_changed.connect(func(_value: String) -> void: _restore_seed_hint())
 	_seed.text_submitted.connect(func(_value: String) -> void: _submit())
+
+
+func _update_trait_hint(use_ga: bool) -> void:
+	%TraitHint.text = (
+		"Children inherit attributes and traits, with occasional mutations."
+		if use_ga else "Children roll their own attributes and traits."
+	)
 
 
 func focus_seed() -> void:
@@ -46,4 +55,4 @@ func _submit() -> void:
 		tiles = 128
 	elif _large.button_pressed:
 		tiles = 512
-	world_submitted.emit(seed_text, Vector2i(tiles, tiles))
+	world_submitted.emit(seed_text, Vector2i(tiles, tiles), %GA.button_pressed)
