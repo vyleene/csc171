@@ -34,3 +34,9 @@ mouse_filter = 2
 accessibility_name = "World generation in progress"
 show_percentage = false
 indeterminate = true
+
+[node name="Cancel" type="Button" parent="Card/Content"]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+text = "Cancel"

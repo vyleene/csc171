@@ -1,0 +1,216 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ui/world_navigation.gd" id="nav"]
+
+[node name="Navigation" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("nav")
+
+[node name="WorldInfo" type="Panel" parent="."]
+layout_mode = 1
+offset_left = 14.0
+offset_top = 14.0
+offset_right = 278.0
+offset_bottom = 90.0
+
+[node name="Clock" type="TextureRect" parent="WorldInfo"]
+layout_mode = 1
+offset_left = 14.0
+offset_top = 12.0
+offset_right = 36.0
+offset_bottom = 34.0
+expand_mode = 1
+mouse_filter = 2
+
+[node name="Year" type="Label" parent="WorldInfo"]
+layout_mode = 1
+offset_left = 44.0
+offset_top = 12.0
+offset_right = 151.0
+offset_bottom = 34.0
+text = "Year 1"
+theme_type_variation = &"Heading"
+
+[node name="Elapsed" type="Label" parent="WorldInfo"]
+layout_mode = 1
+offset_left = 149.0
+offset_top = 12.0
+offset_right = 250.0
+offset_bottom = 34.0
+text = "00:00:00"
+horizontal_alignment = 2
+
+[node name="Tree" type="TextureRect" parent="WorldInfo"]
+layout_mode = 1
+offset_left = 14.0
+offset_top = 40.0
+offset_right = 36.0
+offset_bottom = 62.0
+expand_mode = 1
+mouse_filter = 2
+
+[node name="Seed" type="Label" parent="WorldInfo"]
+layout_mode = 1
+offset_left = 44.0
+offset_top = 40.0
+offset_right = 174.0
+offset_bottom = 62.0
+text_overrun_behavior = 3
+
+[node name="Mode" type="Label" parent="WorldInfo"]
+layout_mode = 1
+offset_left = 177.0
+offset_top = 40.0
+offset_right = 250.0
+offset_bottom = 62.0
+horizontal_alignment = 2
+theme_override_colors/font_color = Color(0.54, 0.91, 0.67, 1)
+
+[node name="Out" type="Button" parent="."]
+layout_mode = 1
+offset_left = 14.0
+offset_top = 96.0
+offset_right = 62.0
+offset_bottom = 132.0
+mouse_default_cursor_shape = 2
+text = "-"
+tooltip_text = "Zoom out  (-)"
+accessibility_name = "Zoom out  (-)"
+
+[node name="Fit" type="Button" parent="."]
+layout_mode = 1
+offset_left = 68.0
+offset_top = 96.0
+offset_right = 182.0
+offset_bottom = 132.0
+mouse_default_cursor_shape = 2
+text = "Fit map"
+tooltip_text = "Return to the whole map  (Home)"
+accessibility_name = "Return to the whole map  (Home)"
+
+[node name="In" type="Button" parent="."]
+layout_mode = 1
+offset_left = 188.0
+offset_top = 96.0
+offset_right = 236.0
+offset_bottom = 132.0
+mouse_default_cursor_shape = 2
+text = "+"
+tooltip_text = "Zoom in  (+)"
+accessibility_name = "Zoom in  (+)"
+
+[node name="MapToggle" type="Button" parent="."]
+layout_mode = 1
+offset_left = 242.0
+offset_top = 96.0
+offset_right = 278.0
+offset_bottom = 132.0
+mouse_default_cursor_shape = 2
+text = ""
+tooltip_text = "Show or hide the minimap  (M)"
+accessibility_name = "Show or hide the minimap  (M)"
+toggle_mode = true
+icon_alignment = 1
+theme_override_constants/icon_max_width = 22
+
+[node name="Map" type="PanelContainer" parent="."]
+layout_mode = 1
+offset_left = 14.0
+offset_top = 138.0
+offset_right = 214.0
+offset_bottom = 338.0
+visible = false
+
+[node name="Terrain" type="TextureRect" parent="Map"]
+layout_mode = 2
+expand_mode = 1
+mouse_default_cursor_shape = 2
+tooltip_text = "Click or drag to move the camera\nGold dots mark people outdoors"
+
+[node name="Follow" type="Panel" parent="."]
+layout_mode = 1
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = -226.0
+offset_top = -94.0
+offset_right = 262.0
+offset_bottom = -14.0
+visible = false
+
+[node name="Portrait" type="TextureRect" parent="Follow"]
+layout_mode = 1
+offset_left = 52.0
+offset_top = 13.0
+offset_right = 94.0
+offset_bottom = 67.0
+expand_mode = 1
+stretch_mode = 5
+mouse_filter = 2
+
+[node name="Name" type="Label" parent="Follow"]
+layout_mode = 1
+offset_left = 104.0
+offset_top = 15.0
+offset_right = 299.0
+offset_bottom = 37.0
+theme_type_variation = &"Heading"
+text_overrun_behavior = 3
+mouse_filter = 1
+
+[node name="Action" type="Label" parent="Follow"]
+layout_mode = 1
+offset_left = 104.0
+offset_top = 42.0
+offset_right = 299.0
+offset_bottom = 64.0
+text_overrun_behavior = 3
+mouse_filter = 1
+
+[node name="Back" type="Button" parent="Follow"]
+layout_mode = 1
+offset_left = 12.0
+offset_top = 20.0
+offset_right = 46.0
+offset_bottom = 60.0
+mouse_default_cursor_shape = 2
+text = "<"
+tooltip_text = "Previous living human  ([)"
+accessibility_name = "Previous living human  ([)"
+
+[node name="Next" type="Button" parent="Follow"]
+layout_mode = 1
+offset_left = 306.0
+offset_top = 20.0
+offset_right = 340.0
+offset_bottom = 60.0
+mouse_default_cursor_shape = 2
+text = ">"
+tooltip_text = "Next living human  (])"
+accessibility_name = "Next living human  (])"
+
+[node name="Inspect" type="Button" parent="Follow"]
+layout_mode = 1
+offset_left = 347.0
+offset_top = 20.0
+offset_right = 435.0
+offset_bottom = 60.0
+mouse_default_cursor_shape = 2
+text = "Profile"
+tooltip_text = "Inspect this human  (I)"
+accessibility_name = "Inspect this human  (I)"
+
+[node name="Stop" type="Button" parent="Follow"]
+layout_mode = 1
+offset_left = 442.0
+offset_top = 20.0
+offset_right = 476.0
+offset_bottom = 60.0
+mouse_default_cursor_shape = 2
+text = "X"
+tooltip_text = "Stop following  (Esc)"
+accessibility_name = "Stop following  (Esc)"

@@ -34,6 +34,28 @@ public sealed partial class WorldHumans : RefCounted
     private int[] _renderPoses = [];
 
     public bool IsGeneticAlgorithmEnabled() => _environment.Families.Mode == GeneticMode.GA;
+    public double SimulationSeconds() => _environment.Time;
+    public int WorldYear() => 1 + (int)(_environment.Time / HumanLife.SecondsPerYear);
+
+    // Family indices are stable even when people die or leave the renderer indoors.
+    public Vector2 HumanPosition(int index) =>
+        (uint)index < _environment.Humans.Count && _environment.Humans[index].Death == HumanDeath.None
+            ? _environment.Humans[index].Motion.Position : Vector2.Inf;
+
+    public int NextLivingHuman(int index, int direction)
+    {
+        var people = _environment.Humans;
+        int step = direction < 0 ? -1 : 1;
+        if ((uint)index >= people.Count)
+            index = step > 0 ? -1 : 0;
+        for (int i = 0; i < people.Count; i++)
+        {
+            index = (index + step + people.Count) % people.Count;
+            if (people[index].Death == HumanDeath.None)
+                return index;
+        }
+        return -1;
+    }
 
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
         PopulationLedger ledger, int founderCount, bool legacyHousing, FamilyPolicy policy, bool groupFounders,
@@ -354,6 +376,7 @@ public sealed partial class WorldHumans : RefCounted
             ["portrait"] = Portrait(human),
             ["stage"] = stage.ToString(),
             ["age"] = (int)(human.Life.Age / HumanLife.SecondsPerYear),
+            ["indoors"] = human.IsIndoors,
             ["is_leader"] = human.Village?.Leader == human,
             ["leader_id"] = human.Village?.Leader?.PopulationId ?? 0,
             ["leader_name"] = human.Village?.Leader?.Name.Full ?? "",

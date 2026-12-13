@@ -12,13 +12,23 @@ const Spawn = preload("res://world/entities/rendering/spawn_effect.gd")
 var _generator := Thread.new()
 var _seen_humans: Dictionary[int, bool] = {}
 var _pointer := Pointer.new()
+var save_path := ProjectSettings.globalize_path("user://world.kinfield")
+var _save: Dictionary = {}
+var _cancelled := false
 
 
 func _ready() -> void:
 	super._ready()
 	_renderer.hide()
 	_setup.world_requested.connect(_load_world)
+	_setup.continue_requested.connect(_continue_game)
+	_setup.cancel_requested.connect(_cancel_restore)
+	_hud.game_menu.save_requested.connect(_save_game)
+	_hud.game_menu.title_requested.connect(_return_to_title)
 	_hud.speed_requested.connect(_set_simulation_speed)
+	_save = _world.ReadSave(save_path)
+	var invalid := _save.is_empty() and FileAccess.file_exists(save_path)
+	_setup.show_title(_save, "Save unreadable or incompatible." if invalid else "")
 	_pointer.name = "WorldPointer"
 	_pointer.bind(self, _hud)
 	_hud.add_child(_pointer)
@@ -40,13 +50,40 @@ func _on_spawn(sprite: Node) -> void:
 		Spawn.start.call_deferred(sprite)
 
 
-func _load_world(seed_text: String, size: Vector2i, use_ga: bool) -> void:
+func _save_game(leave: bool) -> void:
+	var saved := _world.SaveGame(save_path, _camera.position, _camera.zoom.x,
+		_hud._running_speed, _hud.menu_was_paused, _hud.navigation.following_index)
+	if saved and leave:
+		_return_to_title()
+	else:
+		_hud.game_menu.saved(saved)
+
+
+func _return_to_title() -> void:
+	# Recreate the scene so no old camera, timers or render nodes enter the next world.
+	if get_tree().reload_current_scene() != OK:
+		push_error("Could not return to the main menu.")
+
+
+func _continue_game() -> void:
+	_cancelled = false
+	_load_world(_save.seed, Vector2i(_save.size, _save.size), _save.ga, true)
+
+
+func _cancel_restore() -> void:
+	_cancelled = true
+	_world.CancelRestore()
+
+
+func _load_world(seed_text: String, size: Vector2i, use_ga: bool, restoring := false) -> void:
 	# The generator owns the world data until it finishes. Scene and GPU
 	# resources (including the overview texture) stay on the main thread.
 	var bounds: Rect2i
-	var generate := _world.GenerateWithGenetics.bind(seed_text, size, use_ga)
+	var generate := _world.RestoreGame if restoring else _world.GenerateWithGenetics.bind(seed_text, size, use_ga)
 	if _generator.start(generate) == OK:
 		while _generator.is_alive():
+			if restoring:
+				_setup.show_progress(_world.RestoreProgress())
 			await get_tree().process_frame
 		bounds = _generator.wait_to_finish()
 	else:
@@ -55,13 +92,24 @@ func _load_world(seed_text: String, size: Vector2i, use_ga: bool) -> void:
 		await get_tree().process_frame
 		bounds = generate.call()
 
-	var animate := not DisplayServer.accessibility_should_reduce_animation()
+	if restoring:
+		_setup.finish_restore()
+		if _cancelled or not bounds.has_area():
+			_save = _world.ReadSave(save_path)
+			_setup.show_title(_save, "" if _cancelled else "Could not restore this world. Your save is unchanged.")
+			return
+	_hud.game_menu.needs_overwrite = not restoring and FileAccess.file_exists(save_path)
+	var animate := not restoring and not DisplayServer.accessibility_should_reduce_animation()
 	_renderer.show()
 	_seen_humans.clear()
 	_present_world(bounds)
+	set_physics_process(false)
 	if animate:
-		set_physics_process(false)
 		_set_intro_zoom(1.24)
+	elif restoring:
+		_camera.position = _save.camera
+		_camera.zoom = Vector2.ONE * _save.zoom
+		_constrain_camera()
 
 	# The overview is ready now, but the camera view and ocean are set on the
 	# next process pass. Leave the loading screen up through that pass.
@@ -69,6 +117,12 @@ func _load_world(seed_text: String, size: Vector2i, use_ga: bool) -> void:
 	await get_tree().process_frame
 	_hud.populate(_world.GetPlacementOptions())
 	_hud.bind_population(_world)
+	_hud.navigation.bind(self, seed_text)
+	if restoring:
+		_hud.navigation.follow(_save.following)
+		_camera.zoom = Vector2.ONE * _save.zoom
+		_constrain_camera()
+		_hud.restore_playback(_save.speed, _save.paused)
 	if animate:
 		_veil.modulate.a = 0.0
 		_veil.show()
@@ -82,9 +136,9 @@ func _load_world(seed_text: String, size: Vector2i, use_ga: bool) -> void:
 		reveal.tween_method(_set_intro_zoom, 1.24, 1.0, 1.05)
 		await reveal.finished
 		_veil.hide()
-		set_physics_process(_simulation_speed > 0)
 		_hud.modulate.a = 0.0
 		create_tween().tween_property(_hud, "modulate:a", 1.0, 0.28)
+	set_physics_process(_simulation_speed > 0)
 	_hud.show()
 
 
@@ -94,16 +148,16 @@ func _set_intro_zoom(factor: float) -> void:
 
 
 func pick_radius() -> float:
-	return clampf(6.0 / (TILE_SIZE * _camera.zoom.x), 0.5, 1.5)
+	return clampf(6.0 / (TILE_SIZE * _camera.zoom.x), 0.5, 4.5)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _hud.visible:
+	if _hud.game_menu.visible or (not _hud.visible and not _hud.clean_view):
 		return
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+		_hud.navigation.stop_following()
 	if _hud.has_selection():
-		if event.is_action_pressed(&"ui_cancel") or (
-			event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT
-		):
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 			_hud.clear_selection()
 			get_viewport().set_input_as_handled()
 			return
@@ -114,16 +168,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event is InputEventMouseMotion and not (event.button_mask & MOUSE_BUTTON_MASK_MIDDLE):
 			return
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+	elif not _hud.clean_view and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		var point: Vector2 = get_canvas_transform().affine_inverse() * event.position / TILE_SIZE
 		_hud.show_traits(_humans.InspectNearby(point, pick_radius()))
 		get_viewport().set_input_as_handled()
 		return
-	elif event.is_action_pressed(&"ui_cancel"):
-		_hud.show_traits({})
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_hud.navigation.stop_following()
 	super._unhandled_input(event)
 
 
 func _exit_tree() -> void:
 	if _generator.is_started():
+		_world.CancelRestore()
 		_generator.wait_to_finish()

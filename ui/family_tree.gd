@@ -138,13 +138,15 @@ func _branch(preserve_scroll := false) -> void:
 	generations.sort()
 	var top := 58 if _person.parents.is_empty() else 14
 	var content_height := top + ROW_HEIGHT * rows.size() + 12
-	var height := clampi(content_height + (20 if widest > 3 else 0), 430 if expanded else 0, 550)
+	# The wide view shares the screen with the playback controls along the bottom.
+	var max_height := mini(550, int(get_parent_area_size().y) - 248) if expanded else 550
+	var height := clampi(content_height + (20 if widest > 3 else 0), 430 if expanded else 0, max_height)
 	$Branch.size.y = height
 	for button in [$Previous, $Next, $Latest, $Profile]:
 		button.position.y = height + 72
 	offset_left = -492 if expanded else -246
 	offset_right = -offset_left
-	offset_top = -floorf((height + 118) / 2.0)
+	offset_top = -floorf((height + 118) / 2.0) - (46 if expanded else 0)
 	offset_bottom = offset_top + height + 118
 	if expanded:
 		var mode := "GA" if _humans.IsGeneticAlgorithmEnabled() else "Non-GA"

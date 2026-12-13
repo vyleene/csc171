@@ -58,6 +58,7 @@ public sealed partial class WorldChunks : RefCounted
         _animals = animals;
         _humans = humans;
         Population = population;
+        ResetHistory(seed, size, mode == GeneticMode.GA);
         return terrain.Grid.Bounds;
     }
 
@@ -70,6 +71,9 @@ public sealed partial class WorldChunks : RefCounted
 
     public void AdvanceSimulation(double delta)
     {
+        if (_steps.Count == 0 || _steps[^1].Delta != delta)
+            _steps.Add(new(_tick, delta));
+        _tick++;
         _vegetation.AdvanceTreeFalls(delta);
         _humans.Advance(delta);
         _animals.Advance(delta);
@@ -180,10 +184,12 @@ public sealed partial class WorldChunks : RefCounted
     {
         if (_terrain == null || !_terrain.Grid.Bounds.HasPoint(tile))
             return false;
-        if (id == HumanPlacementId)
-            return _humans.TryPlace(tile);
-        return EntityProfiles.TryGet((AnimalSpecies)id, out var profile) && profile.Art != null
-            && _animals.TryPlace(profile, tile, _humans.IsOccupied(tile));
+        bool placed = id == HumanPlacementId ? _humans.TryPlace(tile)
+            : EntityProfiles.TryGet((AnimalSpecies)id, out var profile) && profile.Art != null
+                && _animals.TryPlace(profile, tile, _humans.IsOccupied(tile));
+        if (placed)
+            _placements.Add(new(_tick, id, tile.X, tile.Y));
+        return placed;
     }
 
     public Godot.Collections.Dictionary BuildChunk(Vector2I chunk) => BuildChunkData(chunk, fullDetail: true);

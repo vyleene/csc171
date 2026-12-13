@@ -14,6 +14,28 @@ Kinfield is a WorldBox-inspired civilization simulator in development, built wit
 - **Reuse a world:** The same seed and size reproduce the same terrain. Each map has one main landmass with coves, bays, and gulfs, sometimes with a nearby islet or a sandy connection to a smaller landform.
 - **Inspect the terrain:** Scroll over the map to zoom toward the pointer. Left- or middle-drag to pan when zoomed in. At a distance, the map uses a lightweight overview; zoom in to see individual plants, resources, and animated water.
 
+### Save and continue
+
+Open **Menu** in the lower left to pause the world. **Save game** updates one local save at `user://world.kinfield`. **Main menu** lets you save and return, leave without saving, or go back. Save before closing the game.
+
+On the title screen, **Continue** restores your world, camera, followed person and playback settings. **New world** opens World Settings. Starting a new world keeps the previous save until you confirm replacing it.
+
+Saves record the seed, map size, trait system, simulation steps and successful placements. Continue replays these steps in the background and verifies the population history. Older worlds take longer to restore. Cancelling leaves the save intact. Future changes to simulation rules may make older saves incompatible.
+
+### World controls
+
+Press **F1** or choose **Menu → Controls** for the in-game guide. The upper left shows the world year, elapsed simulation time, seed and trait system. Hover there for the full seed and map size. Gold dots on the overview and minimap mark people outdoors.
+
+| Control | Action |
+| --- | --- |
+| **Space**, **1**, **2**, **4** | Pause or resume at the previous speed, or run at 1×, 2× or 4×. |
+| **WASD**, **+**, **−**, **Home** | Pan, zoom or fit the whole map. |
+| **M** | Toggle the minimap. Click or drag on it to move the camera. |
+| **G**, **[**, **]** | Find and follow a living human, or cycle through people. Pan to stop following. |
+| **I**, **F**, **C** | Inspect the person being followed, open the family tree or open the population ledger. |
+| **P** | Choose a species, then click the marked tile or perch to place it. Middle-drag to pan while placing. Right-click or press **Esc** to choose again. |
+| **H**, **Esc** | **H** toggles the HUD. **Esc** restores the HUD, cancels a tool, closes a panel or stops following. With none of those active, it opens the game menu. |
+
 ### World pipeline
 
 Seed → Terrain → Regions → Chunks → Render

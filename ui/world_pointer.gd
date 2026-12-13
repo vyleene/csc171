@@ -21,6 +21,7 @@ var _last_mouse := Vector2.INF
 func bind(world, hud) -> void:
 	_world = world
 	_hud = hud
+	scale = Vector2.ONE / hud.scale
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
@@ -44,6 +45,8 @@ func try_place(mouse: Vector2) -> bool:
 	if not _pinned or not _caption.is_empty():
 		return false
 	var placed: bool = _world._world.TryPlaceEntity(_tool, _target_tile)
+	if placed:
+		_hud.record_placement()
 	_update_target(mouse)
 	return placed
 
@@ -67,14 +70,13 @@ func _update_target(mouse: Vector2) -> void:
 		var available: bool = _world._world.CanPlaceEntity(_tool, _target_tile)
 		_color = Color("92ff88") if available else Color("ff7161")
 		_caption = "" if available else _blocked_reason
-		_hud.placement_feedback(_caption.is_empty(), _caption)
 	else:
 		_pinned = false
 		var human: String = _world._humans.HumanNameAt(point, _world.pick_radius())
 		if human.is_empty():
 			_clear()
 			return
-		_point = mouse
+		_point = canvas * (_world._humans.HoverHuman(point, _world.pick_radius()) * _world.TILE_SIZE)
 		_color = Color("ffdf66")
 		_caption = human + "  /  Right-click to inspect"
 		_cursor(true)

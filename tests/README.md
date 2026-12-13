@@ -13,7 +13,7 @@ Run from the project root in PowerShell 7.2 or later. Use Godot 4.7.2 .NET with 
 | Eight compact founders (gameplay default) | `pwsh -File tests/stability.ps1 -Set Development` |
 | Four compact founders with current jobs | `pwsh -File tests/stability.ps1 -Set Development -Founders 4` |
 | Twelve compact founders | `pwsh -File tests/stability.ps1 -Set Development -Founders 12` |
-| World Settings, family tree HUD, genetics, family, housing, trait, characteristic, speed and wildlife checks | `pwsh -File tests/regression.ps1` |
+| World Settings, HUD controls and navigation, saving and continuing, family tree, genetics, family, housing, trait, characteristic, speed and wildlife checks | `pwsh -File tests/regression.ps1` |
 | Include three sequential fresh stress and settled village processes | `pwsh -File tests/regression.ps1 -Benchmark` |
 | Check matching founders and compute per-seed changes | `node tests/compare.cjs <control-directory> <candidate-directory>` |
 

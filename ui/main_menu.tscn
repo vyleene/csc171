@@ -37,6 +37,26 @@ custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 mouse_filter = 2
 
+[node name="Continue" type="Button" parent="TitleArea/Content"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(236, 60)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_type_variation = &"PrimaryButton"
+theme_override_font_sizes/font_size = 24
+text = "Continue"
+script = ExtResource("2")
+
+[node name="SaveInfo" type="Label" parent="TitleArea/Content"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+text_overrun_behavior = 3
+
 [node name="Play" type="Button" parent="TitleArea/Content"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(236, 60)

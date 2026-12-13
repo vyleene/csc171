@@ -9,6 +9,9 @@
 [ext_resource type="PackedScene" path="res://ui/human_profile.tscn" id="profile"]
 [ext_resource type="PackedScene" path="res://ui/family_tree.tscn" id="family"]
 
+[ext_resource type="PackedScene" path="res://ui/world_navigation.tscn" id="nav"]
+[ext_resource type="PackedScene" path="res://ui/game_menu.tscn" id="menu"]
+
 [node name="WorldHUD" type="Control"]
 layout_mode = 3
 anchors_preset = 15
@@ -20,6 +23,9 @@ mouse_filter = 2
 texture_filter = 1
 theme = ExtResource("2")
 script = ExtResource("1")
+
+[node name="Navigation" parent="." instance=ExtResource("nav")]
+layout_mode = 1
 
 [node name="Census" type="Panel" parent="."]
 layout_mode = 1
@@ -96,14 +102,28 @@ theme_type_variation = &"Heading"
 layout_mode = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -415.0
-offset_right = -246.0
-offset_top = 42.0
-offset_bottom = 78.0
+offset_left = -168.0
+offset_right = -12.0
+offset_top = 98.0
+offset_bottom = 134.0
 mouse_default_cursor_shape = 2
-tooltip_text = "Explore parents, children and family traits"
+tooltip_text = "Explore the family tree  (F)"
 text = "Family tree"
 theme_override_constants/icon_max_width = 22
+
+[node name="Find" type="Button" parent="."]
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -276.0
+offset_top = 98.0
+offset_right = -174.0
+offset_bottom = 134.0
+mouse_default_cursor_shape = 2
+text = "Find"
+tooltip_text = "Find and follow a living human  (G)"
+theme_override_constants/icon_max_width = 22
+
 
 [node name="SpeedDock" type="Panel" parent="."]
 layout_mode = 1
@@ -111,8 +131,8 @@ anchor_left = 1
 anchor_right = 1
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = -244.0
-offset_top = -64.0
+offset_left = -252.0
+offset_top = -68.0
 offset_right = -12.0
 offset_bottom = -12.0
 
@@ -120,18 +140,18 @@ offset_bottom = -12.0
 layout_mode = 1
 offset_left = 0.0
 offset_top = -40.0
-offset_right = 232.0
+offset_right = 240.0
 offset_bottom = 12.0
 mouse_default_cursor_shape = 2
 theme_type_variation = &"Bare"
-tooltip_text = "Pause or resume"
+tooltip_text = "Pause or resume  (Space)"
 accessibility_name = "Pause or resume"
 
 [node name="Landscape" type="TextureRect" parent="SpeedDock/Valley"]
 layout_mode = 1
 offset_left = 0.0
 offset_top = 0.0
-offset_right = 232.0
+offset_right = 240.0
 offset_bottom = 54.0
 mouse_filter = 2
 expand_mode = 1
@@ -153,40 +173,59 @@ text = "RUNNING  1x"
 layout_mode = 1
 offset_left = 8.0
 offset_top = 10.0
-offset_right = 224.0
-offset_bottom = 44.0
+offset_right = 232.0
+offset_bottom = 46.0
 alignment = 1
 theme_override_constants/separation = 4
 
-[node name="Guide" type="Panel" parent="."]
+[node name="Guide" type="PanelContainer" parent="."]
 visible = false
 layout_mode = 1
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -185.0
-offset_right = 352.0
-offset_bottom = -16.0
-
-[node name="Meadows" type="GridContainer" parent="Guide"]
-layout_mode = 1
 offset_left = 14.0
-offset_top = 20.0
-offset_right = 162.0
-offset_bottom = 156.0
-columns = 3
-theme_override_constants/h_separation = 5
-theme_override_constants/v_separation = 2
+offset_top = -500.0
+offset_right = 484.0
+offset_bottom = -80.0
+grow_vertical = 0
 
-[node name="Wilds" type="GridContainer" parent="Guide"]
-layout_mode = 1
-offset_left = 174.0
-offset_top = 20.0
-offset_right = 322.0
-offset_bottom = 156.0
+[node name="Contents" type="VBoxContainer" parent="Guide"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Header" type="HBoxContainer" parent="Guide/Contents"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Guide/Contents/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Heading"
+text = "Choose who to place"
+
+[node name="Change" type="Button" parent="Guide/Contents/Header"]
+visible = false
+layout_mode = 2
+text = "Change"
+tooltip_text = "Choose another species"
+mouse_default_cursor_shape = 2
+
+[node name="Close" type="Button" parent="Guide/Contents/Header"]
+layout_mode = 2
+custom_minimum_size = Vector2(32, 32)
+text = "X"
+tooltip_text = "Close placement tray  (P)"
+accessibility_name = "Close placement tray"
+mouse_default_cursor_shape = 2
+
+[node name="Species" type="GridContainer" parent="Guide/Contents"]
+layout_mode = 2
 columns = 3
 theme_override_constants/h_separation = 5
-theme_override_constants/v_separation = 2
+theme_override_constants/v_separation = 5
+
+[node name="Hint" type="Label" parent="Guide/Contents"]
+layout_mode = 2
+text = "Select a portrait, then click the map."
 
 [node name="GuideToggle" type="Button" parent="."]
 layout_mode = 1
@@ -200,7 +239,7 @@ mouse_default_cursor_shape = 2
 theme_type_variation = &"Bare"
 toggle_mode = true
 accessibility_name = "Toggle placement tray"
-tooltip_text = "Show or hide placement tray"
+tooltip_text = "Show or hide placement tray  (P)"
 
 [node name="Landscape" type="TextureRect" parent="GuideToggle"]
 layout_mode = 1
@@ -224,20 +263,63 @@ vertical_alignment = 1
 theme_type_variation = &"Sign"
 text = "PLACE  +"
 
-[node name="Hint" type="PanelContainer" parent="."]
+
+[node name="MenuButton" type="Button" parent="."]
+layout_mode = 1
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 272.0
+offset_top = -62.0
+offset_right = 400.0
+offset_bottom = -24.0
+mouse_default_cursor_shape = 2
+text = "Menu"
+tooltip_text = "Pause, save, view controls or return to the main menu  (Esc)"
+theme_override_constants/icon_max_width = 20
+
+[node name="GameMenu" parent="." instance=ExtResource("menu")]
+visible = false
+layout_mode = 1
+
+[node name="Help" type="PanelContainer" parent="."]
 layout_mode = 1
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -210.0
-offset_top = 20.0
-offset_right = 210.0
-offset_bottom = 68.0
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = -294.0
+offset_top = -215.0
+offset_right = 294.0
+offset_bottom = 215.0
 visible = false
-grow_horizontal = 2
+grow_vertical = 2
 
-[node name="Message" type="Label" parent="Hint"]
+[node name="Contents" type="VBoxContainer" parent="Help"]
 layout_mode = 2
-horizontal_alignment = 1
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Help/Contents"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Help/Contents/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Heading"
+text = "World controls"
+
+[node name="Close" type="Button" parent="Help/Contents/Header"]
+layout_mode = 2
+custom_minimum_size = Vector2(34, 34)
+text = "X"
+mouse_default_cursor_shape = 2
+tooltip_text = "Close controls  (Esc)"
+accessibility_name = "Close controls"
+
+[node name="Keys" type="GridContainer" parent="Help/Contents"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 22
+theme_override_constants/v_separation = 9
 
 [node name="PopulationPanel" type="PanelContainer" parent="."]
 visible = false
@@ -246,19 +328,31 @@ anchor_left = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = -534.0
-offset_top = 100.0
+offset_top = 140.0
 offset_right = -12.0
-offset_bottom = -110.0
+offset_bottom = -112.0
 grow_horizontal = 0
 
 [node name="Contents" type="VBoxContainer" parent="PopulationPanel"]
 layout_mode = 2
 theme_override_constants/separation = 7
 
-[node name="Title" type="Label" parent="PopulationPanel/Contents"]
+[node name="Header" type="HBoxContainer" parent="PopulationPanel/Contents"]
 layout_mode = 2
+
+[node name="Title" type="Label" parent="PopulationPanel/Contents/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_type_variation = &"Heading"
 text = "Population ledger"
+
+[node name="Close" type="Button" parent="PopulationPanel/Contents/Header"]
+layout_mode = 2
+custom_minimum_size = Vector2(32, 32)
+text = "X"
+mouse_default_cursor_shape = 2
+tooltip_text = "Close ledger  (Esc)"
+accessibility_name = "Close population ledger"
 
 [node name="PopulationTable" type="Tree" parent="PopulationPanel/Contents"]
 layout_mode = 2

@@ -1,10 +1,12 @@
 extends PanelContainer
 
 signal family_requested(index: int)
+signal follow_requested(index: int)
 
 const Art = preload("res://ui/hud_art.gd")
 const Transition = preload("res://ui/hud_transition.gd")
 const Icon = Art.Icon
+const SCORE_BAR_WIDTH := 80
 const SCORE_HINTS := {
 	"Curiosity": "Encourages exploration and foraging.",
 	"Endurance": "Reduces fatigue from travel and exertion.",
@@ -106,6 +108,7 @@ func _ready() -> void:
 	_info.get_node("Age").mouse_filter = Control.MOUSE_FILTER_PASS
 	_info.get_node("Line/Close").pressed.connect(display.bind({}))
 	_info.get_node("Line/Family").pressed.connect(func() -> void: family_requested.emit(inspected_index))
+	_info.get_node("Line/Follow").pressed.connect(func() -> void: follow_requested.emit(inspected_index))
 	for tab: Button in $Contents/Tabs.get_children():
 		tab.pressed.connect(_select_tab.bind(tab.get_index()))
 		tab.pressed.connect(_spark.bind(tab))
@@ -158,6 +161,7 @@ func display(person: Dictionary) -> void:
 	for key in person.traits:
 		var entry: Dictionary = person.traits[key]
 		var badge := Button.new()
+		badge.custom_minimum_size.y = 42
 		badge.toggle_mode = true
 		badge.button_group = _badges
 		badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -172,13 +176,13 @@ func display(person: Dictionary) -> void:
 		if key == "Second Chance":
 			_second_chance = badge
 		badge.add_theme_color_override("font_color", Color(TRAIT_COLORS[entry.rarity]))
-		badge.tooltip_text = "%s / %s" % [entry.rarity, entry.effect]
+		# The HUD bitmap font has a hyphen but no Unicode minus glyph.
+		badge.tooltip_text = "%s / %s" % [entry.rarity, entry.effect.replace("−", "-")]
 		named.add_child(badge)
 		if _selected_badge == null:
 			badge.button_pressed = true
 			_describe(badge)
 	$Contents/Tabs/Traits.text = "Traits (%d)" % person.traits.size()
-	scroll.custom_minimum_size.y = minf(named.get_combined_minimum_size().y, 190.0)
 	scroll.scroll_vertical = 0
 	_update_vitals(person.vitals)
 	_fill_scores($Contents/Rows, person.scores, false)
@@ -222,8 +226,10 @@ func _update_vitals(data: Dictionary) -> void:
 	_vitals.get_node("HP/Bar").value = 100.0 * data.hp / _maximum
 	_vitals.get_node("HP/Bar").tooltip_text = "Health"
 	_vitals.get_node("Food/Bar").value = 100.0 * data.satiety
+	_vitals.get_node("Food/Value").text = "%d%%" % roundi(data.satiety * 100)
 	_vitals.get_node("Food/Bar").tooltip_text = "Fullness %d%%" % roundi(data.satiety * 100)
 	_vitals.get_node("Energy/Bar").value = 100.0 * data.energy
+	_vitals.get_node("Energy/Value").text = "%d%%" % roundi(data.energy * 100)
 	_vitals.get_node("Energy/Bar").tooltip_text = "Energy %d%%" % roundi(data.energy * 100)
 
 
@@ -239,15 +245,15 @@ func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool) -> voi
 		title.mouse_filter = Control.MOUSE_FILTER_PASS
 		rows.add_child(title)
 		var value := Label.new()
-		value.custom_minimum_size.x = 74
+		value.custom_minimum_size.x = SCORE_BAR_WIDTH + 44
 		if learned:
 			_skill_labels[trait_name] = value
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		var color := Color("8ae7ab") if learned else Color("ffcf65")
 		value.add_theme_color_override("font_color", color)
 		var track := ColorRect.new()
-		track.position = Vector2(0, 7)
-		track.size = Vector2(36, 6)
+		track.position = Vector2(0, 6)
+		track.size = Vector2(SCORE_BAR_WIDTH, 8)
 		track.color = Color("15132b")
 		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		value.add_child(track)
@@ -263,4 +269,4 @@ func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool) -> voi
 
 func _set_score(label: Label, score: int) -> void:
 	label.text = str(score)
-	label.get_node("Fill").size = Vector2(roundi(score * 0.36), 6)
+	label.get_node("Fill").size = Vector2(roundi(score * SCORE_BAR_WIDTH / 100.0), 8)

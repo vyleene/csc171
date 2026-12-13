@@ -22,6 +22,16 @@ if ($LASTEXITCODE -or (Select-String 'ERROR:' "$dir/settings.out") -or
     !(Select-String -SimpleMatch 'GA settings checks passed.' "$dir/settings.out")) {
     throw "GA settings check failed. See $dir/settings.out"
 }
+godot_console --headless --log-file "$dir/hud.log" --quit-after 90 --script res://tests/world_hud_check.gd *> "$dir/hud.out"
+if ($LASTEXITCODE -or (Select-String 'ERROR:' "$dir/hud.out") -or
+    !(Select-String -SimpleMatch 'World HUD checks passed.' "$dir/hud.out")) {
+    throw "World HUD check failed. See $dir/hud.out"
+}
+godot_console --headless --log-file "$dir/save.log" --quit-after 3600 --script res://tests/save_game_check.gd *> "$dir/save.out"
+if ($LASTEXITCODE -or (Select-String 'ERROR:' "$dir/save.out") -or
+    !(Select-String -SimpleMatch 'Save and menu checks passed.' "$dir/save.out")) {
+    throw "Save and menu check failed. See $dir/save.out"
+}
 godot_console --headless --log-file "$dir/tree.log" --quit-after 60 --script res://tests/family_tree_check.gd *> "$dir/tree.out"
 if ($LASTEXITCODE -or (Select-String 'ERROR:' "$dir/tree.out") -or
     !(Select-String -SimpleMatch 'Family tree checks passed.' "$dir/tree.out")) {

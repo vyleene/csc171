@@ -12,30 +12,31 @@ bg_color = Color(0.07, 0.06, 0.14, 1)
 bg_color = Color(1, 1, 1, 1)
 
 [node name="Traits" type="PanelContainer"]
-custom_minimum_size = Vector2(528, 0)
+custom_minimum_size = Vector2(680, 448)
 script = ExtResource("script")
 
 [node name="Contents" type="VBoxContainer" parent="."]
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 12
 
 [node name="Header" type="HBoxContainer" parent="Contents"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 14
 
 [node name="Portrait" type="TextureRect" parent="Contents/Header"]
 layout_mode = 2
-custom_minimum_size = Vector2(78, 84)
+custom_minimum_size = Vector2(104, 112)
 expand_mode = 1
 stretch_mode = 5
 
 [node name="Info" type="VBoxContainer" parent="Contents/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 1
+theme_override_constants/separation = 5
 
 [node name="Line" type="HBoxContainer" parent="Contents/Header/Info"]
 layout_mode = 2
+theme_override_constants/separation = 8
 
 
 [node name="Title" type="Label" parent="Contents/Header/Info/Line"]
@@ -43,8 +44,16 @@ layout_mode = 2
 theme_type_variation = &"Heading"
 size_flags_horizontal = 3
 
+[node name="Follow" type="Button" parent="Contents/Header/Info/Line"]
+layout_mode = 2
+custom_minimum_size = Vector2(84, 36)
+text = "Follow"
+mouse_default_cursor_shape = 2
+tooltip_text = "Close profile and follow on the map"
+
 [node name="Family" type="Button" parent="Contents/Header/Info/Line"]
 layout_mode = 2
+custom_minimum_size = Vector2(128, 36)
 text = "Family tree"
 mouse_default_cursor_shape = 2
 tooltip_text = "View parents, children and inherited traits"
@@ -52,7 +61,7 @@ tooltip_text = "View parents, children and inherited traits"
 [node name="Close" type="Button" parent="Contents/Header/Info/Line"]
 layout_mode = 2
 text = "X"
-custom_minimum_size = Vector2(28, 28)
+custom_minimum_size = Vector2(36, 36)
 tooltip_text = "Close (Esc)"
 accessibility_name = "Close profile"
 mouse_default_cursor_shape = 2
@@ -74,12 +83,12 @@ text_overrun_behavior = 3
 
 [node name="Vitals" type="HBoxContainer" parent="Contents"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 18
 
 [node name="HP" type="HBoxContainer" parent="Contents/Vitals"]
 layout_mode = 2
 size_flags_horizontal = 3
-size_flags_stretch_ratio = 2.4
+size_flags_stretch_ratio = 1.35
 
 [node name="Icon" type="TextureRect" parent="Contents/Vitals/HP"]
 layout_mode = 2
@@ -122,6 +131,11 @@ step = 0.01
 theme_override_styles/background = SubResource("track")
 theme_override_styles/fill = SubResource("fill")
 
+[node name="Value" type="Label" parent="Contents/Vitals/Food"]
+layout_mode = 2
+custom_minimum_size = Vector2(46, 0)
+horizontal_alignment = 2
+
 [node name="Energy" type="HBoxContainer" parent="Contents/Vitals"]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -143,8 +157,15 @@ step = 0.01
 theme_override_styles/background = SubResource("track")
 theme_override_styles/fill = SubResource("fill")
 
+[node name="Value" type="Label" parent="Contents/Vitals/Energy"]
+layout_mode = 2
+custom_minimum_size = Vector2(46, 0)
+horizontal_alignment = 2
+
 [node name="Tabs" type="HBoxContainer" parent="Contents"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 38)
+theme_override_constants/separation = 8
 
 
 [node name="Traits" type="Button" parent="Contents/Tabs"]
@@ -174,20 +195,22 @@ text = "Skills"
 
 [node name="TraitScroll" type="ScrollContainer" parent="Contents"]
 layout_mode = 2
+size_flags_vertical = 3
 horizontal_scroll_mode = 0
 follow_focus = true
 
 [node name="Named" type="GridContainer" parent="Contents/TraitScroll"]
 columns = 2
 theme_override_constants/h_separation = 8
-theme_override_constants/v_separation = 5
+theme_override_constants/v_separation = 6
 layout_mode = 2
 size_flags_horizontal = 3
 
 
 [node name="Detail" type="Label" parent="Contents"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 62)
+custom_minimum_size = Vector2(0, 66)
+vertical_alignment = 1
 autowrap_mode = 2
 theme_type_variation = &"Sign"
 
@@ -195,15 +218,15 @@ theme_type_variation = &"Sign"
 layout_mode = 2
 visible = false
 columns = 4
-theme_override_constants/h_separation = 12
-theme_override_constants/v_separation = 9
+theme_override_constants/h_separation = 22
+theme_override_constants/v_separation = 16
 
 [node name="Skills" type="GridContainer" parent="Contents"]
 layout_mode = 2
 visible = false
 columns = 4
-theme_override_constants/h_separation = 12
-theme_override_constants/v_separation = 9
+theme_override_constants/h_separation = 22
+theme_override_constants/v_separation = 16
 
 [node name="SkillRefresh" type="Timer" parent="."]
 wait_time = 0.5

@@ -17,6 +17,10 @@ const TRAVEL_RATE := [1.0, 1.4, 0.75]
 var _sprites: Dictionary[int, HumanSprite] = {}
 var _art: Dictionary[int, HumanArt] = {}
 var _tile_size := 0.0
+var _focused_id := -1
+# Reuse the current render snapshot for map markers. Only the first count entries are live.
+var positions := PackedVector2Array()
+var count := 0
 
 
 class HumanSprite extends AnimatedSprite2D:
@@ -61,6 +65,9 @@ class HumanArt:
 
 
 func clear() -> void:
+	_focused_id = -1
+	count = 0
+	positions = PackedVector2Array()
 	# A new generation can reuse local IDs, but never the previous world's nodes.
 	for sprite in _sprites.values():
 		remove_child(sprite)
@@ -68,13 +75,22 @@ func clear() -> void:
 	_sprites.clear()
 
 
+# Keep the tracked person visible when walking behind a tree canopy.
+func focus_human(id: int) -> void:
+	if _sprites.has(_focused_id):
+		_sprites[_focused_id].z_index = 0
+	_focused_id = id
+	if _sprites.has(id):
+		_sprites[id].z_index = 1
+
+
 func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 	var health: PackedFloat32Array = batch.health
 	var ids: PackedInt32Array = batch.ids
-	var positions: PackedVector2Array = batch.positions
+	positions = batch.positions
 	var poses: PackedInt32Array = batch.poses
 	var profiles: Dictionary = batch.art
-	var count: int = batch.count
+	count = batch.count
 	var resized := _tile_size != tile_size
 	_tile_size = tile_size
 	for index in count:
@@ -96,7 +112,7 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 		if sprite.synced_position != position:
 			sprite.synced_position = position
 			sprite.position = position
-	_remove_missing(ids, count)
+	_remove_missing(ids)
 
 
 func _apply_pose(sprite: HumanSprite, id: int, pose: int, profiles: Dictionary, species_name: String, resized: bool) -> HumanSprite:
@@ -111,6 +127,7 @@ func _apply_pose(sprite: HumanSprite, id: int, pose: int, profiles: Dictionary, 
 	var changed := pose ^ sprite.pose if sprite != null else -1
 	if sprite == null:
 		sprite = HumanSprite.new()
+		sprite.z_index = 1 if id == _focused_id else 0
 		sprite.set_meta(&"human_id", id)
 		sprite.set_meta(&"species_name", species_name)
 		_sprites[id] = sprite
@@ -130,7 +147,7 @@ func _apply_pose(sprite: HumanSprite, id: int, pose: int, profiles: Dictionary, 
 	return sprite
 
 
-func _remove_missing(ids: PackedInt32Array, count: int) -> void:
+func _remove_missing(ids: PackedInt32Array) -> void:
 	# New IDs are added first, so equal counts also handle same-tick births and deaths.
 	if _sprites.size() == count:
 		return
