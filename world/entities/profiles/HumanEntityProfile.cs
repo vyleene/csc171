@@ -14,7 +14,8 @@ internal enum HumanClip : byte
 internal static class HumanEntityProfile
 {
     internal const string Name = "Human";
-    internal const int Founders = 4;
+    internal const int Founders = 8;
+    internal const int OriginalFounderCount = 4;
     internal const int FounderSpacing = 2;
     internal const float ThreatClearance = 4;
 

@@ -105,6 +105,7 @@ internal sealed partial class HumanAgent
     internal bool Female { get; }
     internal IReadOnlyList<HumanAgent> Parents { get; }
     internal double LastBirth { get; set; } = double.NegativeInfinity;
+    internal HumanWork? Job { get; set; }
     internal HumanVillage Village
     {
         get => _village;
@@ -112,7 +113,10 @@ internal sealed partial class HumanAgent
         {
             if (_village == value)
                 return;
+            _village?.Jobs.Leave(this);
             _village = value;
+            if (_world.UseVillageJobs && Life.Stage == HumanStage.Adult && Death == HumanDeath.None)
+                _village?.Jobs.Join(this);
             Home = null;
             FamilyHome = null;
         }
@@ -139,7 +143,13 @@ internal sealed partial class HumanAgent
             return;
         }
         if (stage != Life.Stage)
+        {
             Finish(HumanActionStatus.Cancelled);
+            if (_world.UseVillageJobs && Life.Stage == HumanStage.Adult)
+                Village?.Jobs.Join(this);
+            else
+                Village?.Jobs.Leave(this);
+        }
 
         var record = _world.RecordTickTime;
         long started = record == null ? 0 : Stopwatch.GetTimestamp();
@@ -183,6 +193,7 @@ internal sealed partial class HumanAgent
     {
         Needs.HP.Damage(Needs.HP.Current);
         Death = cause;
+        Village?.Jobs.Leave(this);
         if (GuestVisit is { } visit)
         {
             _world.RecordVisit?.Invoke(this, visit, null);
@@ -333,6 +344,10 @@ internal sealed partial class HumanAgent
 
     private static int Compare(Plan left, Plan right)
     {
+        // Gathering and delivering can both hit the utility ceiling. Finish
+        // a priority delivery before starting another trip in that case.
+        if (left.PriorityDelivery != right.PriorityDelivery)
+            return left.PriorityDelivery ? -1 : 1;
         int kind = left.Kind.CompareTo(right.Kind);
         if (kind != 0)
             return kind;
@@ -350,6 +365,7 @@ internal sealed partial class HumanAgent
         internal HumanVillage.Shelter Home { get; init; }
         internal HumanVillage.Construction Construction { get; init; }
         internal HumanTransfer? Transfer { get; init; }
+        internal bool PriorityDelivery { get; init; }
         internal HumanWork? Work { get; init; }
         internal int Prey { get; init; }
         internal int Opponent { get; init; }

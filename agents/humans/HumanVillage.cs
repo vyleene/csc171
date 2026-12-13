@@ -8,7 +8,6 @@ using Kinfield.Structures;
 namespace Kinfield.People;
 
 internal enum HumanTransfer { DepositFood, WithdrawFood, DepositWood, DepositStone, WithdrawWood, WithdrawStone }
-internal enum HumanWork { Food, Materials, Construction, Hauling }
 internal enum HumanPriority { FoodSecurity, Safety, Construction, Supplies }
 
 // A village supplies physical sites; these rules own material/food accounting
@@ -27,7 +26,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
         new(0.45f, 0.25f, 0.20f, 0.10f), new(0.10f, 0.30f, 0.15f, 0.45f),
         new(0.15f, 0.20f, 0.50f, 0.15f), new(0.30f, 0.30f, 0.25f, 0.15f),
     ];
-    private readonly Dictionary<HumanWork, HumanAgent> _workers = [];
+    internal VillageJobs Jobs { get; } = new();
     private readonly Dictionary<HumanAgent, int> _completed = [];
     private readonly Dictionary<HumanAgent, Vector2I> _contributions = [];
     private readonly Queue<Construction> _inheritedProjects = [];
@@ -38,7 +37,8 @@ internal sealed class HumanVillage(Vector2I stockpile)
     {
         internal double For(HumanWork work) => work switch
         {
-            HumanWork.Food => Food, HumanWork.Materials => Materials, HumanWork.Construction => Construction,
+            HumanWork.Foraging or HumanWork.Farming or HumanWork.Livestock => Food,
+            HumanWork.Materials => Materials, HumanWork.Construction => Construction,
             _ => Math.Max(Food, Materials),
         };
     }
@@ -141,9 +141,19 @@ internal sealed class HumanVillage(Vector2I stockpile)
 
     // Extra capacity can take priority over an upgrade only with supplies on hand.
     // Essential projects still create demand so workers will gather missing materials.
+    private bool HasExpansionFood(int residents) =>
+        Shared.Food >= Math.Min(Shared.FoodCapacity, residents + FoodReserve);
+
+    internal bool CanExpandAtOccupancy(int residents, ExpansionReserve policy) =>
+        policy == ExpansionReserve.Standard
+        || (policy == ExpansionReserve.AtCapacity && residents < Shared.FoodCapacity)
+        // Mergers add depots and storage, but do not guarantee food production.
+        || (policy == ExpansionReserve.BaseCapacity && residents < FoodCapacity)
+        || residents != Beds || HasExpansionFood(residents);
+
     internal bool CanExpandForFamily(int residents) => Pending == null && TownHall is { Complete: true }
         && residents >= 2 && Beds - residents < HumanFamilies.MaxBirthSize
-        && Shared.Food >= Math.Min(Shared.FoodCapacity, residents + FoodReserve)
+        && HasExpansionFood(residents)
         && CanAfford(Shared, ConstructionProfiles.Houses[0].Materials);
 
     internal bool CanPlanShelter(int residents, bool forFamily = false) => forFamily
@@ -318,8 +328,8 @@ internal sealed class HumanVillage(Vector2I stockpile)
         double emphasis = 0.15 + 0.15 * Math.Clamp(LeaderScore, 0, 1);
         return Priority switch
         {
-            HumanPriority.FoodSecurity when task is HumanWork.Food or HumanWork.Hauling => 1 + emphasis,
-            HumanPriority.Safety => task is HumanWork.Food or HumanWork.Hauling ? 0.85 : 0.55,
+            HumanPriority.FoodSecurity when task is HumanWork.Foraging or HumanWork.Farming or HumanWork.Livestock or HumanWork.Hauling => 1 + emphasis,
+            HumanPriority.Safety => task is HumanWork.Foraging or HumanWork.Farming or HumanWork.Livestock or HumanWork.Hauling ? 0.85 : 0.55,
             HumanPriority.Construction when task is HumanWork.Construction or HumanWork.Materials => 1 + emphasis,
             HumanPriority.Supplies when task is HumanWork.Materials or HumanWork.Hauling => 1 + 0.6 * emphasis,
             _ => 1,
@@ -337,11 +347,13 @@ internal sealed class HumanVillage(Vector2I stockpile)
         return new(food, Math.Max(wood, stone), CanAffordStage ? 1 : 0);
     }
 
-    internal bool WorkOpen(HumanWork work) => !_workers.ContainsKey(work);
-    internal bool Claim(HumanWork work, HumanAgent agent) => _workers.TryAdd(work, agent);
+    internal bool WorkOpen(HumanWork work) => Jobs.Open(work);
+    internal bool Claim(HumanWork work, HumanAgent agent) =>
+        agent.Village == this && agent.Death == HumanDeath.None && agent.Life.Stage == HumanStage.Adult
+        && Jobs.Claim(work, agent);
     internal void Release(HumanWork work, HumanAgent agent, bool completed)
     {
-        if (!_workers.Remove(work))
+        if (!Jobs.Release(work, agent))
             return;
         if (completed)
             _completed[agent] = _completed.GetValueOrDefault(agent) + 1;
@@ -427,6 +439,22 @@ internal sealed class HumanVillage(Vector2I stockpile)
 
     private int AxeReserve(HumanInventory inventory, int members) =>
         inventory.HasAxe || (BuildingWoodPriority(members) && inventory.Stone < 3) ? 0 : 2;
+
+    // Prioritize the next stage, even if later stages need more supplies.
+    internal bool PriorityDelivery(HumanTransfer transfer, HumanInventory inventory, int members)
+    {
+        if (transfer == HumanTransfer.DepositFood)
+            return Shared.Food < members;
+        if (Pending == null)
+            return false;
+        var needed = Pending.StageCost - new Vector2I(Shared.Wood, Shared.Stone);
+        return transfer switch
+        {
+            HumanTransfer.DepositWood => needed.X > 0 && inventory.Wood - AxeReserve(inventory, members) >= needed.X,
+            HumanTransfer.DepositStone => needed.Y > 0 && inventory.Stone >= needed.Y,
+            _ => false,
+        };
+    }
 
     internal int Transfer(HumanInventory personal, HumanTransfer operation, int members) => operation switch
     {

@@ -213,6 +213,15 @@ public sealed partial class WorldHumans : RefCounted
             ["age"] = (int)(human.Life.Age / HumanLife.SecondsPerYear),
             ["is_leader"] = human.Village?.Leader == human,
             ["leader_id"] = human.Village?.Leader?.PopulationId ?? 0,
+            ["job"] = human.Job switch
+            {
+                HumanWork.Foraging => "Hunter / Forager",
+                HumanWork.Farming => "Crop Farmer",
+                HumanWork.Livestock => "Livestock Keeper",
+                HumanWork.Materials => "Resource Gatherer",
+                HumanWork.Construction => "Builder",
+                _ => "",
+            },
             ["action"] = (human.Action ?? Kind.Idle).ToString(),
             ["hp"] = human.Needs.HP.Current,
             ["satiety"] = 1 - human.Needs.Hunger,
@@ -384,7 +393,7 @@ public sealed partial class WorldHumans : RefCounted
                 if (founders.Any(other => (tile - other).LengthSquared() < spacing * spacing))
                     continue;
                 // Preserve the control's starting group. Only extend it on safe, food-rich tiles.
-                if (founders.Count >= HumanEntityProfile.Founders && (!ClearOfThreats(tile) || !HasStartingFood(tile)))
+                if (founders.Count >= HumanEntityProfile.OriginalFounderCount && (!ClearOfThreats(tile) || !HasStartingFood(tile)))
                     continue;
                 _ = new HumanAgent(_environment, tile, random.Next(), female: founders.Count % 2 == 0);
                 founders.Add(tile);

@@ -202,6 +202,9 @@ func _update_vitals(data: Dictionary) -> void:
 	var age := "%s / %d yr" % [data.stage, data.age]
 	_info.get_node("Age").text = age + (" / Leader" if data.get("is_leader", false) else "")
 	_info.get_node("Age").tooltip_text = "Village leader #%d" % data.leader_id if data.get("leader_id", 0) else ""
+	var job := String(data.get("job", ""))
+	_info.get_node("Job").visible = not job.is_empty()
+	_info.get_node("Job").text = job
 	var action := String(data.action).capitalize()
 	_info.get_node("Action").text = action
 	_info.get_node("Action").tooltip_text = action

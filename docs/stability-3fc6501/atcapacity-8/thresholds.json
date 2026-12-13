@@ -1,0 +1,15 @@
+{
+  "viable": 8,
+  "depth": 9,
+  "multiple": 618,
+  "litters": 1169,
+  "overflow": 0,
+  "replays": 10,
+  "pass": {
+    "viable": true,
+    "depth": true,
+    "choice": true,
+    "beds": true,
+    "replay": true
+  }
+}

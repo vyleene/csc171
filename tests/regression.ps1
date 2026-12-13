@@ -1,0 +1,36 @@
+#Requires -Version 7.2
+param([switch]$Benchmark)
+$ErrorActionPreference = 'Stop'
+Set-Location "$PSScriptRoot/.."
+$dir = (New-Item -ItemType Directory -Path ".godot/stability/checks-$(Get-Date -Format yyyyMMdd-HHmmss-fff)" -Force).FullName
+Write-Host "Results in $dir"
+dotnet build -c Debug -p:Optimize=true
+if ($LASTEXITCODE) { throw 'Build failed' }
+
+function Invoke-CheckScene($Scene, $Marker, $Label, $Options = @()) {
+    $out = "$dir/$Label.out"
+    godot_console --headless --log-file "$dir/$Label.log" "res://tests/$Scene.tscn" -- @Options *> $out
+    if ($LASTEXITCODE -or (Select-String 'ERROR:' $out) -or !(Select-String -SimpleMatch $Marker $out)) {
+        throw "Check failed or incomplete. See $out"
+    }
+    Get-Content $out | Write-Host
+}
+Invoke-CheckScene StabilityChecks 'Stability checks passed.' stability
+Invoke-CheckScene AnimalWorldCheck 'Animal headless checks passed.' wildlife @('--simulation-only')
+if ($Benchmark) {
+    $data = foreach ($i in 1..3) {
+        Invoke-CheckScene HumanStressCheck 'Stress checks passed.' "stress$i"
+        foreach ($line in Get-Content "$dir/stress$i.out") {
+            if ($line -match '^Humans=(\d+); ticks=1200; .*p95=([\d.]+) ms; allocated=([\d.]+) MiB; .*state=(\w+);') {
+                [pscustomobject]@{run=$i; humans=[int]$Matches[1]; p95=[double]$Matches[2]; MiB=[double]$Matches[3]; state=$Matches[4]}
+            }
+        }
+    }
+    $data | Export-Csv "$dir/stress.csv" -NoTypeInformation
+    if ($data.Count -ne 9) { throw 'Missing stress results' }
+    foreach ($n in ($data.humans | Sort-Object -Unique)) {
+        $samples = $data | Where-Object humans -eq $n | Sort-Object p95
+        if ($samples.Count -ne 3 -or ($samples.state | Sort-Object -Unique).Count -ne 1) { throw "Incomplete or divergent benchmark for $n" }
+        Write-Host "$n humans median p95 $($samples[1].p95) ms"
+    }
+}

@@ -22,9 +22,9 @@ internal sealed partial class HumanAgent
             if ((volunteerFood || (Inventory.Food == 0 && Needs.Hunger >= GatherAt)) && pasture.CanHarvest(Inventory))
                 options.Add(new(Kind.HarvestLivestock, pasture.Center, Math.Max(0.55, Needs.Hunger * 0.98), 1.6)
                     { Group = village, Site = pasture.Center, Pasture = pasture });
-            if (work && village.WorkOpen(HumanWork.Food) && Inventory.Food > HumanVillage.FoodReserve && pasture.NeedsFeed)
+            if (work && Inventory.Food > HumanVillage.FoodReserve && pasture.NeedsFeed)
                 options.Add(new(Kind.FeedLivestock, pasture.Center, 0.65, 1.6)
-                    { Group = village, Site = pasture.Center, Work = HumanWork.Food, Pasture = pasture });
+                    { Group = village, Site = pasture.Center, Work = FoodTask(HumanWork.Livestock), Pasture = pasture });
         }
 
         if (!volunteerFood || village.Beds == 0 || Memory.Now < _huntRetryAt

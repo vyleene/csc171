@@ -85,17 +85,20 @@ internal sealed partial class HumanAgent
             && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt
             && group.DistanceToStorage(this) <= group.WorkRadius;
         var demand = work ? group.WorkDemand(members) : default;
-        bool volunteerFood = work && demand.Food > 0 && group.WorkOpen(HumanWork.Food)
+        bool volunteerFood = work && demand.Food > 0
             && Inventory.HasFoodSpace && Inventory.Food <= HumanVillage.FoodReserve;
+        bool forage = volunteerFood && group.WorkOpen(HumanWork.Foraging);
         var shortage = group != null && (work || !group.Specialization) ? group.Shortfall : Vector2I.Zero;
         int firstTask = options.Count;
-        AddResources(options, search, guardian, volunteerFood, shortage);
-        AddHunt(options, search, volunteerFood);
+        AddResources(options, search, guardian, forage, shortage);
+        AddHunt(options, search, forage);
         if (group != null)
         {
             AddVillage(options, search, group, members);
-            AddFarming(options, search, group, volunteerFood);
-            AddLivestock(options, search, group, volunteerFood, work);
+            bool farm = volunteerFood && group.WorkOpen(FoodTask(HumanWork.Farming));
+            bool livestock = work && group.WorkOpen(FoodTask(HumanWork.Livestock));
+            AddFarming(options, search, group, farm);
+            AddLivestock(options, search, group, volunteerFood && livestock, livestock);
         }
         if (work)
             WeighWork(options, group, demand, members, firstTask);
@@ -289,7 +292,10 @@ internal sealed partial class HumanAgent
             && (guardian == null || (Inventory.Food == 0 && hunger >= Urgent)));
         bool canWork = Life.Stage == HumanStage.Adult && hunger < GatherAt && Needs.Fatigue < RestAt;
         var shared = Village?.Shared;
-        bool needWood = shared == null || (shared.HasWoodSpace(1) && (shortage.X > 0 || shared.Wood < 2));
+        // A full materials crew still leaves personal tool-making and explicit
+        // clearing requests available. Don't start another unclaimed supply run.
+        bool supply = Job == null || !Village.Specialization || Village.WorkOpen(HumanWork.Materials);
+        bool needWood = supply && (shared == null || (shared.HasWoodSpace(1) && (shortage.X > 0 || shared.Wood < 2)));
         bool canGatherMaterials = canWork && _world.CanGatherMaterials(this);
         bool seekTree = canGatherMaterials && needWood
             && Inventory.HasAxe && Inventory.HasWoodSpace(HumanInventory.ChopYield);
@@ -304,7 +310,7 @@ internal sealed partial class HumanAgent
                 && ((!Inventory.HasAxe && Inventory.Wood < 2) || (shortage.X > 0 && needWood)))
                 FindResource(HumanResource.Wood, Kind.GatherWood, 0.4);
             if (Inventory.Stone < Inventory.StoneCapacity
-                && (!Inventory.HasAxe || (shortage.Y > 0 && shared.Stone < shared.StoneCapacity)))
+                && (!Inventory.HasAxe || (supply && shortage.Y > 0 && shared.Stone < shared.StoneCapacity)))
                 FindResource(HumanResource.Stone, Kind.GatherStone, 0.39);
         }
         if (seekTree)
@@ -473,17 +479,26 @@ internal sealed partial class HumanAgent
 
     private bool LocalBuilderAvailable(HumanVillage group, Vector2I site)
     {
-        // Avoid reserving a whole project for a cross-village walk. A distant
-        // worker can still take over if nobody nearby can leave for the site.
+        // Prefer a local worker over a cross-village walk. Among locals, give
+        // a ready builder first chance at the single project site.
         const int range = 12;
-        if (group.Depots.Count == 0 || (Motion.Tile - site).LengthSquared() <= range * range)
+        bool distant = group.Depots.Count > 0 && (Motion.Tile - site).LengthSquared() > range * range;
+        bool deferToBuilder = Job != null && Job != HumanWork.Construction && group.Specialization
+            && group.Jobs.Assigned(HumanWork.Construction) > 0;
+        if (!distant && !deferToBuilder)
             return false;
         foreach (var other in _world.Humans)
-            if (other.Village == group && other.Death == HumanDeath.None && other.Life.Stage == HumanStage.Adult
-                && other.CanDepart && !other.HasThreat && other.Needs.Hunger < GatherAt && other.Needs.Fatigue < RestAt
-                && (other.Motion.Tile - site).LengthSquared() <= range * range
-                && other.Motion.Search().Within(range).Contains(site))
+        {
+            if (other == this || other.Village != group || other.Death != HumanDeath.None || other.Life.Stage != HumanStage.Adult
+                || !other.CanDepart || other.HasThreat || other.Needs.Hunger >= GatherAt || other.Needs.Fatigue >= RestAt
+                || (other.Motion.Tile - site).LengthSquared() > range * range)
+                continue;
+            if (!distant && (other.Job != HumanWork.Construction || !other.ResourceOpen(site)
+                || group.DistanceToStorage(other) > group.WorkRadius))
+                continue;
+            if (other.Motion.Search().Within(range).Contains(site))
                 return true;
+        }
         return false;
     }
 
@@ -557,6 +572,9 @@ internal sealed partial class HumanAgent
         return best;
     }
 
+    // The historical replay uses one shared food assignment for all three trades.
+    private HumanWork FoodTask(HumanWork trade) => _world.UseVillageJobs ? trade : HumanWork.Foraging;
+
     private void WeighWork(List<Plan> options, HumanVillage group, HumanVillage.Demand demand, int members, int firstTask)
     {
         var shortage = group.Shortfall;
@@ -565,11 +583,14 @@ internal sealed partial class HumanAgent
             var plan = options[index];
             HumanWork? task = plan.Kind switch
             {
-                Kind.Gather or Kind.Hunt or Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest
-                    or Kind.BuildPasture or Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock => HumanWork.Food,
+                Kind.Gather or Kind.Hunt => HumanWork.Foraging,
+                Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest => FoodTask(HumanWork.Farming),
+                Kind.BuildPasture or Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock =>
+                    FoodTask(HumanWork.Livestock),
                 Kind.Chop => HumanWork.Materials,
-                Kind.GatherWood when Inventory.HasAxe || Inventory.Wood >= 2 || group.BuildingWoodPriority(members) => HumanWork.Materials,
-                Kind.GatherStone when Inventory.HasAxe => HumanWork.Materials,
+                Kind.GatherWood when Job == HumanWork.Materials || Inventory.HasAxe || Inventory.Wood >= 2
+                    || group.BuildingWoodPriority(members) => HumanWork.Materials,
+                Kind.GatherStone when Job == HumanWork.Materials || Inventory.HasAxe => HumanWork.Materials,
                 Kind.BuildStructure => HumanWork.Construction,
                 Kind.StockpileDeposit => HumanWork.Hauling,
                 _ => null,
@@ -577,7 +598,7 @@ internal sealed partial class HumanAgent
             if (task is not { } assignment || !group.WorkOpen(assignment))
                 continue;
             var preference = plan.Kind != Kind.StockpileDeposit ? assignment
-                : plan.Transfer == HumanTransfer.DepositFood ? HumanWork.Food : HumanWork.Materials;
+                : plan.Transfer == HumanTransfer.DepositFood ? HumanWork.Foraging : HumanWork.Materials;
             if ((plan.Kind == Kind.GatherStone || plan.Transfer == HumanTransfer.DepositStone) && shortage.Y == 0)
                 continue;
             if ((plan.Kind is Kind.Chop or Kind.GatherWood || plan.Transfer == HumanTransfer.DepositWood)
@@ -589,10 +610,20 @@ internal sealed partial class HumanAgent
             bool building = preference is HumanWork.Construction or HumanWork.Materials;
             double weight = group.Beds > 0 && members >= group.Beds && building
                 && (preference == HumanWork.Construction || shortage != Vector2I.Zero) ? 0.50 : 0.34;
+            double score = plan.Score + weight * priority * group.WorkPreference(preference);
+            bool delivery = Job != null && assignment == HumanWork.Hauling
+                && group.PriorityDelivery(plan.Transfer.Value, Inventory, members);
+            // Keep the specialty useful even when only a few supplies are missing.
+            // Discount the whole fallback score, including the base action utility.
+            if (Job == assignment)
+                score += 0.22;
+            else if (delivery)
+                score += 0.28;
+            else if (Job != null && group.Jobs.Assigned(assignment) > 0)
+                score *= 0.62;
             options[index] = plan with
             {
-                Group = group, Work = assignment,
-                Score = plan.Score + weight * priority * group.WorkPreference(preference),
+                Group = group, Work = assignment, Score = score, PriorityDelivery = delivery,
             };
         }
     }

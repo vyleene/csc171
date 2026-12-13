@@ -73,10 +73,14 @@ internal sealed class HumanGroups
             if (human.Life.SeekingFamily && human.Life.Stage == HumanStage.Adult)
             {
                 world.FindNearby(human.Motion.Position, JoinRange, _neighbors);
+                // Check the immutable pair criteria before scanning households.
+                // Resolving a child's guardian can itself scan the entire village.
+                bool? committed = null;
                 var partner = _neighbors.Where(other => other.Life.Stage == HumanStage.Adult && CanAssociate(other)
                     && other.GuestVisit == null && other.NextExchange <= now
-                    && (!exchange || (!HumanExchange.HasHousehold(human, humans) && !HumanExchange.HasHousehold(other, humans)))
-                    && families.CanStartFamily(human, other))
+                    && families.CanStartFamily(human, other)
+                    && (!exchange || (!(committed ??= HumanExchange.HasHousehold(human, humans))
+                        && !HumanExchange.HasHousehold(other, humans))))
                     .MinBy(other => Distance(human, other));
                 if (partner != null && TrySettle(world, humans, human, partner, independent: true))
                 {
@@ -170,6 +174,10 @@ internal sealed class HumanGroups
             if (!forFamily && village.PlanUpgrade())
                 continue;
             bool needsTownHall = village.TownHall == null;
+            // Experimental reserve policy. A shortage must never block a home
+            // for existing residents who do not have a completed bed.
+            if (!needsTownHall && !village.CanExpandAtOccupancy(count, world.HousingReserve))
+                continue;
             if (needsTownHall ? !village.CanPlanTownHall : !village.CanPlanShelter(count, forFamily))
                 continue;
             var adult = residents.FirstOrDefault(human => human.Life.Stage == HumanStage.Adult

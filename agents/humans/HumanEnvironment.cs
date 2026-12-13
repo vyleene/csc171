@@ -12,6 +12,7 @@ internal readonly record struct HumanSighting(int Id, Vector2 Position, bool Pur
 internal readonly record struct HumanPrey(int Id, Vector2 Position, int FoodUnits, AnimalSpecies? Species = null, bool Female = false);
 internal enum HuntResult { Miss, Wounded, Captured }
 internal enum HumanTickPhase { Perception, Action, Social, Families }
+internal enum ExpansionReserve { Standard, Always, AtCapacity, BaseCapacity }
 
 // A simulation fixture or world adapter supplies terrain and live sites.
 // Claims are shared by all humans in the environment; read queries don't mutate sites.
@@ -34,6 +35,8 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal HumanFamilies Families { get; } = new(seed, policy);
     // Only the headless control runs opt into the pre-capacity rules.
     internal bool LegacyHousing { get; init; }
+    internal ExpansionReserve HousingReserve { get; set; }
+    internal bool UseVillageJobs { get; set; } = true;
     internal HumanCharacteristicSeeds CharacteristicSeeds { get; } = new(seed);
     internal PopulationLedger Ledger { get; init; }
     internal double Time => _time;

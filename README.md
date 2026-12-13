@@ -34,7 +34,7 @@ Robins and songbirds use the same Utility AI and FSM primitives with a separate 
 
 ### Villages and diplomacy
 
-Worlds start with four unaffiliated humans. Newborns belong to their parents’ village. Humans placed manually join the nearest reachable village within 12 tiles, with extra walking distance allowed inside the village’s building area. Pairs looking to settle also try to join a village they can both reach. New villages and town halls must stay at least 20 tiles from other villages’ founding sites, stockpiles and planned or completed halls. This gives each village a 10-tile building radius.
+Worlds start with eight unaffiliated adults, four female and four male. Newborns belong to their parents’ village. Humans placed manually join the nearest reachable village within 12 tiles, with extra walking distance allowed inside the village’s building area. Pairs looking to settle also try to join a village they can both reach. New villages and town halls must stay at least 20 tiles from other villages’ founding sites, stockpiles and planned or completed halls. This gives each village a 10-tile building radius.
 
 When adults or elders from two villages greet each other within walking reach, both villages hold a joint election if each has an eligible leader. Each incumbent votes for themselves. Other adults and elders weigh personal trust, local ties, leadership performance and Diplomacy. Ties go to the stronger diplomat, then the higher leadership score, then the lower human ID.
 
@@ -43,6 +43,20 @@ The combined village keeps the more advanced town hall. The other site becomes a
 Villagers look for a hall site with room for a street in front and homes on both sides. On open ground, they favor houses three tiles apart along shared streets, with four tiles between rows. They leave the center lane open when possible and can use side entrances on cramped terrain. After a merger, housing favors the area where more residents need beds, and nearby builders get first chance at the work.
 
 Farmers prefer starting fields five to seven tiles from the nearest hall or stockpile. Pastures favor the outskirts, with a path to the south gate when the terrain allows.
+
+Select a villager to see their primary job above their current action. Villages [assign jobs](./agents/humans/VillageJobs.cs) as adults join, grow up, retire, move or die. Skills, attributes and relevant traits help determine who fills an opening. Adults can cover other work when their specialty is unavailable. Eating, resting, avoiding threats and feeding dependents still take priority when urgent.
+
+| Primary job | Duties | 5 adults | 10 adults | 20 adults |
+| --- | --- | ---: | ---: | ---: |
+| Hunter / Forager | Hunt prey and gather wild food | 1 | 2 | 4 |
+| Crop Farmer | Till, plant, water, weed and harvest | 1 | 3 | 6 |
+| Livestock Keeper | Establish pastures, tame, feed and harvest livestock | 1 | 1 | 2 |
+| Resource Gatherer | Collect wood and stone and chop trees | 1 | 2 | 4 |
+| Builder | Build and upgrade village structures | 1 | 2 | 4 |
+
+Each trade has its own work slots. A small village keeps one slot open for every unstaffed trade. Specialists favor their own work even when only a few supplies are missing. Berry Nose helps a villager become a forager. Green Thumb, Rainmaker and Seed Saver favor farming, and Beast Friend favors livestock care.
+
+A nearby builder gets first chance at a project if they can leave for the site. Other adults can step in when the builder is busy, tired, hungry or unable to reach it. All trades can deliver supplies. Villagers favor deliveries when food stores fall below one meal per resident or when they carry enough wood or stone to cover that material for the next building stage. Site and prey reservations still prevent duplicate work on a single target.
 
 Settlements can build ahead when a potential family has fewer than three spare beds and the village has enough supplies. Births require three open tiles and at least one spare bed in completed housing. One spare bed permits a single child. Two permit singles and twins in a 5:4 ratio. With three or more, the chances are 50% singles, 40% twins and 10% triplets.
 
