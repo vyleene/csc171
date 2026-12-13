@@ -30,15 +30,15 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 			art = _build_art(profiles[profile_id], young)
 			_art[key] = art
 
-		var position := (positions[index] + SpriteSheets.PERCH_ANCHOR) * tile_size
-		var sprite := _sprites.show_sprite(self, ids[index], position, art.species_name, true) as AnimatedSprite2D
+		var sprite_position := (positions[index] + SpriteSheets.PERCH_ANCHOR) * tile_size
+		var sprite := _sprites.show_sprite(self, ids[index], sprite_position, art.species_name, true) as AnimatedSprite2D
 		if sprite.speed_scale != animation_speed:
 			sprite.speed_scale = animation_speed
 		var previous := sprite.position
-		if position != previous:
-			if not is_equal_approx(position.x, previous.x):
-				sprite.flip_h = position.x < previous.x
-			sprite.position = position
+		if sprite_position != previous:
+			if not is_equal_approx(sprite_position.x, previous.x):
+				sprite.flip_h = sprite_position.x < previous.x
+			sprite.position = sprite_position
 		var perched := (flags[index] & ViewData.FEEDING_OR_PERCHED) != 0
 		var layer := 0 if perched else 1
 		if sprite.z_index != layer:
@@ -79,9 +79,9 @@ func _build_art(profile: Dictionary, young: bool) -> SpriteSheets.AnimationSet:
 	var idle_height := 1
 	for clip in CLIPS:
 		var transition := clip == &"takeoff" or clip == &"land"
-		var height := art.add_clip(clip, clip, 12 if transition or clip == &"fly" else 6)
+		var clip_height := art.add_clip(clip, clip, 12 if transition or clip == &"fly" else 6)
 		if clip == &"idle":
-			idle_height = height
+			idle_height = clip_height
 		if transition:
 			art.frames.set_animation_loop_mode(clip, SpriteFrames.LOOP_NONE)
 	var height: float = profile.young_height if young else profile.adult_height

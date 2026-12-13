@@ -81,7 +81,7 @@ func _show_settings() -> void:
 	_fade_in(_settings)
 
 
-func _show_loading(seed_text: String, size: Vector2i, use_ga: bool) -> void:
+func _show_loading(seed_text: String, map_size: Vector2i, use_ga: bool) -> void:
 	if not _settings.visible:
 		return
 	if _screen_fade != null:
@@ -90,7 +90,7 @@ func _show_loading(seed_text: String, size: Vector2i, use_ga: bool) -> void:
 	_status.text = "Generating world…"
 	_cancel.hide()
 	_loading.show()
-	world_requested.emit(seed_text, size, use_ga)
+	world_requested.emit(seed_text, map_size, use_ga)
 
 
 func _fade_in(screen: Control) -> void:

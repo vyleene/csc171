@@ -99,6 +99,7 @@ func _process(delta: float) -> void:
 func _refresh() -> void:
 	var humans := _world._humans
 	var seconds := floori(humans.SimulationSeconds())
+	@warning_ignore("integer_division")
 	$WorldInfo/Elapsed.text = "%02d:%02d:%02d" % [seconds / 3600, seconds / 60 % 60, seconds % 60]
 	$WorldInfo/Year.text = "Year %d" % humans.WorldYear()
 	if not is_following():

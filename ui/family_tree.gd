@@ -181,12 +181,12 @@ func _branch(preserve_scroll := false) -> void:
 			var x := center + (i - (row.size() - 1) / 2.0) * stride
 			if data.index == _person.index:
 				var width := 244 if expanded else 344
-				_card(data, Rect2(x - width / 2, y, width, 102), data.stage, GOLD)
+				_card(data, Rect2(x - width / 2.0, y, width, 102), data.stage, GOLD)
 				for parent in data.parents:
 					_edges.append(Vector2i(parent.index, data.index))
 			else:
 				var tint := MINT if data.distance > 0 else (MOTHER if data.female else FATHER)
-				_card(data, Rect2(x - stride / 2 + 4, y, stride - 8, 102), _role(data), tint)
+				_card(data, Rect2(x - stride / 2.0 + 4, y, stride - 8, 102), _role(data), tint)
 				for parent_id in data.parent_ids:
 					_edges.append(Vector2i(parent_id, data.index))
 		y += ROW_HEIGHT
@@ -255,7 +255,7 @@ func _card(data: Dictionary, box: Rect2, role: String, tint: Color) -> void:
 	var w := box.size.x - x - 6
 	var y := box.size.y / 2.0 - 11
 	if focus and not $More.button_pressed:
-		_highlight(card, data, x, w)
+		_highlight(card, data, x, int(w))
 		return
 	var status := "G%d" % data.generation + (" / Dead" if data.dead else "")
 	if $More.button_pressed:

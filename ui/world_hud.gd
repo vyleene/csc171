@@ -172,6 +172,7 @@ func _draw_smoke() -> void:
 		var age := (_scenery_frame + 8 * i) % 24
 		var x := 12 + floori(age * age / 128.0)
 		var width := 2 if age < 16 else 1
+		@warning_ignore("integer_division")
 		_farm.draw_rect(Rect2i(x - 1, -age / 4, width, 1),
 			Color("aca4c9") if age < 16 else Color("70649b"))
 

@@ -6,7 +6,10 @@ var _sprites: Dictionary[int, Node2D] = {}
 func show_sprite(parent: Node2D, id: int, position: Vector2, species_name: String, animated: bool) -> Node2D:
 	var sprite: Node2D = _sprites.get(id)
 	if sprite == null:
-		sprite = AnimatedSprite2D.new() if animated else Sprite2D.new()
+		if animated:
+			sprite = AnimatedSprite2D.new()
+		else:
+			sprite = Sprite2D.new()
 		sprite.position = position
 		sprite.set_meta(&"species_name", species_name)
 		_sprites[id] = sprite

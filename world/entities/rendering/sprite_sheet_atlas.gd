@@ -3,6 +3,7 @@ extends RefCounted
 
 static func add_sheet(frames: SpriteFrames, clip: StringName, sheet: Texture2D, fps: float, side: int) -> Rect2i:
 	var image := sheet.get_image()
+	@warning_ignore("integer_division")
 	var size := image.get_size() / side
 	var bounds := Rect2i()
 	frames.add_animation(clip)

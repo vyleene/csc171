@@ -59,6 +59,7 @@ class HumanArt:
 		_loaded[clip_id] = clip
 		var bounds := Atlas.add_sheet(frames, clip, sheet, info.fps, SpriteSheets.SHEET_SIDE)
 		frames.set_animation_loop_mode(clip, SpriteFrames.LOOP_LINEAR if info.loop else SpriteFrames.LOOP_NONE)
+		@warning_ignore("integer_division")
 		var height := sheet.get_height() / SpriteSheets.SHEET_SIDE
 		foot_offsets[clip] = height * 0.5 - bounds.end.y if bounds.has_area() else 0.0
 		return bounds.size.y if bounds.has_area() else height
@@ -97,7 +98,7 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 		var id := ids[index]
 		var pose := poses[index] & POSE_MASK
 		var action_frame := ((poses[index] >> ACTION_FRAME_SHIFT) & 31) - 1
-		var position := positions[index] * tile_size
+		var sprite_position := positions[index] * tile_size
 		var sprite: HumanSprite = _sprites.get(id)
 		if sprite == null or sprite.pose != pose or resized:
 			sprite = _apply_pose(sprite, id, pose, profiles, batch.species_name, resized)
@@ -109,9 +110,9 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 			sprite.speed_scale = speed
 		if action_frame >= 0 and sprite.frame != action_frame:
 			sprite.set_frame_and_progress(action_frame, 0.0)
-		if sprite.synced_position != position:
-			sprite.synced_position = position
-			sprite.position = position
+		if sprite.synced_position != sprite_position:
+			sprite.synced_position = sprite_position
+			sprite.position = sprite_position
 	_remove_missing(ids)
 
 

@@ -29,15 +29,15 @@ func sync(batch: Dictionary, tile_size: float, animation_speed := 1.0) -> void:
 			art = _build_art(profiles[profile_id], young)
 			_art[key] = art
 		var tile := positions[index]
-		var position := (tile + SpriteSheets.GROUND_ANCHOR) * tile_size
-		var sprite := _sprites.show_sprite(self, ids[index], position, art.species_name, true) as AnimatedSprite2D
+		var sprite_position := (tile + SpriteSheets.GROUND_ANCHOR) * tile_size
+		var sprite := _sprites.show_sprite(self, ids[index], sprite_position, art.species_name, true) as AnimatedSprite2D
 		if sprite.speed_scale != animation_speed:
 			sprite.speed_scale = animation_speed
 		var previous := sprite.position
-		if position != previous:
-			if not is_equal_approx(position.x, previous.x):
-				sprite.flip_h = position.x < previous.x
-			sprite.position = position
+		if sprite_position != previous:
+			if not is_equal_approx(sprite_position.x, previous.x):
+				sprite.flip_h = sprite_position.x < previous.x
+			sprite.position = sprite_position
 		var hunt_stage := hunt_stages[index]
 		if hunt_stage == ViewData.HuntStage.ATTACK:
 			var prey_x := target_x[index]

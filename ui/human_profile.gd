@@ -83,7 +83,9 @@ var _badges := ButtonGroup.new()
 static func trait_icon(key: String) -> Texture2D:
 	var index: int = TRAIT_ICONS.get(key, 38)
 	var icon := AtlasTexture.new()
+	@warning_ignore("integer_division")
 	icon.atlas = SHEETS[index / 16]
+	@warning_ignore("integer_division")
 	icon.region = Rect2i(index % 4 * 24, index % 16 / 4 * 24, 24, 24)
 	icon.filter_clip = true
 	return icon

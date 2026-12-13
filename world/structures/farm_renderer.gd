@@ -100,6 +100,6 @@ func _build_soil_atlas() -> ImageTexture:
 
 
 func _edge_sample(pixel: int, near_connected: int, far_connected: int) -> int:
-	if pixel < FRAME_SIZE / 2:
+	if pixel < FRAME_SIZE / 2.0:
 		return 7 if near_connected else pixel - EDGE_INSET
 	return 7 if far_connected else FRAME_SIZE - 1 - EDGE_INSET - pixel

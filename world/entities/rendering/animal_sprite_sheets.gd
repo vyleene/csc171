@@ -35,6 +35,7 @@ class AnimationSet:
 	func add_clip(clip: StringName, sheet_name: String, fps: float) -> int:
 		var sheet := load("%s_%s_4x4.svg" % [_path_prefix, sheet_name]) as Texture2D
 		var bounds := Atlas.add_sheet(frames, clip, sheet, fps, SHEET_SIDE)
+		@warning_ignore("integer_division")
 		var cell_height := sheet.get_height() / SHEET_SIDE
 		foot_offsets[clip] = cell_height * 0.5 - bounds.end.y if bounds.has_area() else 0.0
 		return bounds.size.y if bounds.has_area() else cell_height

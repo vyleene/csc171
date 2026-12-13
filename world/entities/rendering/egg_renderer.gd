@@ -23,8 +23,8 @@ func sync(batch: Dictionary, tile_size: float) -> void:
 	for index in count:
 		var profile: Dictionary = profiles[profile_ids[index]]
 		var anchor := SpriteSheets.PERCH_ANCHOR if profile.flies else SpriteSheets.GROUND_ANCHOR
-		var position := (positions[index] + anchor) * tile_size
-		var sprite := _sprites.show_sprite(self, ids[index], position, profile.species_name, false) as Sprite2D
+		var sprite_position := (positions[index] + anchor) * tile_size
+		var sprite := _sprites.show_sprite(self, ids[index], sprite_position, profile.species_name, false) as Sprite2D
 		if sprite.texture != null:
 			continue
 		var frame := _frame_for(profile.egg_frame)
@@ -41,6 +41,7 @@ func _frame_for(index: int) -> EggFrame:
 
 	var image := EGG_SHEET.get_image()
 	var side := SpriteSheets.SHEET_SIDE
+	@warning_ignore("integer_division")
 	var size := image.get_size() / side
 	@warning_ignore("integer_division")
 	var region := Rect2i(Vector2i(index % side, index / side) * size, size)

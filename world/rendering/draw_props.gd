@@ -35,11 +35,11 @@ class Sway:
 		RenderingServer.canvas_item_clear(item)
 		draw_frame(item, rect, frames[frame], tint)
 
-	static func draw_frame(item: RID, rect: Rect2, texture: AtlasTexture, tint: Color) -> void:
+	static func draw_frame(canvas_item: RID, destination: Rect2, texture: AtlasTexture, modulate_color: Color) -> void:
 		# Put alpha on the draw command, not the item: Compatibility otherwise
 		# splits batches at transitions between grass and other props.
-		RenderingServer.canvas_item_add_texture_rect_region(item, rect, texture.atlas.get_rid(),
-			texture.region, tint, false, texture.filter_clip)
+		RenderingServer.canvas_item_add_texture_rect_region(canvas_item, destination, texture.atlas.get_rid(),
+			texture.region, modulate_color, false, texture.filter_clip)
 
 
 class TreeSprite extends Sway:
@@ -76,17 +76,17 @@ class FoliageChunk extends Node2D:
 	var _elapsed := 0.0
 	var _next := 0
 
-	func add_plant(transform: Transform2D, rect: Rect2, tint: Color, prop: PropCatalog.Prop, frame: int,
+	func add_plant(plant_transform: Transform2D, rect: Rect2, tint: Color, prop: PropCatalog.Prop, frame: int,
 			progress: float, animate: bool, cell: Vector2i) -> void:
 		var item := RenderingServer.canvas_item_create()
 		RenderingServer.canvas_item_set_parent(item, get_canvas_item())
 		# Raw canvas items don't inherit the scene's per-node texture filter.
 		RenderingServer.canvas_item_set_default_texture_filter(item, RenderingServer.CANVAS_ITEM_TEXTURE_FILTER_NEAREST)
-		RenderingServer.canvas_item_set_transform(item, transform)
+		RenderingServer.canvas_item_set_transform(item, plant_transform)
 		RenderingServer.canvas_item_set_draw_index(item, _items.size())
 		# All sway frames share this rectangle. Include canopy overhang and
 		# seed jitter rather than assuming the art fits the chunk's tiles.
-		var bounds := transform * rect
+		var bounds := plant_transform * rect
 		Sway.draw_frame(item, rect, prop.textures[frame], tint)
 		var sways := animate and prop.animated
 		var sway: Sway
@@ -96,7 +96,7 @@ class FoliageChunk extends Node2D:
 			tree.rect = rect
 			var effect_bounds := tree.animation_rect(prop.hit_frames[0], false).merge(
 				tree.animation_rect(prop.fall_frames[0], true))
-			bounds = bounds.merge(transform * effect_bounds)
+			bounds = bounds.merge(plant_transform * effect_bounds)
 			_trees[cell] = tree
 			sway = tree
 		elif sways:
