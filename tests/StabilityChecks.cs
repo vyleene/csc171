@@ -77,6 +77,17 @@ public partial class StabilityChecks : Node
         profile.Call("refresh", people);
         Require(!label.Visible, "Inspector kept the old village job.");
         profile.QueueFree();
+
+        var child = new HumanAgent(people.Environment, person.Motion.Tile, 902, 0,
+            parents: [person, people.Environment.Humans[1]]);
+        person.Advance(person.MaximumAge);
+        var family = people.InspectFamily(person.Id);
+        Require(family["dead"].AsBool() && family["children"].AsGodotArray().Count == 1
+            && people.InspectFamily(child.Id)["generation"].AsInt32() == 1
+            && people.InspectHuman(person.Id).Count == 0,
+            "Deceased parents must remain in the tree without a live profile.");
+        Require(people.InspectFamily(-1).Count == 0 && people.InspectFamily(child.Id + 1).Count == 0,
+            "An invalid family index returned a person.");
     }
 
     private static void Require(bool ok, string message)
@@ -117,18 +128,19 @@ public partial class StabilityChecks : Node
         Require(census.Checks is [{ VillageX: null, Living: 0 }, { VillageX: null, Living: 1, Members: 0 }],
             "Missing empty or unsettled family check.");
 
+        foreach (var mode in Enum.GetValues<GeneticMode>())
         foreach (int adults in new[] { 2, 4 })
         {
-            var observed = Run(adults, true);
-            var control = Run(adults, false);
+            var observed = Run(adults, mode, true);
+            var control = Run(adults, mode, false);
             Require(observed.Events.SequenceEqual(control.Events) && observed.Profiles.SequenceEqual(control.Profiles),
                 "Exhaustive family diagnostics changed the litter or the draw sequence.");
         }
 
-        static (PopulationLedger.Event[] Events, PopulationDiagnostics.Profile[] Profiles) Run(int count, bool observe)
+        static (PopulationLedger.Event[] Events, PopulationDiagnostics.Profile[] Profiles) Run(int count, GeneticMode mode, bool observe)
         {
             bool open = false;
-            var world = new HumanEnvironment(cell => open || cell == Vector2I.Zero, 42) { Ledger = new() };
+            var world = new HumanEnvironment(cell => open || cell == Vector2I.Zero, 42, genetics: mode) { Ledger = new() };
             var village = new HumanVillage(Vector2I.Right);
             village.Homes.Add(new(Vector2I.Zero) { Tier = 1 });
             village.Homes.Add(new(Vector2I.Left) { Tier = 2 });
@@ -154,8 +166,11 @@ public partial class StabilityChecks : Node
             for (int tick = 0; tick < 35 && world.Humans.Count == count; tick++)
                 world.Advance(0.1);
             trace.CaptureEntries();
-            Require(world.Humans.Count > count && world.Humans.Skip(count).All(h => h.Parents.SequenceEqual(adults.Take(2)))
-                && adults.Skip(2).All(h => double.IsNegativeInfinity(h.LastBirth)), "Wrong first feasible pair.");
+            Require(world.Humans.Count > count, "Missing litter.");
+            var parents = world.Humans[count].Parents;
+            Require((mode != GeneticMode.NonGA || parents.SequenceEqual(adults.Take(2)))
+                && world.Humans.Skip(count).All(h => h.Parents.SequenceEqual(parents))
+                && adults.Except(parents).All(h => double.IsNegativeInfinity(h.LastBirth)), "Wrong parents or cooldown.");
             if (observe)
             {
                 trace.VerifyLitters();

@@ -170,12 +170,15 @@ public sealed partial class WorldHumans : RefCounted
     // Only build the full profile on click.
     public Batch InspectTraits(Vector2 point) => InspectNearby(point, 0.5f);
 
-    public Batch InspectNearby(Vector2 point, float radius)
+    public Batch InspectNearby(Vector2 point, float radius) => Profile(HumanAt(point, radius));
+
+    public Batch InspectHuman(int index) =>
+        (uint)index < _environment.Humans.Count ? Profile(_environment.Humans[index]) : new();
+
+    private Batch Profile(HumanAgent closest)
     {
-        var closest = HumanAt(point, radius);
-        if (closest == null)
+        if (closest == null || closest.Death != HumanDeath.None)
             return new();
-        var attributes = closest.Attributes;
         Batch traits = new();
         foreach (var entry in HumanTraits.Catalog)
             if (closest.Traits.Has(entry.Trait))
@@ -188,16 +191,118 @@ public sealed partial class WorldHumans : RefCounted
             ["max_hp"] = closest.Needs.HP.Maximum,
             ["vitals"] = InspectVitals(closest.Id),
             ["skills"] = InspectSkills(closest.Id),
-            ["scores"] = new Batch
-            {
-                [nameof(attributes.Curiosity)] = attributes.Curiosity, [nameof(attributes.Endurance)] = attributes.Endurance,
-                [nameof(attributes.Strength)] = attributes.Strength, [nameof(attributes.Intelligence)] = attributes.Intelligence,
-                [nameof(attributes.Sociability)] = attributes.Sociability, [nameof(attributes.Generosity)] = attributes.Generosity,
-                [nameof(attributes.Recall)] = attributes.Recall, [nameof(attributes.Vitality)] = attributes.Vitality,
-                [nameof(attributes.Dexterity)] = attributes.Dexterity, [nameof(attributes.Empathy)] = attributes.Empathy,
-                [nameof(attributes.Courage)] = attributes.Courage, [nameof(attributes.Diligence)] = attributes.Diligence,
-            },
+            ["scores"] = Scores(closest.Attributes),
         };
+    }
+
+    // The order matches the twelve independent draws in HumanGenetics.InheritAttributes.
+    private static readonly (string Name, Func<HumanAttributes, byte> Read)[] Attributes =
+    [
+        (nameof(HumanAttributes.Curiosity), a => a.Curiosity), (nameof(HumanAttributes.Endurance), a => a.Endurance),
+        (nameof(HumanAttributes.Strength), a => a.Strength), (nameof(HumanAttributes.Intelligence), a => a.Intelligence),
+        (nameof(HumanAttributes.Sociability), a => a.Sociability), (nameof(HumanAttributes.Generosity), a => a.Generosity),
+        (nameof(HumanAttributes.Courage), a => a.Courage), (nameof(HumanAttributes.Diligence), a => a.Diligence),
+        (nameof(HumanAttributes.Recall), a => a.Recall), (nameof(HumanAttributes.Vitality), a => a.Vitality),
+        (nameof(HumanAttributes.Dexterity), a => a.Dexterity), (nameof(HumanAttributes.Empathy), a => a.Empathy),
+    ];
+
+    private static Batch Scores(HumanAttributes attributes)
+    {
+        Batch values = new();
+        foreach (var (name, read) in Attributes) values[name] = read(attributes);
+        return values;
+    }
+
+    private Variant Portrait(HumanAgent human)
+    {
+        var art = _art[HumanEntityProfile.ArtId(human.Life.Stage, human.Female)].AsGodotDictionary();
+        return art["clips"].AsGodotDictionary()[(int)HumanClip.Idle].AsGodotDictionary()["path"];
+    }
+
+    // The roster retains dead humans. Only materialize the focused branch for the HUD.
+    public Batch InspectFamily(int index)
+    {
+        var roster = _environment.Humans;
+        if ((uint)index >= roster.Count) return new();
+        var person = roster[index];
+        Batch Card(HumanAgent h) => new()
+        {
+            ["index"] = h.Id, ["id"] = h.PopulationId, ["female"] = h.Female,
+            ["generation"] = h.Generation, ["portrait"] = Portrait(h),
+            ["stage"] = h.Life.Stage.ToString(), ["dead"] = h.Death != HumanDeath.None,
+        };
+        var data = Card(person);
+        data["origin"] = person.Origin.ToString();
+        data["scores"] = Scores(person.Attributes);
+        Godot.Collections.Array<Batch> parents = [], children = [];
+        foreach (var parent in person.Parents.OrderByDescending(p => p.Female))
+        {
+            var card = Card(parent);
+            card["scores"] = Scores(parent.Attributes);
+            parents.Add(card);
+        }
+        foreach (var child in roster)
+            if (child.Parents.Contains(person)) children.Add(Card(child));
+        data["parents"] = parents;
+        data["children"] = children;
+        var record = person.Inheritance;
+        if (record != null)
+        {
+            data["fitness"] = record.Fitness;
+            data["probability"] = record.Probability;
+            data["pairs"] = record.Pairs;
+            data["father_mask"] = (int)record.FatherAttributes;
+        }
+        Batch traits = new();
+        foreach (var entry in HumanTraits.Catalog)
+            if (person.Traits.Has(entry.Trait))
+                traits[entry.Name] = record == null ? "" : record.Rerolled.Has(entry.Trait) ? "Reroll"
+                    : record.FatherTraits.Has(entry.Trait) ? "Father" : "Mother";
+        data["traits"] = traits;
+        return data;
+    }
+
+    public Batch FamilySummary()
+    {
+        int latest = -1, births = 0, depth = 0, alive = 0, adults = 0, elders = 0;
+        foreach (var person in _environment.Humans)
+        {
+            if (person.Origin == EntryOrigin.Birth)
+            {
+                births++;
+                latest = person.Id;
+                depth = Math.Max(depth, person.Generation);
+            }
+            if (person.Death != HumanDeath.None) continue;
+            alive++;
+            if (person.Life.Stage == HumanStage.Adult) adults++;
+            if (person.Life.Stage == HumanStage.Elder) elders++;
+        }
+        return new()
+        {
+            ["count"] = _environment.Humans.Count, ["alive"] = alive, ["births"] = births,
+            ["latest"] = latest, ["depth"] = depth, ["adults"] = adults, ["elders"] = elders,
+        };
+    }
+
+    public Godot.Collections.Array<Batch> FamilyGenerations()
+    {
+        Godot.Collections.Array<Batch> result = [];
+        foreach (var group in _environment.Humans.GroupBy(h => h.Generation).OrderBy(g => g.Key))
+        {
+            Batch means = new();
+            foreach (var (name, read) in Attributes) means[name] = group.Average(h => (double)read(h.Attributes));
+            var traits = HumanTraits.Catalog.Select(t => (t.Name, Count: group.Count(h => h.Traits.Has(t.Trait))))
+                .OrderByDescending(t => t.Count).First();
+            result.Add(new()
+            {
+                ["generation"] = group.Key, ["total"] = group.Count(),
+                ["alive"] = group.Count(h => h.Death == HumanDeath.None),
+                ["trait"] = traits.Count == 0 ? "-" : traits.Name, ["carriers"] = traits.Count,
+                ["index"] = group.Last().Id, ["means"] = means,
+            });
+        }
+        return result;
     }
 
     // Human IDs index the append-only roster for the lifetime of this world.
@@ -207,11 +312,9 @@ public sealed partial class WorldHumans : RefCounted
             return new();
         var human = _environment.Humans[index];
         var stage = human.Life.Stage;
-        var art = _art[HumanEntityProfile.ArtId(stage, human.Female)].AsGodotDictionary();
-        var idle = art["clips"].AsGodotDictionary()[(int)HumanClip.Idle].AsGodotDictionary();
         return new()
         {
-            ["portrait"] = idle["path"],
+            ["portrait"] = Portrait(human),
             ["stage"] = stage.ToString(),
             ["age"] = (int)(human.Life.Age / HumanLife.SecondsPerYear),
             ["is_leader"] = human.Village?.Leader == human,

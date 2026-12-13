@@ -6,11 +6,14 @@ Run from the project root in PowerShell 7.2 or later. Use Godot 4.7.2 .NET with 
 | --- | --- |
 | One two-hour seed, with full replay | `pwsh -File tests/stability.ps1 -Seed kinfield` |
 | Same world with GA enabled | `pwsh -File tests/stability.ps1 -Seed kinfield -Genetics GA` |
+| Four modes with replay and comparison, 1,800 simulated seconds | `pwsh -File tests/ga.ps1 -Set Smoke -Seed 42` |
+| Original and tuned fitness weighting on ten development seeds, 1,800 simulated seconds | `pwsh -File tests/ga.ps1 -Set Tuning` |
+| Four matched development sets with replay and comparison | `pwsh -File tests/ga.ps1 -Set Development` |
 | Ten development seeds and both map checks, verified against every reference field | `pwsh -File tests/stability.ps1 -Set Reference` |
 | Eight compact founders (gameplay default) | `pwsh -File tests/stability.ps1 -Set Development` |
 | Four compact founders with current jobs | `pwsh -File tests/stability.ps1 -Set Development -Founders 4` |
 | Twelve compact founders | `pwsh -File tests/stability.ps1 -Set Development -Founders 12` |
-| World Settings, genetics, family, housing, trait, characteristic, speed and wildlife checks | `pwsh -File tests/regression.ps1` |
+| World Settings, family tree HUD, genetics, family, housing, trait, characteristic, speed and wildlife checks | `pwsh -File tests/regression.ps1` |
 | Include three sequential fresh stress and settled village processes | `pwsh -File tests/regression.ps1 -Benchmark` |
 | Check matching founders and compute per-seed changes | `node tests/compare.cjs <control-directory> <candidate-directory>` |
 
@@ -22,7 +25,19 @@ Village jobs are enabled in normal gameplay and in the PowerShell runner. The Re
 
 The `JobSamples` array in each diagnostic JSON groups adult person-seconds by primary `Job` and claimed `Task`, including travel to the work site. A null task means no village claim at that sample. To measure specialization, divide seconds where job and task match by all claimed seconds excluding shared `Hauling`. Check hunger and construction times alongside this share.
 
-The [GA implementation plan](../docs/ga-implementation-plan.md) describes the four values of `-Genetics`. The default is `NonGA`. The reference set requires this mode. For direct scene runs pass `genetics=GA` and `villageJobs=true` to match the GA option in World Settings. Each diagnostic JSON records the selected mode in `Genetics`. The shared `CharacteristicVersion` identifies the seed streams used by all modes.
+The [GA implementation plan](../docs/ga-implementation-plan.md) describes the four experiment modes and the historical `LinearGA` control. The default is `NonGA`. The reference set requires this mode. For direct scene runs pass `genetics=GA` and `villageJobs=true` to match the GA option in World Settings. Each diagnostic JSON records the selected mode in `Genetics`. The shared `CharacteristicVersion` identifies the seed streams used by all modes.
+
+## Comparing genetic modes
+
+`ga.ps1` runs the modes sequentially. Each observer enumerates eligible pairs and predicts the parents from a separate copy of the selection stream. It checks the prediction against the birth ledger. The JSON `Selections` array records the parents, pair count, selection probability, pair fitness and mean eligible fitness for each litter. A null draw means the decision required no random choice.
+
+The last directory contains `ga-inputs.json` with the source paths. To regenerate the four-mode reports from current traces, run `node tests/ga-report.cjs <NonGA-dir> <RandomSelection-dir> <Inheritance-dir> <GA-dir>`. The report checks matching configurations, builds, founders, arrival locations and placement profiles.
+
+The tuning set runs only `LinearGA` and `GA`. Regenerate these reports with `node tests/ga-report.cjs <LinearGA-dir> <GA-dir>`. The additional `ga-weights.csv` uses the original candidate scores and draw for each litter with a choice. Gain is expected pair fitness under each rule minus the uniform mean. Effective share is `1 / (pair count × sum of squared probabilities)`, with 1 for uniform selection. The last two columns flag changes from a uniform draw on those same candidates. The other reports use each simulation's actual births.
+
+- `ga-worlds.csv` includes every world. Hunger share is the fraction of living samples with severe hunger. Choice share is the fraction of litters with multiple eligible pairs. Fitness advantage is the mean selected pair fitness minus the eligible mean within each multiple-choice litter, averaged equally across those litters. A blank means no observations. Replay seconds measure elapsed time in the simulation loop with family observers off. Use an isolated machine with fixed concurrency for timing comparisons.
+- `ga-changes.csv` gives candidate minus control by seed for pair ordering, inheritance, fitness weighting and the overall GA effect. Share changes use fractions, so 0.01 means one percentage point.
+- `ga-cohorts.csv` separates all profiles at each depth from those alive at the end. Each founder column counts people descended from that founder in initial roster order, including the founder at depth zero. One person can represent several lines. Attribute columns give means and population standard deviations. Named traits give carrier fractions. Empty survivor cohorts retain a zero count and blank statistics.
 
 ## Reading the data
 

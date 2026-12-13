@@ -43,13 +43,14 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
         public int Dependents { get; set; }
         public int Home { get; set; }
         public int FeasiblePairs { get; set; }
-        internal List<(long Mother, long Father)> Candidates { get; } = [];
         public long? Mother { get; set; }
         public long? Father { get; set; }
         public int LitterSize { get; set; }
     }
 
     internal readonly List<FamilyCheck> Checks = [];
+    private readonly Random _selection = new(world.Families.SelectionSeed);
+    private readonly List<object> _selections = [];
     private readonly List<Profile> _entries = [];
     private readonly Dictionary<long, int> _depths = [];
     private int _eventIndex;
@@ -363,6 +364,7 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             ParentCooldown = cooldown == 0 ? 0 : PairCount(ready),
         };
         Checks.Add(check);
+        List<(long Mother, long Father, double Fitness)> candidates = [];
         foreach (var mother in adults.Where(h => h.Female))
         foreach (var partner in adults.Where(h => !h.Female))
         {
@@ -384,22 +386,53 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             if (stage >= Stage.Home) check.Home++;
             if (stage != Stage.Tiles) continue;
             check.FeasiblePairs++;
-            if (world.Families.Mode != GeneticMode.NonGA)
-                check.Candidates.Add((mother.PopulationId, partner.PopulationId));
+            candidates.Add((mother.PopulationId, partner.PopulationId, HumanGenetics.PairFitness(mother, partner)));
             if (_feasible.Add((mother.PopulationId, partner.PopulationId)))
             {
                 RecordEvent("Feasible", mother, partner);
                 if (_movers.Contains(key.Item1) || _movers.Contains(key.Item2))
                     RecordEvent("FirstFeasibleAfterMove", mother, partner);
             }
-            check.Mother ??= mother.PopulationId;
-            check.Father ??= partner.PopulationId;
         }
+        if (candidates.Count > 0)
+            PredictSelection(check, candidates);
         void Track(string barrier, (long, long) pair)
         {
             if (!_pairsByBarrier.TryGetValue(barrier, out var pairs)) _pairsByBarrier[barrier] = pairs = [];
             pairs.Add(pair);
         }
+    }
+
+    // Replay the selection stream independently, before any newborn changes the village.
+    // Subtract probabilities in enumeration order instead of using gameplay's cumulative bounds.
+    private void PredictSelection(FamilyCheck check, List<(long Mother, long Father, double Fitness)> pairs)
+    {
+        var mode = world.Families.Mode;
+        double total = pairs.Sum(p => p.Fitness);
+        // Calculate the specified curve independently of the gameplay implementation.
+        double Weight(double score) => 2.5 + 1.5 * Math.Tanh(10 * (score - 1.8));
+        double weightSum = mode == GeneticMode.GA ? pairs.Sum(p => Weight(p.Fitness)) : 0;
+        double Probability(int i) => mode switch
+        {
+            GeneticMode.NonGA => i == 0 ? 1 : 0,
+            GeneticMode.GA => Weight(pairs[i].Fitness) / weightSum,
+            GeneticMode.LinearGA => pairs[i].Fitness / total,
+            _ => 1.0 / pairs.Count,
+        };
+        double? draw = mode != GeneticMode.NonGA && pairs.Count > 1 ? _selection.NextDouble() : null;
+        double remainder = draw ?? 0;
+        int index = 0;
+        while (index < pairs.Count - 1 && remainder >= Probability(index))
+            remainder -= Probability(index++);
+        var chosen = pairs[index];
+        check.Mother = chosen.Mother;
+        check.Father = chosen.Father;
+        _selections.Add(new
+        {
+            check.Time, check.Mother, check.Father, check.FeasiblePairs, Draw = draw,
+            Probability = Probability(index), chosen.Fitness, MeanFitness = total / pairs.Count,
+            SelectedIndex = index, PairFitness = pairs.Select(p => p.Fitness).ToArray(),
+        });
     }
 
     internal Profile[] Profiles()
@@ -416,13 +449,8 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             .ToDictionary(g => g.Key, g => g.Count());
         foreach (var check in Checks.Where(c => c.FeasiblePairs > 0))
         {
-            // In the control, keep checking the first eligible pair. For sampled
-            // modes identify the actual pair from the independently observed set.
-            if (world.Families.Mode != GeneticMode.NonGA)
-                (check.Mother, check.Father) = check.Candidates.Single(pair =>
-                    litters.ContainsKey((check.Time, pair.Mother, pair.Father)));
             if (!litters.Remove((check.Time, check.Mother, check.Father), out int count) || count is < 1 or > 3)
-                throw new InvalidOperationException($"Eligible pair did not match a litter at {check.Time}.");
+                throw new InvalidOperationException($"Expected parents {check.Mother}/{check.Father} at {check.Time} in {world.Families.Mode}.");
             if (!world.LegacyHousing && check.Members + count > check.Beds)
                 throw new InvalidOperationException($"Litter exceeded completed beds at {check.Time}.");
             check.LitterSize = count;
@@ -432,7 +460,7 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
     }
 
     internal void Write(string path, string seed, Vector2I dimensions, int seconds, int hz,
-        int founders, List<Profile> placements, bool verified, bool grouped)
+        int founders, List<Profile> placements, bool verified, bool grouped, double? replaySeconds)
     {
         var assembly = typeof(PopulationDiagnostics).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
@@ -446,6 +474,8 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             AssemblyId = assembly.ManifestModule.ModuleVersionId,
             Godot = Engine.GetVersionInfo()["string"].AsString(), DotNet = System.Environment.Version.ToString(),
             FamilyPolicy = world.Families.Policy.ToString(), Genetics = world.Families.Mode.ToString(),
+            Selections = _selections,
+            TraitMasks = HumanTraits.Catalog.ToDictionary(t => t.Trait.ToString(), t => $"0x{(ulong)t.Trait:X16}"),
             Grouped = grouped, world.LegacyHousing,
             HousingReserve = world.HousingReserve.ToString(),
             world.UseVillageJobs,
@@ -453,7 +483,7 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             DistinctPairs = _pairsByBarrier.ToDictionary(p => p.Key, p => p.Value.Count),
             Intervals = _intervals, ReadyAtEnd = ReadyPairs(),
             CharacteristicVersion = HumanCharacteristicSeeds.Version, Seed = seed, Width = dimensions.X, Height = dimensions.Y,
-            Seconds = seconds, Hz = hz, Founders = founders, VerifiedReplay = verified,
+            Seconds = seconds, Hz = hz, Founders = founders, VerifiedReplay = verified, ReplaySeconds = replaySeconds,
             LivingSamples = _livingSamples, HungrySamples = _hungrySamples, CompatiblePairsAtEnd = CompatiblePairs(),
             Adulthood = _adulthood, FirstBond = _firstBond, FamilyEvents = _familyEvents,
             SeparatedPairs = _separated.Count, Visits = _visits, AdultLocations = _locations,

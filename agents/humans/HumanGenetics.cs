@@ -2,11 +2,22 @@ using System;
 
 namespace Kinfield.People;
 
-// The two intermediate modes isolate selection order and inheritance in headless runs.
-internal enum GeneticMode { NonGA, RandomSelection, Inheritance, GA }
+// Headless controls isolate ordering, inheritance and the original linear weighting.
+internal enum GeneticMode { NonGA, RandomSelection, Inheritance, GA, LinearGA }
 
 internal static class HumanGenetics
 {
+    // Record the actual draws. Comparing values would be ambiguous when parents match.
+    internal sealed class Inheritance(double fitness, double probability, int pairs)
+    {
+        internal double Fitness => fitness;
+        internal double Probability => probability;
+        internal int Pairs => pairs;
+        internal ushort FatherAttributes;
+        internal HumanTrait FatherTraits;
+        internal HumanTrait Rerolled;
+    }
+
     internal const double AttributeMutation = 0.05;
     internal const double TraitMutation = 0.02;
 
@@ -15,9 +26,21 @@ internal static class HumanGenetics
     internal static double Fitness(HumanNeeds needs) =>
         1 + (needs.Health + (1 - needs.Hunger) + (1 - needs.Fatigue)) / 3;
 
-    internal static HumanAttributes InheritAttributes(int seed, HumanAttributes a, HumanAttributes b)
+    internal static double PairFitness(HumanAgent mother, HumanAgent father) =>
+        (Fitness(mother.Needs) + Fitness(father.Needs)) / 2;
+
+    // Ready pairs clustered around 1.8 in the development worlds. A sigmoid
+    // responds most near that score and bounds the odds between pairs at 4:1.
+    private const double Midpoint = 1.8;
+    private const double Slope = 20;
+    internal static double SelectionWeight(double fitness) =>
+        1 + 3 / (1 + Math.Exp(Slope * (Midpoint - fitness)));
+
+    internal static HumanAttributes InheritAttributes(int seed, HumanAttributes a, HumanAttributes b,
+        Inheritance record = null)
     {
         var random = new Random(seed ^ 0x47415454);
+        int index = 0;
         return new(
             Gene(a.Curiosity, b.Curiosity), Gene(a.Endurance, b.Endurance),
             Gene(a.Strength, b.Strength), Gene(a.Intelligence, b.Intelligence),
@@ -28,7 +51,10 @@ internal static class HumanGenetics
 
         byte Gene(byte first, byte second)
         {
-            byte value = random.Next(2) == 0 ? first : second;
+            bool father = random.Next(2) != 0;
+            if (record != null && father) record.FatherAttributes |= (ushort)(1 << index);
+            index++;
+            byte value = father ? second : first;
             if (random.NextDouble() >= AttributeMutation)
                 return value;
             int step = random.Next(1, 11) * (random.Next(2) == 0 ? -1 : 1);
@@ -36,7 +62,8 @@ internal static class HumanGenetics
         }
     }
 
-    internal static HumanTrait InheritTraits(int seed, HumanAttributes attributes, HumanTrait a, HumanTrait b)
+    internal static HumanTrait InheritTraits(int seed, HumanAttributes attributes, HumanTrait a, HumanTrait b,
+        Inheritance record = null)
     {
         var random = new Random(seed ^ 0x47545254);
         HumanTrait result = HumanTrait.None;
@@ -46,10 +73,16 @@ internal static class HumanGenetics
             // Treat opposing flags and absence as alternatives at one locus.
             if (definition.Opposite != HumanTrait.None && (ulong)definition.Trait > (ulong)definition.Opposite)
                 continue;
-            var source = random.Next(2) == 0 ? a : b;
+            var locus = definition.Trait | definition.Opposite;
+            bool father = random.Next(2) != 0;
+            var source = father ? b : a;
+            if (record != null && father) record.FatherTraits |= locus;
             if (random.NextDouble() < TraitMutation)
+            {
+                if (record != null) record.Rerolled |= locus;
                 source = fresh ??= HumanTraits.Generate(seed, attributes);
-            result |= source & (definition.Trait | definition.Opposite);
+            }
+            result |= source & locus;
         }
         return result;
     }

@@ -69,6 +69,8 @@ internal sealed partial class HumanAgent
         Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: seed);
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
+        Origin = Parents.Count > 0 ? EntryOrigin.Birth : origin;
+        Generation = Parents.Count == 0 ? 0 : 1 + Parents.Max(p => p.Generation);
         Id = world.Register(this);
         if (origin == EntryOrigin.Placement)
             Village = world.VillageForPlacement(this);
@@ -81,7 +83,7 @@ internal sealed partial class HumanAgent
             else
                 father = parent.PopulationId;
         }
-        PopulationId = world.Ledger?.Enter(HumanEntityProfile.Name, Parents.Count > 0 ? EntryOrigin.Birth : origin,
+        PopulationId = world.Ledger?.Enter(HumanEntityProfile.Name, Origin,
             world.Time, start, age, female, mother, father) ?? 0;
     }
 
@@ -104,6 +106,9 @@ internal sealed partial class HumanAgent
     internal long PopulationId { get; }
     internal bool Female { get; }
     internal IReadOnlyList<HumanAgent> Parents { get; }
+    internal EntryOrigin Origin { get; }
+    internal int Generation { get; }
+    internal HumanGenetics.Inheritance Inheritance { get; init; }
     internal double LastBirth { get; set; } = double.NegativeInfinity;
     internal HumanWork? Job { get; set; }
     internal HumanVillage Village

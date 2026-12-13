@@ -37,7 +37,7 @@ func _ready() -> void:
 	for dock: Control in [$Census, $PopulationPanel, $SpeedDock, $Guide, $GuideToggle, $Hint]:
 		dock.scale = Vector2.ONE * DOCK_SCALE
 		dock.pivot_offset_ratio = Vector2(dock.anchor_left, dock.anchor_top)
-	for panel: Control in [$Guide, $Traits, $PopulationPanel, $Hint]:
+	for panel: Control in [$Guide, $Traits, $PopulationPanel, $Hint, $FamilyTree]:
 		panel.visibility_changed.connect(_transition.bind(panel))
 	if not DisplayServer.accessibility_should_reduce_animation():
 		_farm.draw.connect(_draw_smoke)
@@ -60,6 +60,11 @@ func _ready() -> void:
 		_population_table.set_column_title(index, columns[index])
 		_population_table.set_column_expand_ratio(index, 6 if index == 0 else 2)
 	$Traits/SkillRefresh.timeout.connect(_refresh_skills)
+	$FamilyButton.icon = Art.icon(Icon.SPROUT)
+	$FamilyButton.pressed.connect(_toggle_family)
+	$Traits.family_requested.connect(_open_family)
+	$FamilyTree.profile_requested.connect(func(index: int) -> void:
+		show_traits(_population_world.GetHumans().InspectHuman(index)))
 	_population_button.toggled.connect(_toggle_population)
 	_population_timer.timeout.connect(_refresh_population)
 	$PopulationPanel/Contents/Export.pressed.connect(_export_population)
@@ -152,7 +157,24 @@ func _toggle_guide(open: bool) -> void:
 		clear_selection()
 
 
+func _toggle_family() -> void:
+	if $FamilyTree.visible:
+		$FamilyTree.hide()
+	else:
+		_open_family(-1)
+
+
+func _open_family(index: int) -> void:
+	if _population_world == null:
+		return
+	$GuideToggle.button_pressed = false
+	_population_button.button_pressed = false
+	$Traits.display({})
+	$FamilyTree.open(_population_world.GetHumans(), index)
+
+
 func show_traits(person: Dictionary) -> void:
+	$FamilyTree.hide()
 	if not person.is_empty():
 		$GuideToggle.button_pressed = false
 		_population_button.button_pressed = false
@@ -167,6 +189,7 @@ func _refresh_skills() -> void:
 func bind_population(world: WorldChunks) -> void:
 	show_traits({})
 	_population_world = world
+	$FamilyTree/More.button_pressed = false
 	_population_revision = -1
 	_export_status.hide()
 	_population_timer.start()
@@ -186,6 +209,8 @@ func _toggle_population(open: bool) -> void:
 func _refresh_population() -> void:
 	if _population_world == null:
 		return
+	if $FamilyTree.visible:
+		$FamilyTree.refresh()
 	var revision := _population_world.GetPopulationRevision()
 	if revision == _population_revision:
 		return

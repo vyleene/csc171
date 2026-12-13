@@ -7,6 +7,7 @@
 [ext_resource type="Texture2D" path="res://assets/ui/hud/falls.svg" id="falls"]
 
 [ext_resource type="PackedScene" path="res://ui/human_profile.tscn" id="profile"]
+[ext_resource type="PackedScene" path="res://ui/family_tree.tscn" id="family"]
 
 [node name="WorldHUD" type="Control"]
 layout_mode = 3
@@ -90,6 +91,19 @@ layout_mode = 2
 mouse_filter = 2
 size_flags_vertical = 4
 theme_type_variation = &"Heading"
+
+[node name="FamilyButton" type="Button" parent="."]
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -415.0
+offset_right = -246.0
+offset_top = 42.0
+offset_bottom = 78.0
+mouse_default_cursor_shape = 2
+tooltip_text = "Explore parents, children and family traits"
+text = "Family tree"
+theme_override_constants/icon_max_width = 22
 
 [node name="SpeedDock" type="Panel" parent="."]
 layout_mode = 1
@@ -277,6 +291,9 @@ anchor_right = 0.5
 anchor_bottom = 0.5
 grow_horizontal = 2
 grow_vertical = 2
+
+[node name="FamilyTree" parent="." instance=ExtResource("family")]
+visible = false
 
 [node name="SceneryTimer" type="Timer" parent="."]
 wait_time = 0.125

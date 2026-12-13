@@ -1,14 +1,15 @@
 #Requires -Version 7.2
 param(
-    [ValidateSet('Single','Reference','Development','Validation','Sizes','Endurance')]
+    [ValidateSet('Single','Smoke','Tuning','Reference','Development','Validation','Sizes','Endurance')]
     [string]$Set = 'Single',
     [string]$Seed = 'kinfield',
     [ValidateSet(4,8,12)][int]$Founders = 8,
-    [ValidateSet('NonGA','RandomSelection','Inheritance','GA')][string]$Genetics = 'NonGA',
+    [ValidateSet('NonGA','RandomSelection','Inheritance','LinearGA','GA')][string]$Genetics = 'NonGA',
     [ValidateSet('exchange','meetings','routes')][string]$Families = 'exchange',
     [ValidateSet('compact','groups')][string]$Layout = 'compact',
     [ValidateSet('Standard','Always','AtCapacity','BaseCapacity')][string]$Reserve = 'Standard',
     [switch]$LegacyWork,
+    [switch]$PassThru,
     [ValidateRange(1,12)][int]$Jobs = 5
 )
 $ErrorActionPreference = 'Stop'
@@ -21,6 +22,8 @@ if ($Set -eq 'Reference' -and !$baseline) { throw 'Reference requires NonGA, fou
 if ($Layout -eq 'groups' -and ($Founders -ne 12 -or $Families -eq 'exchange')) { throw 'Groups require 12 founders with meetings or routes' }
 $rows = @(switch ($Set) {
     Single { [pscustomobject]@{seed=$Seed; size=256; seconds=7200} }
+    Smoke { [pscustomobject]@{seed=$Seed; size=256; seconds=1800} }
+    Tuning { $ref | Where-Object size -eq 256 | ForEach-Object { [pscustomobject]@{seed=$_.seed; size=256; seconds=1800} } }
     Reference { $ref }
     Development { $ref | Where-Object size -eq 256 }
     Sizes { $ref | Where-Object size -ne 256 }
@@ -30,7 +33,7 @@ $rows = @(switch ($Set) {
 $policy = $Reserve.ToLowerInvariant()
 $dir = (New-Item -ItemType Directory -Path ".godot/stability/$Set-$Genetics-$Founders-$Families-$Layout-$policy-$(Get-Date -Format yyyyMMdd-HHmmss-fff)" -Force).FullName
 Write-Host "Results in $dir"
-dotnet build -c Debug -p:Optimize=true
+dotnet build -c Debug -p:Optimize=true | Out-Host
 if ($LASTEXITCODE) { throw 'Build failed' }
 @{revision=git rev-parse HEAD; sdk=dotnet --version; build='Debug Optimize=true'; founders=$Founders; genetics=$Genetics; families=$Families; layout=$Layout; reserve=$Reserve; set=$Set; jobs=$Jobs; villageJobs=$villageJobs; runs=$rows} | ConvertTo-Json -Depth 5 | Set-Content "$dir/manifest.json"
 $results = $rows | ForEach-Object -Parallel {
@@ -54,5 +57,6 @@ $results = $rows | ForEach-Object -Parallel {
 } -ThrottleLimit $Jobs
 $results | Export-Csv "$dir/status.csv" -NoTypeInformation
 if (@($results).Count -ne @($rows).Count -or $results.Where({!$_.success}).Count) { throw "Incomplete or failed run in $dir" }
-node tests/summarize.cjs $dir
+node tests/summarize.cjs $dir | Out-Host
 if ($LASTEXITCODE) { throw "Summary verification failed in $dir" }
+if ($PassThru) { $dir }

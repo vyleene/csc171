@@ -43,6 +43,12 @@ layout_mode = 2
 theme_type_variation = &"Heading"
 size_flags_horizontal = 3
 
+[node name="Family" type="Button" parent="Contents/Header/Info/Line"]
+layout_mode = 2
+text = "Family tree"
+mouse_default_cursor_shape = 2
+tooltip_text = "View parents, children and inherited traits"
+
 [node name="Close" type="Button" parent="Contents/Header/Info/Line"]
 layout_mode = 2
 text = "X"

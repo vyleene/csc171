@@ -86,6 +86,7 @@ public partial class EcosystemCheck : Node
             Simulate(trace, true);
             trace?.VerifyLitters();
             var ledger = world.Population;
+            double? replaySeconds = null;
             if (verify)
             {
                 world.GenerateForMode(seed, dimensions, genetics);
@@ -103,13 +104,15 @@ public partial class EcosystemCheck : Node
                     {
                         if (phase == HumanTickPhase.Families) familyTicks += elapsed;
                     };
+                long started = Stopwatch.GetTimestamp();
                 Simulate(control, false);
+                replaySeconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
                 Require(ledger.Events.SequenceEqual(world.Population.Events), "Family diagnostics changed the event trace.");
                 Require(trace.Profiles().SequenceEqual(control.Profiles()), "Family diagnostics changed human profiles.");
                 GD.Print("Family diagnostics on/off replay matched.");
             }
             trace?.Write(diagnostics, seed, dimensions, seconds, hz, world.HumanFounderCount, placements, verify,
-                world.GroupFounders);
+                world.GroupFounders, replaySeconds);
             if (csv.Length != 0)
             {
                 using var writer = new StreamWriter(csv, false, new UTF8Encoding(false)) { NewLine = "\r\n" };

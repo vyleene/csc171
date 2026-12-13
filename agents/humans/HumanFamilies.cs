@@ -14,7 +14,9 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
     GeneticMode genetics = GeneticMode.NonGA)
 {
     internal GeneticMode Mode => genetics;
-    private readonly Random _selection = new(seed ^ 0x50414952);
+    private const int SelectionSalt = 0x50414952;
+    internal int SelectionSeed => seed ^ SelectionSalt;
+    private readonly Random _selection = new(seed ^ SelectionSalt);
     internal FamilyPolicy Policy => policy;
     internal bool ExchangeEnabled => policy == FamilyPolicy.Exchange || CoordinateVisits;
     internal bool CoordinateVisits => policy is FamilyPolicy.Meetings or FamilyPolicy.Routes;
@@ -123,7 +125,7 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
     }
 
     private readonly record struct Pair(HumanAgent Mother, HumanAgent Partner,
-        HumanVillage.Shelter Home, List<Vector2I> Tiles);
+        HumanVillage.Shelter Home, List<Vector2I> Tiles, int Choices = 1, double Probability = 1);
 
     private Pair? SelectPair(HumanEnvironment world, HumanAgent[] members, HumanVillage group, double now)
     {
@@ -139,9 +141,12 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
             Pair pair = new(mother, partner, home, birthTiles);
             if (Mode == GeneticMode.NonGA)
                 return pair;
-            total += Mode == GeneticMode.GA
-                ? (HumanGenetics.Fitness(mother.Needs) + HumanGenetics.Fitness(partner.Needs)) / 2
-                : 1;
+            total += Mode switch
+            {
+                GeneticMode.GA => HumanGenetics.SelectionWeight(HumanGenetics.PairFitness(mother, partner)),
+                GeneticMode.LinearGA => HumanGenetics.PairFitness(mother, partner),
+                _ => 1,
+            };
             candidates.Add((pair, total));
         }
         if (candidates.Count == 0)
@@ -149,12 +154,19 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
         if (candidates.Count == 1)
             return candidates[0].Pair;
         double roll = _selection.NextDouble() * total;
-        return candidates.First(candidate => roll < candidate.Upper).Pair;
+        double lower = 0;
+        foreach (var candidate in candidates)
+        {
+            if (roll < candidate.Upper)
+                return candidate.Pair with { Choices = candidates.Count, Probability = (candidate.Upper - lower) / total };
+            lower = candidate.Upper;
+        }
+        throw new InvalidOperationException("Parent draw outside candidate weights.");
     }
 
     private void GiveBirth(HumanEnvironment world, Pair pair, int members, HumanVillage group, double now)
     {
-        var (mother, partner, home, birthTiles) = pair;
+        var (mother, partner, home, birthTiles, choices, probability) = pair;
         int spare = group.Beds - members;
         if (!home.Complete || spare <= 0)
             return;
@@ -165,13 +177,15 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
             int profileSeed = world.CharacteristicSeeds.NextBirth();
             HumanAttributes? attributes = null;
             HumanTrait? traits = null;
-            if (Mode is GeneticMode.Inheritance or GeneticMode.GA)
+            HumanGenetics.Inheritance record = null;
+            if (Mode is GeneticMode.Inheritance or GeneticMode.LinearGA or GeneticMode.GA)
             {
-                attributes = HumanGenetics.InheritAttributes(profileSeed, mother.Attributes, partner.Attributes);
-                traits = HumanGenetics.InheritTraits(profileSeed, attributes.Value, mother.Traits, partner.Traits);
+                record = new(HumanGenetics.PairFitness(mother, partner), probability, choices);
+                attributes = HumanGenetics.InheritAttributes(profileSeed, mother.Attributes, partner.Attributes, record);
+                traits = HumanGenetics.InheritTraits(profileSeed, attributes.Value, mother.Traits, partner.Traits, record);
             }
             _ = new HumanAgent(world, birthTiles[index], _random.Next(), 0, _random.Next(2) == 0, parents,
-                attributes: attributes, traits: traits, characteristicSeed: profileSeed) { Village = group };
+                attributes: attributes, traits: traits, characteristicSeed: profileSeed) { Village = group, Inheritance = record };
         }
         if (HomePriority(home, mother, partner, group) == 1
             && !group.Homes.Any(other => HomePriority(other, mother, partner, group) == 2))

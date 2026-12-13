@@ -22,8 +22,8 @@ func _ready() -> void:
 
 func _update_trait_hint(use_ga: bool) -> void:
 	%TraitHint.text = (
-		"Children inherit attributes and traits, with occasional mutations."
-		if use_ga else "Children roll their own attributes and traits."
+		"Healthier, better-fed and better-rested pairs are more likely to have children.\nChildren inherit attributes and traits, with occasional mutations."
+		if use_ga else "The first eligible pair has children.\nChildren roll their own attributes and traits."
 	)
 
 

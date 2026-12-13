@@ -30,15 +30,22 @@ internal static class HumanCharacteristicChecks
         bool mixed = false, mutated = false, newTrait = false;
         for (int seed = 0; seed < 1024; seed++)
         {
-            var a = HumanGenetics.InheritAttributes(seed, low, high);
+            var record = new HumanGenetics.Inheritance(1.8, 1, 1);
+            var a = HumanGenetics.InheritAttributes(seed, low, high, record);
             byte[] values = [a.Curiosity, a.Endurance, a.Strength, a.Intelligence, a.Sociability,
                 a.Generosity, a.Courage, a.Diligence, a.Recall, a.Vitality, a.Dexterity, a.Empathy];
             Require(values.All(v => v is <= 10 or >= 90 and <= 100), "Mutation exceeded its bounds.");
+            for (int i = 0; i < values.Length; i++)
+                Require(((record.FatherAttributes >> i) & 1) == (values[i] >= 90 ? 1 : 0),
+                    "Family tree attributed a score to the wrong parent.");
             mixed |= values.Min() == 0 && values.Max() == 100;
             mutated |= values.Any(v => v is > 0 and < 100);
             const HumanTrait first = HumanTrait.BigGuy | HumanTrait.LivingMap;
             const HumanTrait second = HumanTrait.Tiny | HumanTrait.Scatterbrain;
-            var traits = HumanGenetics.InheritTraits(seed, a, first, second);
+            var traits = HumanGenetics.InheritTraits(seed, a, first, second, record);
+            var inherited = (first & ~record.FatherTraits) | (second & record.FatherTraits);
+            Require((traits & ~record.Rerolled) == (inherited & ~record.Rerolled),
+                "Family tree attributed a trait to the wrong parent.");
             Require(HumanTraits.Catalog.All(d => !traits.Has(d.Trait) || !traits.Has(d.Opposite)),
                 "A child inherited opposing traits.");
             newTrait |= (traits & ~(first | second)) != 0;
@@ -48,17 +55,34 @@ internal static class HumanCharacteristicChecks
 
     private static void CheckSelection()
     {
-        // Two eligible fathers. With the same draw, improving the second father's
-        // condition can only move the boundary in his favor.
-        int changes = 0;
+        var needs = new HumanNeeds(maximum: 200) { Hunger = 0, Fatigue = 0 };
+        Require(HumanGenetics.Fitness(needs) == 2, "Healthy, fed and rested fitness must be two.");
+        needs.HP.Damage(50, combat: false);
+        needs.Hunger = 0.5;
+        needs.Fatigue = 0.25;
+        Require(Math.Abs(HumanGenetics.Fitness(needs) - (1 + 2.0 / 3)) < 1e-12,
+            "Fitness must average fractional health, satiety and rest.");
+        double previous = 0;
+        for (int i = 0; i <= 100; i++)
+        {
+            double weight = HumanGenetics.SelectionWeight(1 + i / 100.0);
+            Require(weight is >= 1 and <= 4 && weight > previous, "Pair weights must increase and stay bounded.");
+            previous = weight;
+        }
+        Require(HumanGenetics.SelectionWeight(1.8) == 2.5, "Unexpected selection midpoint.");
+        // Two eligible fathers, same draw. Compare both weighting rules with uniform selection.
+        int linearChanges = 0, tunedChanges = 0;
         for (int seed = 0; seed < 128; seed++)
         {
             bool uniform = SecondFather(seed, GeneticMode.Inheritance);
+            bool linear = SecondFather(seed, GeneticMode.LinearGA);
             bool weighted = SecondFather(seed, GeneticMode.GA);
-            Require(!uniform || weighted, "Fitness selection favored the hungrier, more tired parent.");
-            if (uniform != weighted) changes++;
+            Require((!uniform || linear) && (!linear || weighted), "Fitness selection favored the hungrier, more tired parent.");
+            if (uniform != linear) linearChanges++;
+            if (uniform != weighted) tunedChanges++;
         }
-        Require(changes > 0, "Fitness weights never changed parent selection.");
+        Require(linearChanges > 0 && tunedChanges > linearChanges, "Tuning did not strengthen selection.");
+        GD.Print($"Parent changes vs uniform over 128 draws: linear={linearChanges}, tuned={tunedChanges}");
 
         static bool SecondFather(int seed, GeneticMode mode)
         {
@@ -180,7 +204,7 @@ internal static class HumanCharacteristicChecks
     internal static void CheckEntry(HumanAgent human, int profileSeed, int behaviorSeed, bool female,
         GeneticMode mode = GeneticMode.NonGA)
     {
-        bool inherit = mode is GeneticMode.Inheritance or GeneticMode.GA;
+        bool inherit = mode is GeneticMode.Inheritance or GeneticMode.LinearGA or GeneticMode.GA;
         var attributes = inherit ? HumanGenetics.InheritAttributes(profileSeed,
             human.Parents[0].Attributes, human.Parents[1].Attributes) : HumanAttributes.Generate(profileSeed);
         var traits = inherit ? HumanGenetics.InheritTraits(profileSeed, attributes,

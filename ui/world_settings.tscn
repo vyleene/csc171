@@ -168,7 +168,8 @@ script = ExtResource("3")
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-text = "Children roll their own attributes and traits."
+text = "The first eligible pair has children.\nChildren roll their own attributes and traits."
+autowrap_mode = 3
 
 [node name="Actions" type="HBoxContainer" parent="Center/Card/Form"]
 layout_mode = 2

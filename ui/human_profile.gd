@@ -1,5 +1,7 @@
 extends PanelContainer
 
+signal family_requested(index: int)
+
 const Art = preload("res://ui/hud_art.gd")
 const Transition = preload("res://ui/hud_transition.gd")
 const Icon = Art.Icon
@@ -73,7 +75,7 @@ var _selected_badge: Button
 var _badges := ButtonGroup.new()
 
 
-func _trait_icon(key: String) -> Texture2D:
+static func trait_icon(key: String) -> Texture2D:
 	var index: int = TRAIT_ICONS.get(key, 38)
 	var icon := AtlasTexture.new()
 	icon.atlas = SHEETS[index / 16]
@@ -100,6 +102,7 @@ func _ready() -> void:
 	minimum_size_changed.connect(_center)
 	_info.get_node("Age").mouse_filter = Control.MOUSE_FILTER_PASS
 	_info.get_node("Line/Close").pressed.connect(display.bind({}))
+	_info.get_node("Line/Family").pressed.connect(func() -> void: family_requested.emit(inspected_index))
 	for tab: Button in $Contents/Tabs.get_children():
 		tab.pressed.connect(_select_tab.bind(tab.get_index()))
 		tab.pressed.connect(_spark.bind(tab))
@@ -156,7 +159,7 @@ func display(person: Dictionary) -> void:
 		badge.pressed.connect(_describe.bind(badge))
 		badge.pressed.connect(_spark.bind(badge))
 		badge.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		badge.icon = _trait_icon(key)
+		badge.icon = trait_icon(key)
 		badge.add_theme_constant_override("icon_max_width", 24)
 		badge.add_theme_constant_override("h_separation", 8)
 		badge.text = key

@@ -21,6 +21,11 @@ func _run() -> void:
 		settings.get_node("%GA").button_pressed = true
 		if not use_ga:
 			settings.get_node("%NonGA").button_pressed = true
+		var hint: String = settings.get_node("%TraitHint").text
+		if not hint.contains("inherit" if use_ga else "first eligible"):
+			push_error("Trait description did not follow the selected mode.")
+			quit(1)
+			return
 		settings.get_node("%LoadWorld").pressed.emit()
 		var deadline := Time.get_ticks_msec() + 30000
 		while not main.get_node("Interface/WorldHUD").visible:

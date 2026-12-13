@@ -70,7 +70,7 @@ Each live species has its own file in [world/entities/profiles](./world/entities
 
 With no placement tool selected, **right-click a human** to see their population ID, maximum HP, named traits, twelve attributes and six learned skills. Hover over a name for its effect. Skill scores refresh every half second while the panel is open. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
 
-Choose **World Settings → Trait system** when creating a world. **Non-GA** is the default. The first eligible pair has children with independently rolled attributes and traits. **GA** gives eligible pairs a higher chance when they are healthier, better fed and better rested. Each child inherits a mix of both parents’ attributes and traits, with occasional mutations. Skills develop through practice in both modes. See the [GA implementation plan](./docs/ga-implementation-plan.md) for the rules and comparison tests.
+Choose **World Settings → Trait system** when creating a world. **Non-GA** is the default. The first eligible pair has children with independently rolled attributes and traits. **GA** gives eligible pairs a higher chance when they are healthier, better fed and better rested. Every eligible pair has a chance, and no pair is more than four times as likely to be selected as another. Each child inherits a mix of both parents’ attributes and traits, with occasional mutations. Skills develop through practice in both modes. See the [GA implementation plan](./docs/ga-implementation-plan.md) for the rules and comparison tests.
 
 The eight founders and any humans you place always roll their own [attributes](./agents/humans/HumanAttributes.cs). Fresh scores range from 0 to 100, centered on 50 with a standard deviation near 15.
 
@@ -80,6 +80,14 @@ The eight founders and any humans you place always roll their own [attributes](.
 - **Courage** favors hunting and taming. **Diligence** favors productive work, including farming and livestock care.
 - **Recall** sets how long resource locations stay in memory (90–150 simulation seconds). **Vitality** affects healing when well fed (0.15–0.25 HP per second) after the existing recovery delay.
 - **Dexterity** changes the speed of planting, weeding, harvesting and axe crafting by up to 10 percentage points. **Empathy** changes when a villager offers surplus food to neighbors, from 52% hunger at maximum empathy to 68% at minimum. Dependent care keeps its original threshold.
+
+### Family tree and generations
+
+Open **Family tree** beside the census or from a human's profile. Click a parent or child to follow that branch, including deceased relatives. The middle card highlights one trait or strength and names the parent it came from when known. **Latest birth** jumps to the newest child.
+
+Choose **Show details** for the full comparison. **Hide details** returns to the same family. The game remembers your choice until you start a new world. In GA worlds, **Inheritance** shows the parents' fitness and selection probability at birth. A source such as `Father-3` means the child inherited the father's score and mutation reduced it by three points. A named trait marked `Reroll` came from a fresh trait draw.
+
+**Generations** compares average attributes against G0 (founders and manually placed humans). A child is one generation above the higher of the two parental generations. The counts show living members out of everyone in that generation. Averages and trait frequencies include deceased members. Select a row to inspect that generation's newest member.
 
 ### Named trait rolls
 

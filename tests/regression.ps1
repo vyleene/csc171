@@ -2,6 +2,8 @@
 param([switch]$Benchmark)
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot/.."
+node tests/ga-report.test.cjs
+if ($LASTEXITCODE) { throw 'GA reporting checks failed' }
 $dir = (New-Item -ItemType Directory -Path ".godot/stability/checks-$(Get-Date -Format yyyyMMdd-HHmmss-fff)" -Force).FullName
 Write-Host "Results in $dir"
 dotnet build -c Debug -p:Optimize=true
@@ -19,6 +21,11 @@ godot_console --headless --log-file "$dir/settings.log" --script res://tests/ga_
 if ($LASTEXITCODE -or (Select-String 'ERROR:' "$dir/settings.out") -or
     !(Select-String -SimpleMatch 'GA settings checks passed.' "$dir/settings.out")) {
     throw "GA settings check failed. See $dir/settings.out"
+}
+godot_console --headless --log-file "$dir/tree.log" --quit-after 60 --script res://tests/family_tree_check.gd *> "$dir/tree.out"
+if ($LASTEXITCODE -or (Select-String 'ERROR:' "$dir/tree.out") -or
+    !(Select-String -SimpleMatch 'Family tree checks passed.' "$dir/tree.out")) {
+    throw "Family tree check failed. See $dir/tree.out"
 }
 Invoke-CheckScene StabilityChecks 'Stability checks passed.' stability
 Invoke-CheckScene AnimalWorldCheck 'Animal headless checks passed.' wildlife @('--simulation-only')
