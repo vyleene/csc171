@@ -15,6 +15,7 @@ internal enum HumanPriority { FoodSecurity, Safety, Construction, Supplies }
 internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
 {
     internal const int FoodReserve = 1;
+    internal const double HouseholdHunger = 0.60;
     private static readonly int[] TierBeds = [0, 3, 4, 5];
     private static readonly int FoodCapacity = ConstructionProfiles.TownHalls.Max(profile => profile.RequiredFood);
     private static readonly int WoodCapacity = ConstructionProfiles.TownHalls.Concat(ConstructionProfiles.Houses)
@@ -56,6 +57,8 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         internal (HumanAgent First, HumanAgent Second)? Family { get; set; }
         internal int Beds => TierBeds[Tier];
         internal HumanInventory Stored { get; } = new(foodCapacity: 6, woodCapacity: 8, stoneCapacity: 4);
+        internal bool Occupied { get; set; }
+        internal bool NeedsMeal { get; set; }
     }
 
     internal sealed class Construction(Building building, ConstructionProfile profile)
@@ -271,15 +274,31 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
 
     internal void UpdatePriority(ReadOnlySpan<HumanAgent> members, double now)
     {
-        if (Specialization) Jobs.Review(members, Homes.Exists(home => home.Complete), now);
-        Priority = Shared.Food < Math.Min(members.Length, Shared.FoodCapacity) ? HumanPriority.FoodSecurity
+        bool shortOnFood = Shared.Food < Math.Min(members.Length, Shared.FoodCapacity);
+        bool hasHomes = Homes.Exists(home => home.Complete);
+        if (!legacyWork && Homes.Count > 0)
+        {
+            foreach (var home in Homes)
+                home.Occupied = home.NeedsMeal = false;
+        }
+        int waiting = 0;
+        Priority = shortOnFood ? HumanPriority.FoodSecurity
             : RemainingCost != Vector2I.Zero ? HumanPriority.Construction : HumanPriority.Supplies;
         foreach (var member in members)
+        {
             if (member.HasThreat)
-            {
                 Priority = HumanPriority.Safety;
-                break;
+            if (!legacyWork && member.Home is { Complete: true } home)
+            {
+                home.Occupied = true;
+                if (home.Stored.Food == 0 && member.Inventory.Food == 0 && member.Needs.Hunger >= HouseholdHunger)
+                {
+                    home.NeedsMeal = true;
+                    waiting++;
+                }
             }
+        }
+        if (Specialization) Jobs.Review(members, hasHomes, shortOnFood, waiting, now);
         HumanAgent best = null;
         double bestScore = -1;
         bool incumbentEligible = false;
@@ -370,9 +389,14 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         };
     }
 
+    internal bool UseLocalPantries => !legacyWork && Jobs.LargeVillage;
+    internal int CentralReserve(int members) => UseLocalPantries
+        ? (Math.Min(members, Shared.FoodCapacity) + 1) / 2
+        : members + FoodReserve;
+
     internal int SpareProvisions(int members)
     {
-        int reserve = members + FoodReserve;
+        int reserve = CentralReserve(members);
         if (NextHall is { } next && HasRequiredHouses(next))
             reserve = Math.Max(reserve, next.RequiredFood);
         return Math.Max(0, Shared.Food - reserve);
@@ -409,11 +433,19 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
 
     internal IEnumerable<(HumanTransfer Transfer, double Score)> Transfers(HumanAgent agent, int members, bool caring)
     {
-        if (agent.Life.Stage == HumanStage.Child || agent.HasThreat || agent.Needs.Fatigue >= 0.8)
+        if (agent.HasThreat || agent.Needs.Fatigue >= 0.8)
             yield break;
         var personal = agent.Inventory;
         double hunger = agent.Needs.Hunger;
-        double withdrawal = Beds > 0 && members >= 2 && Shared.Food <= FoodReserve ? 0.65 : 0.45;
+        if (agent.Life.Stage == HumanStage.Child)
+        {
+            if (UseLocalPantries && hunger >= HouseholdHunger && personal.Food == 0 && Shared.Food > 0)
+                yield return (HumanTransfer.WithdrawFood, hunger);
+            yield break;
+        }
+        // Offer the store as soon as a hungry resident would set out to forage.
+        double withdrawal = Beds > 0 && members >= 2 && Shared.Food <= FoodReserve ? 0.65
+            : UseLocalPantries ? 0.40 : 0.45;
         int careReserve = hunger >= 0.2 ? FoodReserve : 0;
         if (caring && personal.HasFoodSpace && personal.Food <= careReserve && Shared.Food > 0)
             yield return (HumanTransfer.WithdrawFood, 0.77);

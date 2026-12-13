@@ -529,6 +529,7 @@ public sealed partial class WorldHumans : RefCounted
             Kind.OfferFood => HumanClip.Give,
             Kind.ReceiveFood => HumanClip.Receive,
             Kind.Hunt when human.IsWorking => HumanClip.Hunt,
+            Kind.StockpileWithdraw when human.IsWorking && stage != HumanStage.Adult => HumanClip.Receive,
             Kind.StockpileDeposit or Kind.StockpileWithdraw when human.IsWorking => HumanClip.Stockpile,
             Kind.BuildStructure or Kind.BuildPasture when human.IsWorking => HumanClip.Build,
             _ => HumanClip.Idle,

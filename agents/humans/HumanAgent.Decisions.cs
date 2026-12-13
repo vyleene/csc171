@@ -92,13 +92,16 @@ internal sealed partial class HumanAgent
         int firstTask = options.Count;
         AddResources(options, search, guardian, forage, shortage);
         AddHunt(options, search, forage);
+        bool caring = group != null && HasHungryDependent();
         if (group != null)
         {
-            AddVillage(options, search, group, members);
-            bool farm = volunteerFood && group.WorkOpen(FoodTask(HumanWork.Farming));
+            AddVillage(options, search, group, members, caring);
+            bool continueFarming = work && group.Jobs.LargeVillage && Job == HumanWork.Farming;
+            bool farm = (volunteerFood || continueFarming) && group.WorkOpen(FoodTask(HumanWork.Farming));
             bool livestock = work && group.WorkOpen(FoodTask(HumanWork.Livestock));
-            AddFarming(options, search, group, farm);
+            AddFarming(options, search, group, farm, maintainOnly: farm && demand.Food == 0);
             AddLivestock(options, search, group, volunteerFood && livestock, livestock);
+            if (!caring) PreferNearbyFood(options, group, members);
         }
         if (work)
         {
@@ -106,25 +109,26 @@ internal sealed partial class HumanAgent
             if (Job != null)
             {
                 AddTreatment(options, search, group);
-                AddProvisions(options, search, group, members);
+                if (!caring) AddProvisions(options, search, group, members);
             }
         }
 
         int endTask = options.Count;
-        bool canFeedDependent = AddFoodOffers(options);
+        bool priorityHandoff = AddFoodOffers(options);
         // Apply preferences once to both personal and village motivation. Keep
-        // discretionary tasks below an available dependent handoff (0.80).
+        // discretionary tasks below a dependent or emergency handoff.
         if (Needs.Hunger < Urgent && Needs.Fatigue < Urgent)
             for (int i = firstTask; i < endTask; i++)
             {
                 var task = options[i];
                 task.Score *= TaskPreference(task.Kind);
-                if (canFeedDependent && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
+                if (priorityHandoff && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
                     task.Score = Math.Min(task.Score, 0.79);
             }
 
         if (Needs.Hunger >= Urgent && options.Any(UrgentFood))
         {
+            bool preferNearby = _world.UseVillageJobs && group is { Jobs.LargeVillage: true };
             for (int index = 0; index < options.Count; index++)
             {
                 var plan = options[index];
@@ -137,6 +141,10 @@ internal sealed partial class HumanAgent
                         0.81 + 0.17 * Needs.Hunger,
                     _ => Math.Clamp(plan.Score, 0, 1) * 0.75,
                 };
+                // Avoid walking past ready crops or stored meals for distant
+                // forage. Even the longest food trip still beats optional work.
+                if (preferNearby && UrgentFood(plan) && plan.Target != Motion.Tile)
+                    score -= Math.Min(0.15, 0.01 * Motion.Tile.DistanceTo(plan.Target));
                 plan.Score = score;
             }
         }
@@ -281,7 +289,8 @@ internal sealed partial class HumanAgent
 
     private bool RoamTargetOpen(Vector2I cell) => !_world.HasRoamTarget(cell) && !Memory.IsBlocked(cell);
 
-    private bool ResourceOpen(Vector2I cell) => Motion.IsSafe(cell) && _world.SiteOpen(cell, this) && !Memory.IsBlocked(cell);
+    private bool SafeDestination(Vector2I cell) => Motion.IsSafe(cell) && !Memory.IsBlocked(cell);
+    private bool ResourceOpen(Vector2I cell) => SafeDestination(cell) && _world.SiteOpen(cell, this);
 
     private bool ObserveResource(HumanResource resource, Vector2I cell)
     {
@@ -297,6 +306,7 @@ internal sealed partial class HumanAgent
         if (Inventory.Food > 0 && hunger >= 0.45)
             options.Add(new(Kind.Eat, Motion.Tile, hunger, 1.5));
         bool seekFood = volunteerFood || (Inventory.HasFoodSpace && hunger >= GatherAt
+            && (Inventory.Food == 0 || Village is not { UseLocalPantries: true })
             && (guardian == null || (Inventory.Food == 0 && hunger >= Urgent)));
         bool canWork = Life.Stage == HumanStage.Adult && hunger < GatherAt && Needs.Fatigue < RestAt;
         var shared = Village?.Shared;
@@ -461,18 +471,22 @@ internal sealed partial class HumanAgent
     private int Members(HumanVillage group) => _world.Humans.Count(other => other.Village == group && other.Death == HumanDeath.None);
 
     private void AddVillage(List<Plan> options, HumanReachability search,
-        HumanVillage group, int members)
+        HumanVillage group, int members, bool caring)
     {
-        bool caring = HasHungryDependent();
         var storage = group.NearestStorage(this);
-        if (ResourceOpen(storage))
+        if (SafeDestination(storage))
         {
             foreach (var (transfer, score) in group.Transfers(this, members, caring))
             {
                 bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood;
+                // A trip to collect or deliver food need not lock the whole store.
+                // Commit rechecks stock and capacity when each carrier arrives.
+                bool sharedAccess = group.UseLocalPantries
+                    && transfer is HumanTransfer.DepositFood or HumanTransfer.WithdrawFood;
+                if (!sharedAccess && !_world.SiteOpen(storage, this)) continue;
                 options.Add(new(withdraw ? Kind.StockpileWithdraw : Kind.StockpileDeposit, storage, score, 16.0 / 12)
                 {
-                    Transfer = transfer, Group = group, Site = storage,
+                    Transfer = transfer, Group = group, Site = sharedAccess ? null : storage,
                 });
             }
         }
@@ -489,6 +503,7 @@ internal sealed partial class HumanAgent
                 Group = group, Construction = pending, Site = pending.Access,
             });
         AddHome(options, search, group, members, caring);
+        AddEmergencyPantry(options, search, group);
     }
 
     private bool LocalBuilderAvailable(HumanVillage group, Vector2I site)
@@ -518,10 +533,11 @@ internal sealed partial class HumanAgent
 
     private void AddHome(List<Plan> options, HumanReachability search, HumanVillage group, int members, bool caring)
     {
-        if (Home is not { Complete: true } home || !ResourceOpen(home.Access))
+        if (Home is not { Complete: true } home || !SafeDestination(home.Access))
             return;
+        bool open = _world.SiteOpen(home.Access, this);
         double distance = Motion.Position.DistanceTo(HumanMotion.Anchor(home.Access));
-        if (Needs.Fatigue >= HomeRestAt && Needs.Hunger < 0.70)
+        if (open && Needs.Fatigue >= HomeRestAt && Needs.Hunger < 0.70)
         {
             double stepFatigue = HumanNeeds.TravelFatigue(Math.Sqrt(2), TravelStamina);
             int budget = Math.Clamp((int)Math.Floor((0.88 - Needs.Fatigue) / stepFatigue), 0, 10);
@@ -533,6 +549,7 @@ internal sealed partial class HumanAgent
             return;
         foreach (var transfer in group.HomeTransfers(this, home, members, caring))
         {
+            if (!open && !(group.UseLocalPantries && transfer == HumanTransfer.WithdrawFood)) continue;
             if (!search.Within(10).Contains(home.Access))
                 return;
             bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood or HumanTransfer.WithdrawStone;
@@ -620,7 +637,8 @@ internal sealed partial class HumanAgent
                 && shortage.X == 0 && group.Shared.Wood >= 2)
                 continue;
             double priority = demand.For(preference);
-            if (priority <= 0)
+            // Farmers can maintain existing crops while the store is full.
+            if (priority <= 0 && assignment != HumanWork.Farming)
                 continue;
             bool building = preference is HumanWork.Construction or HumanWork.Materials;
             double weight = group.Beds > 0 && members >= group.Beds && building

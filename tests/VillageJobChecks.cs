@@ -19,16 +19,152 @@ internal static class VillageJobChecks
         CheckRoster();
         CheckSkilledWorkers();
         CheckActions();
+        CheckCropCare();
+        CheckNearbyHarvest();
+        CheckSharedFoodAccess();
+        CheckFarmSlots();
+        CheckLargeFarm();
         CheckSmallShortage();
         CheckBuilderFallback();
         CheckSupplyRuns();
         CheckProvisions();
+        CheckLargeVillageProvisions();
+        CheckEmergencyMeals();
+        CheckPantrySharing();
         CheckTreatment(HumanTrait.Kindhearted, 65);
         CheckTreatment(HumanTrait.Herbalist, 70);
         CheckPastureExpansion();
         CheckProduce(AnimalSpecies.Cow, Kind.MilkCow, 3);
         CheckProduce(AnimalSpecies.Chicken, Kind.CollectEggs, 2);
         GD.Print("Village job checks passed.");
+    }
+
+    private static void CheckNearbyHarvest()
+    {
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 100)
+        {
+            FarmSiteOpen = _ => true,
+            HasResource = (kind, tile) => kind == HumanResource.Food && tile == Vector2I.Left * 9,
+        };
+        var village = new HumanVillage(Vector2I.Zero);
+        var hungry = Adult(world, village);
+        for (int i = 0; i < 12; i++) Adult(world, village);
+        var crop = Vector2I.Right * 3;
+        world.Farms.Till(crop, village, 0, null);
+        world.Farms.Plant(crop, village);
+        world.Farms.Advance(HumanFarms.GrowSeconds);
+        hungry.Needs.Hunger = 0.9;
+        hungry.Advance(0.1);
+        Require(hungry.Action == Kind.Harvest && hungry.Destination == crop && !world.SiteOpen(crop, world.Humans[1]),
+            "Urgent hunger ignored a closer ripe crop or left it unclaimed.");
+    }
+
+    private static void CheckCropCare()
+    {
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 64) { FarmSiteOpen = _ => true };
+        var village = new HumanVillage(Vector2I.Zero);
+        var tile = Vector2I.Right * 4;
+        var farmer = new HumanAgent(world, tile, 1, attributes: HumanAttributes.Neutral,
+            traits: HumanTrait.GreenThumb) { Village = village };
+        for (int i = 0; i < 12; i++) Adult(world, village);
+        village.Shared.StoreFood(village.Shared.FoodCapacity);
+        world.Farms.Till(tile, village, 0, null);
+        var plot = world.Farms.Plots[tile];
+        farmer.Advance(1.6);
+        farmer.Advance(1.6);
+        Require(farmer.Job == Work.Farming && plot is { Stage: FarmStage.Growing, Weeded: true, Watered: false },
+            "A full store stopped planting or the farmer shortened the weeding window.");
+        world.Farms.Advance(HumanFarms.GrowSeconds);
+        farmer.Advance(0.1);
+        Require(farmer.Action is not (Kind.Harvest or Kind.Till) && village.WorkOpen(Work.Farming),
+            "A full store triggered unnecessary harvesting or expansion.");
+        farmer.EndLeisure();
+        while (village.Shared.Food > 14) village.Shared.TakeMeal();
+        for (int i = 0; i < 100 && plot.Stage == FarmStage.Ripe; i++) farmer.Advance(0.1);
+        Require(farmer.Inventory.Food == 3 && plot.Stage == FarmStage.Tilled, "Harvest bypassed the planting step.");
+        farmer.Advance(0.1);
+        Require(farmer.Action == Kind.Plant && farmer.Destination == tile && village.Jobs.ClaimedBy(farmer) == Work.Farming,
+            "Loaded farmer left an empty plot instead of replanting.");
+    }
+
+    private static void CheckSharedFoodAccess()
+    {
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 25);
+        var village = new HumanVillage(Vector2I.Zero);
+        for (int i = 0; i < 13; i++) Adult(world, village);
+        village.Shared.StoreFood(1);
+        var first = world.Humans[0];
+        var second = world.Humans[1];
+        first.Needs.Hunger = second.Needs.Hunger = 0.9;
+        first.Advance(0.1);
+        second.Advance(0.1);
+        Require(first.Action == Kind.StockpileWithdraw && second.Action == Kind.StockpileWithdraw,
+            "A food pickup locked the store for everyone else.");
+        first.Advance(1.4);
+        second.Advance(1.4);
+        Require(village.Shared.Food == 0 && first.Inventory.Food + second.Inventory.Food == 1,
+            "Two withdrawals spent the same meal.");
+    }
+
+    private static void CheckFarmSlots()
+    {
+        var world = new HumanEnvironment(_ => true);
+        var village = new HumanVillage(Vector2I.Zero);
+        for (int i = 0; i < 5; i++) Adult(world, village);
+        for (int i = 5; i < 18; i++)
+            _ = new HumanAgent(world, Vector2I.Zero, i, HumanLife.ElderAge) { Village = village };
+        var residents = world.Humans.ToArray();
+        village.UpdatePriority(residents, 0);
+        Require(village.Jobs.Assigned(Work.Farming) == 1 && village.Claim(Work.Farming, residents[0])
+            && village.Claim(Work.Farming, residents[1]) && village.Claim(Work.Farming, residents[2])
+            && !village.WorkOpen(Work.Farming), "Shortage failed to open two temporary farm slots.");
+        village.Shared.StoreFood(residents.Length);
+        village.UpdatePriority(residents, 1);
+        village.Release(Work.Farming, residents[0], false);
+        village.Release(Work.Farming, residents[1], false);
+        Require(!village.WorkOpen(Work.Farming) && village.Jobs.ClaimedBy(residents[2]) == Work.Farming,
+            "Restocking left extra openings or cancelled ongoing fieldwork.");
+    }
+
+    // Isolate crop production and delivery from hunting, foraging and births.
+    private static void CheckLargeFarm()
+    {
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 121) { FarmSiteOpen = _ => true };
+        var village = new HumanVillage(Vector2I.Zero);
+        village.Homes.Add(new(new(1, 0)) { Tier = 1 });
+        village.Shared.StoreFood(24);
+        for (int i = 0; i < 60; i++)
+        {
+            var person = new HumanAgent(world, new(i % 10 - 5, i / 10 - 3), 123 + i,
+                i % 2 == 0 ? HumanLife.AdultAge : HumanLife.ElderAge,
+                attributes: HumanAttributes.Neutral, traits: HumanTrait.None) { Village = village };
+            person.Needs.Hunger = 0.005 * i;
+            person.Inventory.StoreFood(1);
+        }
+        int hungry = 0, harvested = 0, eaten = 0;
+        for (int second = 1; second <= 240; second++)
+        {
+            double start = world.Time;
+            for (int i = 0; i < 10; i++) world.Advance(0.1);
+            foreach (var person in world.Humans)
+            {
+                if (person.Needs.Hunger >= 0.95) hungry++;
+                foreach (var result in person.Memory.Outcomes)
+                {
+                    if (result.EndedAt <= start || result.Status != HumanActionStatus.Success) continue;
+                    if (result.Action == Kind.Harvest) harvested += result.InventoryDelta;
+                    if (result.Action == Kind.Eat) eaten++;
+                }
+            }
+        }
+        GD.Print($"60 residents, crops only, 240s. Harvested {harvested}, ate {eaten}, severe hunger {hungry} person-seconds.");
+        Require(village.Jobs.FarmPlotTarget == 20 && village.FarmPlotCount >= 20 && harvested >= 210,
+            "Crop capacity fell behind a village with 30 adults and 30 elders.");
+        Require(hungry < 144 && world.Humans.All(h => h.Death == HumanDeath.None),
+            "Severe hunger reached 1% of the village's time or a resident died.");
+        Require(84 + harvested == eaten + village.Shared.Food + village.Homes.Sum(h => h.Stored.Food)
+            + world.Humans.Sum(h => h.Inventory.Food),
+            "Harvest, transfers and consumption did not conserve food.");
     }
 
     private static void CheckRoster()
@@ -241,6 +377,119 @@ internal static class VillageJobChecks
         runner.Village = null;
         Require(village.Jobs.Assigned(Work.Provisioning) == 0 && village.Jobs.Assigned(Work.Farming) == 1,
             "Shrinking village lost a core trade.");
+    }
+
+    private static void CheckLargeVillageProvisions()
+    {
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 100);
+        var village = new HumanVillage(Vector2I.Zero);
+        var near = new HumanVillage.Shelter(Vector2I.Right) { Tier = 1 };
+        var far = new HumanVillage.Shelter(Vector2I.Right * 4) { Tier = 1 };
+        village.Homes.AddRange([near, far]);
+        var runner = Adult(world, village, HumanTrait.PackRat);
+        for (int i = 1; i < 10; i++) Adult(world, village);
+        for (int i = 10; i < 70; i++)
+            _ = new HumanAgent(world, Vector2I.Zero, i, HumanLife.ElderAge) { Village = village };
+        world.Humans[1].Home = near;
+        foreach (var resident in world.Humans.Skip(10).Take(3))
+        {
+            resident.Home = far;
+            resident.Needs.Hunger = 0.65;
+        }
+        village.Shared.StoreFood(37);
+        runner.Advance(0.1);
+        Require(runner.Action == Kind.FetchProvisions && !world.SiteOpen(far.Access, world.Humans[1])
+            && world.SiteOpen(village.Stockpile, world.Humans[1]) && village.WorkOpen(Work.Provisioning),
+            "The hungry household did not get first service or blocked the next runner.");
+        runner.Advance(1.6);
+        Require(village.Shared.Food == 32 && runner.Inventory.Food == 5,
+            "Pickup failed above storage capacity or broke the central buffer.");
+        runner.Advance(0.1);
+        Require(runner.Action == Kind.StockPantry && runner.Destination == far.Access,
+            "The runner returned the load to storage or ignored an urgent household.");
+        for (int i = 0; i < 100 && runner.Action != null; i++) runner.Advance(0.1);
+        Require(far.Stored.Food == 4 && runner.Inventory.Food == 1 && near.Stored.Food == 0,
+            "The runner did not deliver four meals and retain one.");
+
+        near.Stored.StoreFood(1);
+        village.Shared.StoreFood(10);
+        runner.Advance(0.1);
+        Require(runner.Action == Kind.FetchProvisions, "A low pantry had to run dry before restocking.");
+        world.Humans[1].Home = null;
+        for (int i = 0; i < 100 && runner.Action != null; i++) runner.Advance(0.1);
+        Require(runner.Inventory.Food == 1 && village.Shared.Food == 42 && world.SiteOpen(near.Access, world.Humans[1]),
+            "A vacated home consumed provisions or retained a claim.");
+    }
+
+    private static void CheckEmergencyMeals()
+    {
+        var forage = Vector2I.Right * 9;
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 100)
+        {
+            HasResource = (kind, tile) => kind == HumanResource.Food && tile == forage,
+        };
+        var village = new HumanVillage(Vector2I.Zero);
+        for (int i = 0; i < 12; i++) Adult(world, village);
+        var child = new HumanAgent(world, Vector2I.Zero, 20, age: 0) { Village = village };
+        child.Needs.Hunger = 0.7;
+        village.Shared.StoreFood(2);
+        var worker = world.Humans[0];
+        world.ClaimSite(village.Stockpile, worker);
+        child.Advance(1.4);
+        Require(child.Inventory.Food == 1 && village.Shared.Food == 1 && !world.SiteOpen(village.Stockpile, child),
+            "A hungry child could not collect one meal independently of a work claim.");
+        world.ReleaseSite(village.Stockpile);
+        var elder = new HumanAgent(world, Vector2I.Right, 21, HumanLife.ElderAge) { Village = village };
+        elder.Needs.Hunger = 0.9;
+        worker.Inventory.StoreFood(3);
+        worker.Advance(0.7);
+        Require(elder.Inventory.Food == 1 && worker.Inventory.Food == 2,
+            "A nearby emergency handoff lost to routine work.");
+        village.Shared.StoreFood(2);
+        var hungry = world.Humans[1];
+        hungry.Needs.Hunger = 0.41;
+        hungry.Advance(0.1);
+        Require(hungry.Action == Kind.StockpileWithdraw,
+            "A resident left a stocked store to forage before withdrawals opened.");
+        var supplied = world.Humans[2];
+        supplied.Inventory.StoreFood(1);
+        supplied.Needs.Hunger = 0.41;
+        supplied.Advance(0.1);
+        Require(supplied.Action != Kind.Gather, "A resident went foraging while carrying a meal.");
+        forage = Vector2I.Down * 2;
+        var helper = world.Humans[3];
+        helper.Needs.Hunger = 0.5;
+        helper.Advance(0.1);
+        Require(helper.Action == Kind.Gather && helper.Destination == forage,
+            "An adult drew down scarce communal meals despite nearby forage.");
+    }
+
+    private static void CheckPantrySharing()
+    {
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 64);
+        var village = new HumanVillage(Vector2I.Left * 6);
+        var pantry = new HumanVillage.Shelter(Vector2I.Right) { Tier = 1 };
+        village.Homes.Add(pantry);
+        for (int i = 0; i < 13; i++) Adult(world, village);
+        var resident = world.Humans[0];
+        resident.Home = pantry;
+        var visitor = world.Humans[1];
+        visitor.Needs.Hunger = 0.9;
+        pantry.Stored.StoreFood(2);
+        visitor.Advance(0.1);
+        Require(visitor.Action == Kind.HomeWithdraw && visitor.Destination == pantry.Access,
+            "A hungry neighbor did not seek a nearby surplus.");
+        resident.Needs.Hunger = 0.7;
+        resident.Advance(0.1);
+        Require(resident.Action == Kind.HomeWithdraw, "A visiting neighbor blocked the household.");
+        for (int i = 0; i < 60 && resident.Action != null; i++) resident.Advance(0.1);
+        for (int i = 0; i < 60 && visitor.Action != null; i++) visitor.Advance(0.1);
+        Require(resident.Inventory.Food == 1 && visitor.Inventory.Food == 0 && pantry.Stored.Food == 1,
+            "The visitor spent the household's last meal after a competing withdrawal.");
+        pantry.Stored.StoreFood(1);
+        visitor.Advance(1.1);
+        Require(visitor.Inventory.Food == 1 && pantry.Stored.Food == 1 && world.SiteOpen(pantry.Access, resident),
+            "The visitor failed to take just the surplus or kept a stale claim.");
     }
 
     private static void CheckTreatment(HumanTrait trait, int healed)

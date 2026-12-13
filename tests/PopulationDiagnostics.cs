@@ -229,6 +229,9 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
     private readonly List<object> _construction = [];
     private readonly Dictionary<(HumanWork Job, HumanWork? Task), int> _jobSamples = [];
     private readonly Dictionary<string, int> _serviceSeconds = [];
+    private readonly Dictionary<(HumanStage Stage, HumanActionKind? Action, bool Stocked), int> _severeHunger = [];
+    private readonly Dictionary<long, double> _lastFoodSample = [];
+    private int _pantryMeals;
     private readonly Dictionary<HumanVillage, (int Hall, int Beds, HumanVillage.Construction Project, int Stage)> _last = [];
 
     // Sample once per simulated second, including agents outside villages.
@@ -252,12 +255,28 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
                     _serviceSeconds[action] = _serviceSeconds.GetValueOrDefault(action) + 1;
                 }
             }
+            // Each memory clock starts at birth and stops at death. Include a
+            // delivery just before death once, even at a fractional tick rate.
+            double since = _lastFoodSample.GetValueOrDefault(person.PopulationId);
+            if (person.Memory.Now > since)
+            {
+                foreach (var outcome in person.Memory.Outcomes)
+                    if (outcome.EndedAt > since && outcome.Action == HumanActionKind.StockPantry
+                        && outcome.Status == HumanActionStatus.Success)
+                        _pantryMeals -= outcome.InventoryDelta;
+                _lastFoodSample[person.PopulationId] = person.Memory.Now;
+            }
             if (person.Death != HumanDeath.None) continue;
             if (!person.Motion.Position.IsFinite() || !Bounded(person.Needs.Hunger)
                 || !Bounded(person.Needs.Fatigue) || !Bounded(person.Needs.Health))
                 throw new InvalidOperationException($"Invalid position or vitals for #{person.PopulationId}.");
             _livingSamples++;
-            if (person.Needs.Hunger >= 0.95) _hungrySamples++;
+            if (person.Needs.Hunger >= 0.95)
+            {
+                _hungrySamples++;
+                var key = (person.Life.Stage, person.Action, person.Village?.Shared.Food > 0);
+                _severeHunger[key] = _severeHunger.GetValueOrDefault(key) + 1;
+            }
         }
         static bool Bounded(double value) => value is >= 0 and <= 1;
         if (second % 1800 == 0)
@@ -276,6 +295,11 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
                 Second = second, village.FoundingSite.X, village.FoundingSite.Y, state.Hall, state.Beds,
                 Pending = project == null ? null : project.Building is HumanVillage.Shelter ? "house" : "hall",
                 state.Stage, village.Shared.Food, village.Shared.Wood, village.Shared.Stone,
+                Residents = world.Humans.Count(h => h.Village == village && h.Death == HumanDeath.None),
+                PantryFood = village.Homes.Sum(home => home.Stored.Food),
+                village.FarmPlotCount,
+                Growing = world.Farms.Plots.Values.Count(p => p.Village == village && p.Stage == FarmStage.Growing),
+                Ripe = world.Farms.Plots.Values.Count(p => p.Village == village && p.Stage == FarmStage.Ripe),
                 Farmers = village.Jobs.Assigned(HumanWork.Farming),
                 Keepers = village.Jobs.Assigned(HumanWork.Livestock),
                 Foragers = village.Jobs.Assigned(HumanWork.Foraging),
@@ -501,6 +525,11 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             SeparatedPairs = _separated.Count, Visits = _visits, AdultLocations = _locations,
             Construction = _construction,
             ServiceSeconds = _serviceSeconds,
+            PantryMealsDelivered = _pantryMeals,
+            SevereHunger = _severeHunger.Select(p => new
+            {
+                Stage = p.Key.Stage.ToString(), Action = p.Key.Action?.ToString(), p.Key.Stocked, Seconds = p.Value,
+            }),
             JobSamples = _jobSamples.Select(p => new
             {
                 Job = p.Key.Job.ToString(), Task = p.Key.Task?.ToString(), Seconds = p.Value,

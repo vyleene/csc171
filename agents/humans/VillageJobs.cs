@@ -23,6 +23,10 @@ internal sealed class VillageJobs
     private bool _needsMedic;
     private double _releaseMedicsAt;
     private double _nextReview;
+    private int _farmSlots;
+    private int _provisionSlots;
+    internal int FarmPlotTarget { get; private set; } = HumanFarms.StarterPlots;
+    internal bool LargeVillage => FarmPlotTarget > HumanFarms.StarterPlots;
 
     // Only flex duplicate posts. A small village keeps all five core trades.
     private HumanWork Post(int index) => (index % Rotation.Length) switch
@@ -32,8 +36,12 @@ internal sealed class VillageJobs
         var slot => Rotation[slot],
     };
 
-    internal void Review(ReadOnlySpan<HumanAgent> members, bool hasHomes, double now)
+    internal void Review(ReadOnlySpan<HumanAgent> members, bool hasHomes, bool shortOnFood, int waiting, double now)
     {
+        // Count dependents too. During shortages let other trades help cover
+        // two plots per worker without changing anyone's primary job.
+        FarmPlotTarget = HumanFarms.PlotTarget(members.Length);
+        _farmSlots = shortOnFood && LargeVillage ? (FarmPlotTarget + 1) / 2 : 0;
         if (_adults.Count == 0 || now < _nextReview) return;
         _nextReview = now + 3;
         foreach (var resident in members)
@@ -43,6 +51,8 @@ internal sealed class VillageJobs
                 _releaseMedicsAt = now + 60;
                 break;
             }
+        // Temporary help for empty households, capped at one runner per five adults.
+        _provisionSlots = LargeVillage ? Math.Min((waiting + 1) / 2, (_adults.Count + 4) / 5) : 0;
         bool need = now < _releaseMedicsAt;
         if (_hasHomes == hasHomes && _needsMedic == need) return;
         for (int i = 5; i < _adults.Count; i += Rotation.Length)
@@ -151,6 +161,8 @@ internal sealed class VillageJobs
     internal bool Open(HumanWork task)
     {
         int slots = task == HumanWork.Hauling ? (_adults.Count + 4) / 5 : Assigned(task);
+        if (task == HumanWork.Farming) slots = Math.Max(slots, _farmSlots);
+        if (task == HumanWork.Provisioning && LargeVillage) slots = Math.Max(slots, _provisionSlots);
         return _active[(int)task] < Math.Max(1, slots);
     }
 

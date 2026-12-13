@@ -363,9 +363,12 @@ internal sealed partial class HumanAgent
     }
 
     private bool EmergencyStockpileAvailable() => Village is { } group
-        && ((Home is { } home && home.Stored.Food > 0 && ResourceOpen(home.Access))
-            || (ResourceOpen(group.NearestStorage(this))
+        && ((Home is { } home && home.Stored.Food > 0 && CanCollectFood(group, home.Access))
+            || (CanCollectFood(group, group.NearestStorage(this))
                 && group.Transfers(this, Members(group), HasHungryDependent()).Any(option => option.Transfer == HumanTransfer.WithdrawFood)));
+
+    private bool CanCollectFood(HumanVillage group, Vector2I tile) =>
+        group.UseLocalPantries ? SafeDestination(tile) : ResourceOpen(tile);
 
     private static int Compare(Plan left, Plan right)
     {

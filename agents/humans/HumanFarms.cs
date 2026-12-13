@@ -11,7 +11,10 @@ internal sealed class HumanFarms
 {
     internal const double GrowSeconds = 18;
     internal const int HarvestYield = 2;
+    internal const int WeededYield = HarvestYield + 1;
     internal const double WaterBonusSeconds = 4;
+    internal const int StarterPlots = 4;
+    private const int ResidentsPerPlot = 3;
     private const int MaxFieldSide = 4;
     private readonly Dictionary<Vector2I, Plot> _plots = [];
     private readonly List<Field> _fields = [];
@@ -34,13 +37,17 @@ internal sealed class HumanFarms
         internal bool Watered { get; set; }
         internal bool Weeded { get; set; }
         internal double ReadyAt { get; set; }
-        internal int Yield => HarvestYield + (Weeded ? 1 : 0);
+        internal int Yield => Weeded ? WeededYield : HarvestYield;
         internal int Gate { get; set; }
     }
 
     internal IReadOnlyDictionary<Vector2I, Plot> Plots => _plots;
     internal IReadOnlyList<Field> Fields => _fields;
     internal int Revision { get; private set; }
+
+    // Two meals per crop, allowing time for travel, harvest and replanting.
+    internal static int PlotTarget(int residents) =>
+        Math.Max(StarterPlots, (residents + ResidentsPerPlot - 1) / ResidentsPerPlot);
 
     internal int SharedEdges(Vector2I tile, Field field)
     {

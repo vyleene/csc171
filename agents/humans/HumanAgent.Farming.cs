@@ -8,50 +8,76 @@ namespace Kinfield.People;
 
 internal sealed partial class HumanAgent
 {
-    private void AddFarming(List<Plan> options, HumanReachability search, HumanVillage village, bool volunteerFood)
+    private void AddFarming(List<Plan> options, HumanReachability search, HumanVillage village,
+        bool volunteerFood, bool maintainOnly)
     {
         if (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt || _world.FarmSiteOpen == null)
             return;
-        bool seekHarvest = volunteerFood || (Needs.Hunger >= GatherAt && Inventory.Food == 0);
-        if (!seekHarvest || (!volunteerFood && village.FarmPlotCount == 0))
+        bool hungry = Needs.Hunger >= GatherAt && Inventory.Food == 0;
+        if (!volunteerFood && (!hungry || village.FarmPlotCount == 0))
             return;
 
+        bool scaled = _world.UseVillageJobs && village.Jobs.LargeVillage;
+        int target = scaled ? village.Jobs.FarmPlotTarget : HumanFarms.StarterPlots;
+        bool loaded = Inventory.Food > HumanVillage.FoodReserve;
+        bool canExpand = volunteerFood && !maintainOnly && !loaded && (!scaled || village.FarmPlotCount < target);
         Plan plant = null;
         Plan tend = null;
         Plan expand = null;
         double bestExpansion = double.PositiveInfinity;
-        List<Vector2I> seeds = [];
-        foreach (var tile in search.Within(16))
+        List<Vector2I> seeds = null;
+        foreach (var tile in search.Within(loaded ? 1 : 16))
         {
+            if (!_world.Farms.Plots.TryGetValue(tile, out var plot) && !canExpand)
+                continue;
             if (!ResourceOpen(tile) || _world.HasTraffic(tile, this))
                 continue;
-            if (_world.Farms.Plots.TryGetValue(tile, out var plot))
+            if (plot != null)
             {
                 if (plot.Village != village)
                     continue;
-                if (plot.Stage == FarmStage.Ripe && Inventory.CanStoreFood(plot.Yield))
+                // Work nearby empty plots before crossing the field. A carrier
+                // can replant underfoot and pick up another adjacent harvest.
+                if (scaled && volunteerFood && plot.Stage == FarmStage.Tilled
+                    && (tile == Motion.Tile || (!loaded && (tile - Motion.Tile).LengthSquared() <= 2)))
                 {
-                    double score = 0.90 * Math.Max(Needs.Hunger, volunteerFood ? 0.43 : 0);
+                    options.Add(new(Kind.Plant, tile, 0.58, 1.6) { Group = village, Site = tile });
+                    return;
+                }
+                if (!maintainOnly && plot.Stage == FarmStage.Ripe && Inventory.CanStoreFood(plot.Yield))
+                {
+                    if (Inventory.Food > HumanVillage.FoodReserve + HumanFarms.WeededYield)
+                        continue;
+                    double score = loaded ? 0.56 : 0.90 * Math.Max(Needs.Hunger, volunteerFood ? 0.43 : 0);
                     options.Add(new(Kind.Harvest, tile, score, 1.6) { Group = village, Site = tile });
                     return;
                 }
-                if (volunteerFood && tend == null && plot.Stage == FarmStage.Growing
-                    && (!plot.Watered || !plot.Weeded))
+                if (loaded || !volunteerFood)
+                    continue;
+                if (plot.Stage == FarmStage.Tilled && plant == null)
+                    plant = new(Kind.Plant, tile, 0.33, 1.6) { Group = village, Site = tile };
+                if (tend == null && plot.Stage == FarmStage.Growing && (!plot.Watered || !plot.Weeded))
                 {
                     const double duration = 1.6;
-                    var action = plot.Watered ? Kind.Weed : Kind.Water;
-                    double travel = Motion.Position.DistanceTo(HumanMotion.Anchor(tile)) / (HumanMotion.BaseSpeed * Pace);
-                    if (plot.ReadyAt - _world.Time > travel + duration / WorkRate(action, HumanMotion.Anchor(tile)))
-                        tend = new(action, tile, 0.32, duration) { Group = village, Site = tile };
+                    // Secure the extra meal before watering shortens the care window.
+                    var action = plot.Watered || (scaled && !plot.Weeded) ? Kind.Weed : Kind.Water;
+                    var anchor = HumanMotion.Anchor(tile);
+                    double travel = Motion.Position.DistanceTo(anchor) / (HumanMotion.BaseSpeed * Pace);
+                    if (plot.ReadyAt - _world.Time <= travel + duration / WorkRate(action, anchor))
+                        continue;
+                    tend = new(action, tile, 0.32, duration) { Group = village, Site = tile };
+                    if (scaled && action == Kind.Weed && tile == Motion.Tile)
+                    {
+                        options.Add(tend);
+                        return;
+                    }
                 }
-                if (volunteerFood && plot.Stage == FarmStage.Tilled && plant == null)
-                    plant = new(Kind.Plant, tile, 0.33, 1.6) { Group = village, Site = tile };
             }
-            else if (volunteerFood && _world.CanTill(tile, village, this)
+            else if (_world.FarmGroundOpen(tile, village)
                 && _world.Farms.TryField(tile, village, _world.FarmElevation(tile), out var field, out int shapeCost))
             {
                 if (field == null)
-                    seeds.Add(tile);
+                    (seeds ??= []).Add(tile);
                 else
                 {
                     double cost = shapeCost + Motion.Tile.DistanceTo(tile) * 0.25;
@@ -62,12 +88,13 @@ internal sealed partial class HumanAgent
                 }
             }
         }
-        // Establish a compact patch before spending the remaining growth window on care.
-        var next = village.FarmPlotCount < 4 ? expand ?? tend : tend ?? expand;
+        // Start another patch if the current field cannot grow to meet demand.
+        if (plant == null && expand == null && (scaled || tend == null)
+            && seeds != null && FindFieldSeed(seeds, village) is { } seed)
+            expand = new(Kind.Till, seed, 0.29, 1.6) { Group = village, Site = seed };
+        var next = village.FarmPlotCount < target ? expand ?? tend : tend ?? expand;
         if ((plant ?? next) is { } plan)
             options.Add(plan);
-        else if (seeds.Count > 0 && FindFieldSeed(seeds, village) is { } seed)
-            options.Add(new(Kind.Till, seed, 0.29, 1.6) { Group = village, Site = seed });
     }
 
     private Vector2I? FindFieldSeed(List<Vector2I> candidates, HumanVillage village)

@@ -266,6 +266,11 @@ internal sealed partial class HumanAgent
                 if (state.InventoryDelta < 0)
                     plan.Group.RecordSupplies(this, plan.Transfer.Value, -state.InventoryDelta);
                 return state.InventoryDelta != 0;
+            case Kind.HomeWithdraw when plan.Pantry is { } pantry:
+                if (!plan.Group.Homes.Contains(pantry) || !pantry.Complete || Inventory.Food != 0)
+                    return false;
+                state.InventoryDelta = pantry.Stored.GiveFood(Inventory, HumanVillage.FoodReserve);
+                return state.InventoryDelta > 0;
             case Kind.HomeDeposit or Kind.HomeWithdraw:
                 if (plan.Home != Home || !plan.Group.HomeTransfers(this, Home, Members(plan.Group), HasHungryDependent())
                     .Contains(plan.Transfer.Value))

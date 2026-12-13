@@ -66,6 +66,12 @@ Villagers look for a hall site with room for a street in front and homes on both
 
 Farmers prefer starting fields five to seven tiles from the nearest hall or stockpile. Pastures favor the outskirts, with a path to the south gate when the terrain allows.
 
+Once a village grows past 12 residents, farmers aim for one plot per three people, including children and elders. If food falls below one meal per resident and storage has room, other adults can help cover one farming slot per six residents. Their primary jobs stay the same.
+
+In these larger villages, farmers favor nearby planting and weed before watering to secure an extra meal per crop. They can replant where they stand and harvest an adjacent plot before delivering food. When the village meets its food target, farmers keep tending and replanting existing plots and leave ripe crops in the field.
+
+Very hungry villagers in these settlements favor closer food sources, including ripe crops and stored meals. Several villagers can collect or deposit food at the same store at once. Each transfer checks the available food and space on arrival.
+
 Select a villager to see their primary job above their current action. Villages [assign jobs](./agents/humans/VillageJobs.cs) as adults join, grow up, retire, move or die. Skills, attributes and relevant traits help determine who fills an opening. Adults can cover other work when their specialty is unavailable. Eating, resting, avoiding threats and feeding dependents still take priority when urgent.
 
 The table shows staffing when the village has completed housing and a resident needs medical care. Hover over a villager’s job to see its duties.
@@ -77,10 +83,16 @@ The table shows staffing when the village has completed housing and a resident n
 | Livestock Keeper | Establish pastures, tame and feed livestock, collect eggs and milk, harvest surplus animals | 1 | 1 | 2 |
 | Resource Gatherer | Collect wood and stone and chop trees | 1 | 1 | 2 |
 | Builder | Build and upgrade village structures | 1 | 2 | 4 |
-| Provisioner | Deliver meals to empty pantries in occupied homes | 0 | 1 | 2 |
+| Provisioner | Restock pantries in occupied homes | 0 | 1 | 2 |
 | Medic | Treat wounded villagers | 0 | 1 | 2 |
 
-The sixth post in each group of ten switches from farming to provisioning once a home is complete. Provisioners keep one meal for themselves and deliver up to two. They can pick up surplus food from storage, leaving one meal per resident plus a spare and protecting the next hall upgrade when its housing requirements are met.
+The sixth post in each group of ten switches from farming to provisioning once a home is complete. Provisioners keep one meal for themselves. In villages of up to 12 people they deliver up to two meals to empty pantries, leaving one meal per resident plus a spare in storage.
+
+Larger villages restock pantries when one meal or less remains. Runners aim to leave one meal per occupant plus a spare, up to four meals. Households with hungry residents and empty pantries get priority, and other adults can help with urgent deliveries. Runners leave one meal per two residents in central storage, rounded up and capped at half the store’s capacity. In all villages, runners also protect the next hall upgrade when its housing requirements are met.
+
+In these larger villages, adults and elders can collect food at 40% hunger, when they would start foraging. Once housing is available, they wait until 65% hunger to take the last meal for themselves. Children without food can collect a meal directly at 60% hunger. Adults prioritize sharing with nearby villagers at 80% hunger who have no food, after feeding their own hungry dependents.
+
+When central reserves run low, adults below 65% hunger favor gathering or harvesting within six tiles. Caregivers fetching food for hungry dependents keep their usual priority. From 65% hunger, residents without food can also collect one spare meal from a home within eight tiles in the same village. They leave the household’s last meal untouched. Residents can still use their own pantry while a visitor or runner is on the way.
 
 The eighth post switches from gathering materials to medicine when a resident falls below 85% health. The village reviews staffing every three simulation seconds during decisions and keeps the medic for 60 seconds after the last observed injury. Medics prioritize the most injured patient they can reach nearby. A treatment restores 10–20 HP depending on Empathy, with 30 seconds between treatments per patient. Hunger and danger can interrupt care.
 

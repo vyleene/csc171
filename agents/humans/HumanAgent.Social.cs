@@ -163,6 +163,7 @@ internal sealed partial class HumanAgent
             return false;
         int firstOffer = options.Count;
         bool feeding = false;
+        bool emergency = false;
         _world.FindNearby(Motion.Position, 1.5f, _neighbors);
         foreach (var recipient in _neighbors)
         {
@@ -186,9 +187,15 @@ internal sealed partial class HumanAgent
                 : 0.75 * recipient.Needs.Hunger * (0.65 + 0.35 * (dependent ? 1 : affinity)) * Math.Min(1, 0.7 + 0.15 * surplus);
             if (!dependent)
                 score *= Attributes.Sharing * (Traits.Has(HumanTrait.Kindhearted) ? 1.3 : Traits.Has(HumanTrait.Greedy) ? 0.65 : 1);
+            if (unfed && recipient.Needs.Hunger >= Urgent && Village is { UseLocalPantries: true }
+                && recipient.Village == Village)
+            {
+                emergency = true;
+                score = Math.Max(score, 0.96);
+            }
             options.Add(new(Kind.OfferFood, recipient.Motion.Tile, score) { Recipient = recipient });
         }
-        return feeding;
+        return feeding || emergency;
     }
 
     internal double AffinityWith(HumanAgent other) => _relationships.GetValueOrDefault(other)?.Affinity ?? 0;
