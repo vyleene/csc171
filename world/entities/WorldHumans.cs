@@ -167,6 +167,9 @@ public sealed partial class WorldHumans : RefCounted
     public Vector2 HoverHuman(Vector2 point, float radius) =>
         HumanAt(point, radius)?.Motion.Position ?? Vector2.Inf;
 
+    public string HumanNameAt(Vector2 point, float radius) =>
+        HumanAt(point, radius)?.Name.Full ?? "";
+
     // Only build the full profile on click.
     public Batch InspectTraits(Vector2 point) => InspectNearby(point, 0.5f);
 
@@ -186,6 +189,7 @@ public sealed partial class WorldHumans : RefCounted
         return new()
         {
             ["id"] = closest.PopulationId,
+            ["full_name"] = closest.Name.Full,
             ["index"] = closest.Id,
             ["traits"] = traits,
             ["max_hp"] = closest.Needs.HP.Maximum,
@@ -219,30 +223,63 @@ public sealed partial class WorldHumans : RefCounted
         return art["clips"].AsGodotDictionary()[(int)HumanClip.Idle].AsGodotDictionary()["path"];
     }
 
-    // The roster retains dead humans. Only materialize the focused branch for the HUD.
+    private Batch FamilyCard(HumanAgent h) => new()
+    {
+        ["index"] = h.Id, ["id"] = h.PopulationId, ["female"] = h.Female,
+        ["given_name"] = h.Name.Given, ["family_name"] = h.Name.Family, ["full_name"] = h.Name.Full,
+        ["generation"] = h.Generation, ["portrait"] = Portrait(h),
+        ["stage"] = h.Life.Stage.ToString(), ["dead"] = h.Death != HumanDeath.None,
+    };
+
+    // Walk each direction separately so a co-parent's unrelated branches stay out of the tree.
+    public Godot.Collections.Array<Batch> FamilyLineage(int index)
+    {
+        Godot.Collections.Array<Batch> result = [];
+        var roster = _environment.Humans;
+        if ((uint)index >= roster.Count) return result;
+        var children = roster.SelectMany(child => child.Parents.Select(parent => (parent, child)))
+            .ToLookup(pair => pair.parent, pair => pair.child);
+        var seen = new HashSet<int> { index };
+        foreach (int direction in new[] { -1, 1 })
+        {
+            var pending = new Queue<(HumanAgent, int)>();
+            pending.Enqueue((roster[index], 0));
+            while (pending.TryDequeue(out var item))
+            {
+                var (person, distance) = item;
+                IEnumerable<HumanAgent> relatives = direction < 0
+                    ? person.Parents.OrderByDescending(p => p.Female) : children[person];
+                foreach (var relative in relatives)
+                {
+                    if (!seen.Add(relative.Id)) continue;
+                    var card = FamilyCard(relative);
+                    card["distance"] = distance + direction;
+                    card["parent_ids"] = relative.Parents.Select(p => p.Id).ToArray();
+                    result.Add(card);
+                    pending.Enqueue((relative, distance + direction));
+                }
+            }
+        }
+        return result;
+    }
+
     public Batch InspectFamily(int index)
     {
         var roster = _environment.Humans;
         if ((uint)index >= roster.Count) return new();
         var person = roster[index];
-        Batch Card(HumanAgent h) => new()
-        {
-            ["index"] = h.Id, ["id"] = h.PopulationId, ["female"] = h.Female,
-            ["generation"] = h.Generation, ["portrait"] = Portrait(h),
-            ["stage"] = h.Life.Stage.ToString(), ["dead"] = h.Death != HumanDeath.None,
-        };
-        var data = Card(person);
+        var data = FamilyCard(person);
         data["origin"] = person.Origin.ToString();
         data["scores"] = Scores(person.Attributes);
         Godot.Collections.Array<Batch> parents = [], children = [];
         foreach (var parent in person.Parents.OrderByDescending(p => p.Female))
         {
-            var card = Card(parent);
+            var card = FamilyCard(parent);
             card["scores"] = Scores(parent.Attributes);
             parents.Add(card);
         }
         foreach (var child in roster)
-            if (child.Parents.Contains(person)) children.Add(Card(child));
+            if (child.Parents.Contains(person)) children.Add(FamilyCard(child));
         data["parents"] = parents;
         data["children"] = children;
         var record = person.Inheritance;
@@ -319,6 +356,7 @@ public sealed partial class WorldHumans : RefCounted
             ["age"] = (int)(human.Life.Age / HumanLife.SecondsPerYear),
             ["is_leader"] = human.Village?.Leader == human,
             ["leader_id"] = human.Village?.Leader?.PopulationId ?? 0,
+            ["leader_name"] = human.Village?.Leader?.Name.Full ?? "",
             ["job"] = human.Job switch
             {
                 HumanWork.Foraging => "Hunter / Forager",
@@ -326,6 +364,19 @@ public sealed partial class WorldHumans : RefCounted
                 HumanWork.Livestock => "Livestock Keeper",
                 HumanWork.Materials => "Resource Gatherer",
                 HumanWork.Construction => "Builder",
+                HumanWork.Provisioning => "Provisioner",
+                HumanWork.Medicine => "Medic",
+                _ => "",
+            },
+            ["job_detail"] = human.Job switch
+            {
+                HumanWork.Foraging => "Gathers wild food and hunts to replenish village stores.",
+                HumanWork.Farming => "Plants, tends and harvests village crops.",
+                HumanWork.Livestock => "Cares for livestock and collects milk and eggs.",
+                HumanWork.Materials => "Collects wood and stone for building projects.",
+                HumanWork.Construction => "Builds and upgrades homes and town halls.",
+                HumanWork.Provisioning => "Brings surplus food to empty home pantries.",
+                HumanWork.Medicine => "Treats wounded neighbors while the village needs care.",
                 _ => "",
             },
             ["action"] = (human.Action ?? Kind.Idle).ToString(),
@@ -372,6 +423,10 @@ public sealed partial class WorldHumans : RefCounted
             _renderPositions[count] = human.Motion.Position;
             bool facesLeft = human.Motion.FacesLeft;
             int actionFrame = 0;
+            if (human.ServiceFrame is { } frame)
+                actionFrame = (human.Action == Kind.StockPantry ? 15 - frame : frame) + 1;
+            if (human.CareTargetX is { } targetX)
+                facesLeft = targetX < human.Motion.Position.X;
             if (human.ChoppingTree is { } chop)
             {
                 treeHits[chop.Cell] = chop.Frame;
@@ -414,12 +469,16 @@ public sealed partial class WorldHumans : RefCounted
             {
                 Kind.Flee => HumanClip.Flee,
                 Kind.Hunt when human.IsPursuing => HumanClip.Flee,
-                Kind.StockpileDeposit or Kind.HomeDeposit when stage == HumanStage.Adult => HumanClip.Carry,
+                Kind.StockpileDeposit or Kind.HomeDeposit or Kind.StockPantry when stage == HumanStage.Adult => HumanClip.Carry,
                 _ => HumanClip.Move,
             };
         return human.Action switch
         {
             Kind.Rest or Kind.ShelterRest => HumanClip.Rest,
+            Kind.FetchProvisions or Kind.StockPantry or Kind.CollectEggs when human.IsWorking => HumanClip.Basket,
+            Kind.MilkCow when human.IsWorking => HumanClip.Milk,
+            Kind.TreatWounds when human.IsWorking => HumanClip.Treat,
+            Kind.ReceiveCare => HumanClip.Receive,
             Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.Harvest or Kind.TameLivestock
                 or Kind.FeedLivestock or Kind.HarvestLivestock when human.IsWorking => HumanClip.Gather,
             Kind.Water when human.IsWorking => HumanClip.Water,

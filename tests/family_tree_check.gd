@@ -5,6 +5,51 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+# Keep the layout check independent of birth timing.
+class DeepFamily:
+	var focus: Dictionary
+	var relatives := []
+
+	func FamilySummary() -> Dictionary:
+		return {"count": 12, "latest": 11}
+
+	func InspectFamily(_index: int) -> Dictionary:
+		return focus
+
+	func FamilyLineage(_index: int) -> Array:
+		return relatives
+
+
+func _check_deep_tree(tree, sample: Dictionary) -> void:
+	var family := DeepFamily.new()
+	family.focus = sample.duplicate(true)
+	family.focus.generation = 3
+	family.focus.index = 4
+	family.focus.parents = [{"index": 2}, {"index": 3}]
+	family.focus.children = [{"index": 5}]
+	# Parents from G2 and G0, with five grandchildren in G5.
+	for i in 12:
+		if i == 4:
+			continue
+		var card := sample.duplicate()
+		card.index = i
+		card.generation = [0, 1, 2, 0, 3, 4, 5, 5, 5, 5, 5, 6][i]
+		card.distance = -1 if i == 3 else card.generation - 3
+		card.parent_ids = [[], [0], [1], [], [], [4], [5], [5], [5], [5], [5], [10]][i]
+		family.relatives.append(card)
+	tree.open(family, 4)
+	await process_frame
+	await process_frame
+	var scroll := tree.get_node("Branch/Scroll") as ScrollContainer
+	assert(scroll.get_node("Canvas").get_child_count() == 13)
+	assert(scroll.scroll_vertical > 0 and scroll.scroll_horizontal > 0)
+	assert(scroll.get_global_rect().encloses(scroll.get_node("Canvas/Person4").get_global_rect()))
+	assert(tree._edges.has(Vector2i(3, 4)) and tree._edges.has(Vector2i(10, 11)))
+	assert(tree._boxes[0].position.y < tree._boxes[2].position.y)
+	assert(tree._boxes[11].position.y > tree._boxes[5].position.y)
+	tree.hide()
+
+
 func _run() -> void:
 	var main := preload("res://Main.tscn").instantiate()
 	root.add_child(main)
@@ -16,13 +61,29 @@ func _run() -> void:
 	var world = main._world
 	var bounds: Rect2i = world.GenerateWithGenetics("42", Vector2i(256, 256), true)
 	var humans = world.GetHumans()
+	var names := ["Kenji Gloria", "Lex Cabasag", "Francis Gerondio", "Calvyn Adeva"]
+	for i in names.size():
+		assert(humans.InspectFamily(2 * i + 1).full_name == names[i])
 	hud.bind_population(world)
 	hud.get_node("FamilyButton").pressed.emit()
 	assert(tree.visible and tree._person.origin == "Founder")
+	var founder_name: String = tree._person.full_name
 	var more := tree.get_node("More") as Button
 	assert(not more.button_pressed and not tree.get_node("Summary").visible)
 	assert(tree.size.x == 492 and not tree.get_node("Numbers").visible)
 	assert(tree.get_node("Latest").disabled)
+	# Long inherited surnames must stay inside the narrowest card.
+	var sample: Dictionary = tree._person.duplicate()
+	sample.index = 999
+	sample.given_name = "Sammy"
+	sample.family_name = "Ditanongun"
+	sample.full_name = "Sammy Ditanongun"
+	tree._card(sample, Rect2(0, 0, 140, 86), "Son", Color.WHITE)
+	var card := tree.get_node("Branch/Scroll/Canvas/Person999") as Button
+	for label in card.get_children():
+		if label is Label:
+			assert(label.position.x + label.size.x * label.scale.x <= card.size.x)
+	tree._branch()
 	# Keep the tree open across births. Only the latest-birth button should move focus.
 	for tick in 360 * 60:
 		world.AdvanceSimulation(1.0 / 60)
@@ -31,6 +92,8 @@ func _run() -> void:
 	tree.get_node("Latest").pressed.emit()
 	var child: Dictionary = tree._person
 	assert(child.origin == "Birth" and child.parents.size() == 2)
+	assert(child.family_name in [child.parents[0].family_name, child.parents[1].family_name])
+	assert(child.full_name == child.given_name + " " + child.family_name)
 	assert(child.pairs >= 1 and child.probability > 0 and child.probability <= 1)
 	assert(child.has("father_mask") and child.generation == 1)
 	assert(not tree.get_node("Details").visible)
@@ -39,9 +102,9 @@ func _run() -> void:
 	assert(tree.get_node("Numbers").get_child_count() == 65)
 	var mother: Dictionary = child.parents[0]
 	assert(mother.female and not child.parents[1].female)
-	tree.get_node("Branch/Person%d" % mother.index).pressed.emit()
+	tree.get_node("Branch/Scroll/Canvas/Person%d" % mother.index).pressed.emit()
 	assert(tree._person.index == mother.index and not tree._person.children.is_empty())
-	tree.get_node("Branch/Person%d" % child.index).pressed.emit()
+	tree.get_node("Branch/Scroll/Canvas/Person%d" % child.index).pressed.emit()
 	assert(tree._person.index == child.index)
 	tree.get_node("Generations").pressed.emit()
 	assert(tree.get_node("Cohorts/Rows").get_child_count() == 2)
@@ -56,6 +119,7 @@ func _run() -> void:
 	more.button_pressed = false
 	tree.get_node("Profile").pressed.emit()
 	assert(not tree.visible and hud.get_node("Traits").inspected_index == child.index)
+	assert(hud.get_node("Traits/Contents/Header/Info/Line/Title").text == child.full_name)
 	hud.get_node("Traits/Contents/Header/Info/Line/Family").pressed.emit()
 	assert(tree.visible and tree._person.index == child.index)
 	if "--preview" in OS.get_cmdline_user_args():
@@ -79,9 +143,11 @@ func _run() -> void:
 		root.get_texture().get_image().save_png("res://.godot/stability/generations-preview.png")
 	tree.get_node("Close").pressed.emit()
 	assert(not tree.visible)
+	await _check_deep_tree(tree, sample)
 	more.button_pressed = true
 	world.Generate("42", Vector2i(256, 256))
 	hud.bind_population(world)
+	assert(world.GetHumans().InspectFamily(0).full_name == founder_name)
 	for tick in 360 * 60:
 		world.AdvanceSimulation(1.0 / 60)
 	hud.get_node("FamilyButton").pressed.emit()

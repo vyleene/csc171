@@ -17,10 +17,16 @@ internal static class VillageJobChecks
     internal static void Run()
     {
         CheckRoster();
+        CheckSkilledWorkers();
         CheckActions();
         CheckSmallShortage();
         CheckBuilderFallback();
         CheckSupplyRuns();
+        CheckProvisions();
+        CheckTreatment();
+        CheckPastureExpansion();
+        CheckProduce(AnimalSpecies.Cow, Kind.MilkCow, 3);
+        CheckProduce(AnimalSpecies.Chicken, Kind.CollectEggs, 2);
         GD.Print("Village job checks passed.");
     }
 
@@ -69,6 +75,29 @@ internal static class VillageJobChecks
         Adult(world, destination);
         Require(grower.Job == Work.Farming && picker.Job == Work.Foraging,
             "Harvesting traits did not influence the opening assignments.");
+    }
+
+    private static void CheckSkilledWorkers()
+    {
+        var world = new HumanEnvironment(_ => true);
+        var village = new HumanVillage(Vector2I.Zero);
+        var medic = Adult(world, village);
+        var runner = Adult(world, village);
+        medic.Skills.Practice(Kind.TreatWounds, medic.Attributes);
+        runner.Skills.Practice(Kind.StockPantry, runner.Attributes);
+        var hunter = Adult(world, null);
+        hunter.Skills.Practice(Kind.Hunt, hunter.Attributes);
+        hunter.Village = village;
+        for (int i = 3; i < 8; i++) Adult(world, village);
+        village.Homes.Add(new(Vector2I.Right) { Tier = 1 });
+        hunter.Needs.HP.Damage(30);
+        village.UpdatePriority(world.Humans.ToArray(), 0);
+        Require(hunter.Job == Work.Foraging && runner.Job == Work.Provisioning && medic.Job == Work.Medicine,
+            "New specialists did not get matching openings.");
+        Require(medic.Skills.WorkRate(Kind.TreatWounds) > 1 && medic.Skills.WorkRate(Kind.ReceiveCare) == 1
+            && runner.Skills.WorkRate(Kind.FetchProvisions) == runner.Skills.WorkRate(Kind.StockPantry)
+            && runner.Skills.WorkRate(Kind.StockPantry) > 1 && runner.Skills.WorkRate(Kind.StockpileWithdraw) == 1,
+            "Practice did not speed up just the relevant service work.");
     }
 
     private static void CheckActions()
@@ -184,6 +213,128 @@ internal static class VillageJobChecks
         Require(village.Claim(Work.Materials, gatherer), "Missing materials slot.");
         helper.Advance(0.01);
         Require(helper.Action != Kind.GatherWood, "Helper bypassed a full materials crew.");
+    }
+
+    private static void CheckProvisions()
+    {
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 64);
+        var village = new HumanVillage(Vector2I.Zero);
+        var pantry = new HumanVillage.Shelter(Vector2I.Right) { Tier = 1 };
+        village.Homes.Add(pantry);
+        var runner = Adult(world, village, HumanTrait.PackRat);
+        for (int i = 1; i < 6; i++) Adult(world, village);
+        world.Humans[1].Home = pantry;
+        village.Shared.StoreFood(19);
+        runner.Advance(0.1);
+        Require(runner.Job == Work.Provisioning && runner.Action == Kind.FetchProvisions
+            && runner.ServiceFrame != null && !village.WorkOpen(Work.Provisioning), "No assigned pantry run.");
+        runner.Advance(1.6);
+        Require(runner.Skills[HumanSkill.Provisioning] == 3, "Pickup did not train Provisioning once.");
+        Require(village.Shared.Food == 16 && runner.Inventory.Food == 3, "Pickup bypassed the village reserve.");
+        runner.Advance(0.1);
+        Require(runner.Action == Kind.StockPantry && runner.Destination == pantry.Access, "Food did not travel.");
+        for (int i = 0; i < 60 && runner.Action != null; i++) runner.Advance(0.1);
+        Require(pantry.Stored.Food == 2 && runner.Inventory.Food == 1 && village.Shared.Food == 16
+            && village.WorkOpen(Work.Provisioning), "Pantry delivery lost or duplicated supplies.");
+        Require(runner.Skills[HumanSkill.Provisioning] == 9, "Delivery missed its Provisioning bonus.");
+        runner.Village = null;
+        Require(village.Jobs.Assigned(Work.Provisioning) == 0 && village.Jobs.Assigned(Work.Farming) == 1,
+            "Shrinking village lost a core trade.");
+    }
+
+    private static void CheckTreatment()
+    {
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 64);
+        var village = new HumanVillage(Vector2I.Zero);
+        var medic = Adult(world, village, HumanTrait.Kindhearted);
+        for (int i = 1; i < 7; i++) Adult(world, village);
+        var patient = new HumanAgent(world, Vector2I.Right, 143, attributes: HumanAttributes.Neutral,
+            traits: HumanTrait.None) { Village = village };
+        patient.Needs.HP.Damage(50);
+        medic.Advance(0.1);
+        Require(medic.Job == Work.Medicine && medic.Action == Kind.TreatWounds && patient.Action == Kind.ReceiveCare
+            && !village.WorkOpen(Work.Medicine), "Medic did not reserve a patient.");
+        patient.Needs.Hunger = 0.9;
+        medic.Advance(0.1);
+        Require(patient.Action == null && patient.Needs.HP.Current == 50 && village.WorkOpen(Work.Medicine),
+            "A hungry patient could not break away.");
+        Require(medic.Skills[HumanSkill.Medicine] == 0, "Interrupted care trained Medicine.");
+        patient.Needs.Hunger = 0.1;
+        medic.EndLeisure();
+        // A cancelled walk finishes its current tile step before replanning.
+        for (int i = 0; i < 60 && patient.Needs.HP.Current == 50; i++) medic.Advance(0.1);
+        Require(patient.Needs.HP.Current == 65 && patient.Action == null, "Treatment failed or leaked a reservation.");
+        Require(medic.Skills[HumanSkill.Medicine] == 9 && patient.Skills[HumanSkill.Medicine] == 0,
+            "Only the medic should practice after treatment.");
+        medic.Advance(0.1);
+        Require(medic.Action != Kind.TreatWounds, "Treatment bypassed its cooldown.");
+        patient.Needs.HP.Heal(35);
+        village.UpdatePriority(world.Humans.ToArray(), 20);
+        Require(village.Jobs.Assigned(Work.Medicine) == 1, "Temporary care post ended too early.");
+        village.UpdatePriority(world.Humans.ToArray(), 61);
+        Require(village.Jobs.Assigned(Work.Medicine) == 0 && village.Jobs.Assigned(Work.Materials) == 2,
+            "Temporary care post survived recovery.");
+    }
+
+    private static void CheckPastureExpansion()
+    {
+        var prey = new HumanPrey(1, HumanMotion.Anchor(Vector2I.Right), 4, AnimalSpecies.Chicken, true);
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 144)
+        {
+            PastureSiteOpen = _ => true, Prey = _ => [prey], ResolvePrey = _ => prey, AdoptPrey = (_, _) => true,
+        };
+        var village = new HumanVillage(Vector2I.Zero);
+        var first = new LivestockPasture(Vector2I.Left * 4);
+        village.Pastures.Add(first);
+        village.Homes.Add(new(Vector2I.Up) { Tier = 1 });
+        var cow = new GroundAnimalBehavior(AnimalSpecies.Cow, first.Center, first.Navigation, new Random(1), 90);
+        cow.SetPasture(first, first.Center);
+        first.Add(new(cow, true, false));
+        Require(!world.CanExpandHerd(village), "Second pasture opened before housing.");
+        village.Homes.Add(new(Vector2I.Down) { Tier = 1 });
+        var keeper = Adult(world, village, HumanTrait.BeastFriend);
+        for (int i = 1; i < 5; i++) Adult(world, village);
+        keeper.Advance(0.1);
+        Require(keeper.Action == Kind.BuildPasture, "No second enclosure for a new species.");
+        for (int i = 0; i < 150 && keeper.Action != null; i++) keeper.Advance(0.1);
+        Require(village.Pastures.Count == 2 && !world.CanExpandHerd(village),
+            "Second enclosure failed or allowed unlimited expansion.");
+    }
+
+    private static void CheckProduce(AnimalSpecies species, Kind action, int units)
+    {
+        var pen = new LivestockPasture(Vector2I.Right);
+        var world = new HumanEnvironment(t => t.LengthSquared() <= 64);
+        var village = new HumanVillage(Vector2I.Zero);
+        village.Pastures.Add(pen);
+        var keeper = Adult(world, village, HumanTrait.BeastFriend);
+        for (int i = 1; i < 5; i++) Adult(world, village);
+        var animal = new GroundAnimalBehavior(species, pen.Center, pen.Navigation, new Random(123), 90);
+        animal.SetPasture(pen, pen.Center);
+        pen.Add(new(animal, true, false));
+        var male = new GroundAnimalBehavior(species, pen.Center, pen.Navigation, new Random(123), 90);
+        male.SetPasture(pen, pen.Center);
+        pen.Add(new(male, false, false));
+        bool animated = false;
+        var herd = new[] { animal, male };
+        for (int i = 0; i < 900; i++)
+        {
+            foreach (var stock in herd)
+            {
+                stock.Feed(0.01);
+                stock.Tick(0.1, [], _ => false, _ => false);
+            }
+            animated |= animal.Action == GroundAnimalAction.Produce;
+        }
+        Require(animated && animal.HasProduce && !male.HasProduce && !pen.CanCollect(new HumanInventory(1))
+            && pen.Collect(new HumanInventory(1)) == 0, "Invalid produce eligibility or capacity.");
+        keeper.Advance(0.1);
+        Require(keeper.Job == Work.Livestock && keeper.Action == action && !village.WorkOpen(Work.Livestock),
+            "Keeper ignored ready produce.");
+        for (int i = 0; i < 60 && keeper.Action != null; i++) keeper.Advance(0.1);
+        Require(keeper.Inventory.Food == units && !animal.HasProduce && animal.Life.DeathCause == null
+            && pen.Collect(keeper.Inventory) == 0 && keeper.Skills[HumanSkill.Husbandry] > 0,
+            "Collection failed, repeated or consumed breeding stock.");
     }
 
     private static void Require(bool condition, string message)

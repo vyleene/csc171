@@ -70,13 +70,13 @@ func _update_target(mouse: Vector2) -> void:
 		_hud.placement_feedback(_caption.is_empty(), _caption)
 	else:
 		_pinned = false
-		var human: Vector2 = _world._humans.HoverHuman(point, _world.pick_radius())
-		if not human.is_finite():
+		var human: String = _world._humans.HumanNameAt(point, _world.pick_radius())
+		if human.is_empty():
 			_clear()
 			return
 		_point = mouse
 		_color = Color("ffdf66")
-		_caption = "Right-click to inspect"
+		_caption = human + "  /  Right-click to inspect"
 		_cursor(true)
 	queue_redraw()
 

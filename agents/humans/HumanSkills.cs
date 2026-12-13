@@ -3,40 +3,73 @@ using Kind = Kinfield.People.HumanActionKind;
 
 namespace Kinfield.People;
 
-internal enum HumanSkill { Gathering, Woodcraft, Farming, Construction, Husbandry, Diplomacy }
-
-// Half-hundredths preserve the exact 1.5x Genius bonus even on odd gains.
-internal sealed class HumanSkills(bool genius = false)
+internal enum HumanSkill
 {
+    Gathering, Woodcraft, Farming, Construction, Husbandry, Diplomacy, Hunting, Provisioning, Medicine,
+}
+
+internal sealed class HumanSkills(HumanTrait traits = HumanTrait.None)
+{
+    // Half-hundredths preserve the exact 1.5x Genius bonus even on odd gains.
     private const int UnitsPerPoint = 200;
     private const int Maximum = 100 * UnitsPerPoint;
-    private readonly int[] _practice = new int[(int)HumanSkill.Diplomacy + 1];
+    private static readonly int SkillCount = Enum.GetValues<HumanSkill>().Length;
+    private readonly int[] _practice = new int[SkillCount];
 
     internal int this[HumanSkill skill] => _practice[(int)skill] / UnitsPerPoint;
 
-    internal static HumanSkill? SkillFor(Kind action) => action switch
+    internal static HumanSkill? WorkSkill(Kind action) => action switch
     {
         Kind.Gather or Kind.GatherStone => HumanSkill.Gathering,
         Kind.GatherWood or Kind.Chop or Kind.CraftAxe => HumanSkill.Woodcraft,
         Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest => HumanSkill.Farming,
         Kind.BuildStructure or Kind.BuildPasture => HumanSkill.Construction,
-        Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock => HumanSkill.Husbandry,
+        Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock
+            or Kind.MilkCow or Kind.CollectEggs => HumanSkill.Husbandry,
+        Kind.FetchProvisions or Kind.StockPantry => HumanSkill.Provisioning,
+        Kind.TreatWounds => HumanSkill.Medicine,
         _ => null,
     };
 
-    internal void Practice(Kind action, HumanAttributes attributes)
+    internal void Practice(Kind action, HumanAttributes attributes, bool legacyWork = false)
     {
-        if (SkillFor(action) is { } skill)
-            Practice(skill, attributes);
+        // The historical replay predates Hunting and used equal rewards for every task.
+        var field = action == Kind.Hunt && !legacyWork ? HumanSkill.Hunting : WorkSkill(action);
+        if (field is not { } skill) return;
+        // Construction stages and completed deliveries are scarcer than routine chores.
+        // Give the delivery bonus on stocking the pantry, never on pickup.
+        int weight = legacyWork ? 1 : action switch
+        {
+            Kind.BuildStructure or Kind.BuildPasture or Kind.TameLivestock or Kind.StockPantry => 2,
+            Kind.Hunt or Kind.TreatWounds => 3,
+            _ => 1,
+        };
+        Practice(skill, attributes, weight);
     }
 
-    internal void Practice(HumanSkill skill, HumanAttributes attributes)
+    internal void Practice(HumanSkill skill, HumanAttributes attributes) => Practice(skill, attributes, 1);
+
+    private void Practice(HumanSkill skill, HumanAttributes attributes, int weight)
     {
         ref int points = ref _practice[(int)skill];
-        points = Math.Min(Maximum, points + (200 + attributes.Intelligence + attributes.Diligence) * (genius ? 3 : 2));
+        int gain = (200 + attributes.Intelligence + attributes.Diligence) * (traits.Has(HumanTrait.Genius) ? 3 : 2);
+        points = Math.Min(Maximum, points + weight * gain);
     }
 
-    internal double WorkRate(Kind action) => SkillFor(action) is { } skill
+    internal double LeadershipInterval => HumanLife.SecondsPerYear / (traits.Has(HumanTrait.NaturalLeader) ? 3 : 2);
+
+    internal void AssumeLeadership()
+    {
+        // Recognition for winning office is a minimum, never a repeatable reward.
+        ref int diplomacy = ref _practice[(int)HumanSkill.Diplomacy];
+        int minimum = traits.Has(HumanTrait.NaturalLeader) ? 30 : 10;
+        diplomacy = Math.Max(diplomacy, minimum * UnitsPerPoint);
+    }
+
+    // Hunting saves energy at contact without changing pursuit or animation timing.
+    internal double HuntingEffort => 1 - 0.15 * _practice[(int)HumanSkill.Hunting] / Maximum;
+
+    internal double WorkRate(Kind action) => WorkSkill(action) is { } skill
         ? 1 + 0.15 * _practice[(int)skill] / Maximum : 1;
 
     internal void Teach(HumanSkills student)

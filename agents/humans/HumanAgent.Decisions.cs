@@ -101,7 +101,14 @@ internal sealed partial class HumanAgent
             AddLivestock(options, search, group, volunteerFood && livestock, livestock);
         }
         if (work)
+        {
             WeighWork(options, group, demand, members, firstTask);
+            if (Job != null)
+            {
+                AddTreatment(options, search, group);
+                AddProvisions(options, search, group, members);
+            }
+        }
 
         int endTask = options.Count;
         bool canFeedDependent = AddFoodOffers(options);
@@ -126,7 +133,8 @@ internal sealed partial class HumanAgent
                     Kind.Eat => 0.86 + 0.13 * Needs.Hunger,
                     Kind.StockpileWithdraw or Kind.HomeWithdraw when plan.Transfer == HumanTransfer.WithdrawFood =>
                         (plan.Target == Motion.Tile ? 0.84 : 0.80) + 0.17 * Needs.Hunger,
-                    Kind.Gather or Kind.Harvest or Kind.HarvestLivestock => 0.81 + 0.17 * Needs.Hunger,
+                    Kind.Gather or Kind.Harvest or Kind.HarvestLivestock or Kind.CollectEggs or Kind.MilkCow =>
+                        0.81 + 0.17 * Needs.Hunger,
                     _ => Math.Clamp(plan.Score, 0, 1) * 0.75,
                 };
                 plan.Score = score;
@@ -146,7 +154,7 @@ internal sealed partial class HumanAgent
     }
 
     private static bool UrgentFood(Plan option) => option.Kind is Kind.Gather or Kind.Eat or Kind.Harvest or Kind.HarvestLivestock
-        || option.Transfer == HumanTransfer.WithdrawFood;
+        or Kind.CollectEggs or Kind.MilkCow || option.Transfer == HumanTransfer.WithdrawFood;
 
     private void AddRoutine(List<Plan> options, HumanReachability search, HumanAgent guardian)
     {
@@ -585,7 +593,8 @@ internal sealed partial class HumanAgent
             {
                 Kind.Gather or Kind.Hunt => HumanWork.Foraging,
                 Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest => FoodTask(HumanWork.Farming),
-                Kind.BuildPasture or Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock =>
+                Kind.BuildPasture or Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock
+                    or Kind.CollectEggs or Kind.MilkCow =>
                     FoodTask(HumanWork.Livestock),
                 Kind.Chop => HumanWork.Materials,
                 Kind.GatherWood when Job == HumanWork.Materials || Inventory.HasAxe || Inventory.Wood >= 2

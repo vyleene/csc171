@@ -12,7 +12,7 @@ internal enum HumanPriority { FoodSecurity, Safety, Construction, Supplies }
 
 // A village supplies physical sites; these rules own material/food accounting
 // and the agent-side utility of work. No scene or land-use system is required.
-internal sealed class HumanVillage(Vector2I stockpile)
+internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
 {
     internal const int FoodReserve = 1;
     private static readonly int[] TierBeds = [0, 3, 4, 5];
@@ -32,6 +32,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
     private readonly Queue<Construction> _inheritedProjects = [];
     private readonly List<Vector2I> _centers = [stockpile];
     private double _electedAt = double.NegativeInfinity;
+    private double? _nextLeadershipPractice;
 
     internal readonly record struct Demand(double Food, double Materials, double Construction)
     {
@@ -186,12 +187,11 @@ internal sealed class HumanVillage(Vector2I stockpile)
         return Pending != null;
     }
 
-    private bool MeetsHallRequirements(ConstructionProfile profile)
-    {
-        int houseTier = TownHall?.Tier ?? 1;
-        return Shared.Food >= profile.RequiredFood
-            && Homes.Count(home => home.Tier >= houseTier) >= profile.RequiredHouses;
-    }
+    private bool HasRequiredHouses(ConstructionProfile profile) =>
+        Homes.Count(home => home.Tier >= (TownHall?.Tier ?? 1)) >= profile.RequiredHouses;
+
+    private bool MeetsHallRequirements(ConstructionProfile profile) =>
+        Shared.Food >= profile.RequiredFood && HasRequiredHouses(profile);
 
     internal bool BuildStage(Construction project)
     {
@@ -258,9 +258,12 @@ internal sealed class HumanVillage(Vector2I stockpile)
             FoundersAfterMerger.UnionWith([second.First, second.Second]);
         IndependentFamily = false;
         FoundingCouple = null;
+        if (Leader != elected)
+            _nextLeadershipPractice = other._nextLeadershipPractice;
         Leader = elected;
         _electedAt = now;
         other.Leader = null;
+        other._nextLeadershipPractice = null;
     }
 
     private static bool CanAfford(HumanInventory inventory, Vector2I cost) =>
@@ -268,6 +271,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
 
     internal void UpdatePriority(ReadOnlySpan<HumanAgent> members, double now)
     {
+        if (Specialization) Jobs.Review(members, Homes.Exists(home => home.Complete), now);
         Priority = Shared.Food < Math.Min(members.Length, Shared.FoodCapacity) ? HumanPriority.FoodSecurity
             : RemainingCost != Vector2I.Zero ? HumanPriority.Construction : HumanPriority.Supplies;
         foreach (var member in members)
@@ -302,7 +306,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
                 incumbentEligible = true;
                 LeaderScore = score;
             }
-            if (score > bestScore || (Mathf.IsEqualApprox(score, bestScore) && candidate.Id < best.Id))
+            if (best == null || Outranks(candidate, score, best, bestScore))
             {
                 best = candidate;
                 bestScore = score;
@@ -313,12 +317,42 @@ internal sealed class HumanVillage(Vector2I stockpile)
             Leader = null;
             LeaderScore = 0;
         }
+        bool leadingOthers = !legacyWork && members.Length >= 2;
+        if (!leadingOthers || Leader == null)
+            _nextLeadershipPractice = null;
+        else
+        {
+            // Reviews can be frequent or sparse. Credit each completed interval once,
+            // including any served by the outgoing leader before this election.
+            while (now >= _nextLeadershipPractice && Leader.Skills[HumanSkill.Diplomacy] < 100)
+            {
+                Leader.Skills.Practice(HumanSkill.Diplomacy, Leader.Attributes);
+                _nextLeadershipPractice += Leader.Skills.LeadershipInterval;
+            }
+        }
         if (best != null && (Leader == null || (best != Leader && bestScore > LeaderScore + 0.08 && now - _electedAt >= 20)))
         {
             Leader = best;
             LeaderScore = bestScore;
             _electedAt = now;
+            _nextLeadershipPractice = null;
         }
+        if (leadingOthers && Leader != null && _nextLeadershipPractice == null)
+        {
+            Leader.Skills.AssumeLeadership();
+            _nextLeadershipPractice = now + Leader.Skills.LeadershipInterval;
+        }
+    }
+
+    private bool Outranks(HumanAgent candidate, double score, HumanAgent other, double otherScore)
+    {
+        bool tied = Mathf.IsEqualApprox(score, otherScore);
+        if (legacyWork)
+            return score > otherScore || (tied && candidate.Id < other.Id);
+        if (!tied)
+            return score > otherScore;
+        int skill = candidate.Skills[HumanSkill.Diplomacy].CompareTo(other.Skills[HumanSkill.Diplomacy]);
+        return skill != 0 ? skill > 0 : candidate.Id < other.Id;
     }
 
     internal double WorkPreference(HumanWork task)
@@ -334,6 +368,14 @@ internal sealed class HumanVillage(Vector2I stockpile)
             HumanPriority.Supplies when task is HumanWork.Materials or HumanWork.Hauling => 1 + 0.6 * emphasis,
             _ => 1,
         };
+    }
+
+    internal int SpareProvisions(int members)
+    {
+        int reserve = members + FoodReserve;
+        if (NextHall is { } next && HasRequiredHouses(next))
+            reserve = Math.Max(reserve, next.RequiredFood);
+        return Math.Max(0, Shared.Food - reserve);
     }
 
     internal Demand WorkDemand(int members)

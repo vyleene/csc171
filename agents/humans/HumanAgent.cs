@@ -13,6 +13,7 @@ internal enum HumanActionKind
     Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
     GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildStructure, ShelterRest, FollowGuardian,
     Till, Plant, Harvest, HomeDeposit, HomeWithdraw, BuildPasture, TameLivestock, FeedLivestock, HarvestLivestock, Water, Weed, Fight,
+    CollectEggs, MilkCow, FetchProvisions, StockPantry, TreatWounds, ReceiveCare,
 }
 
 internal sealed partial class HumanAgent
@@ -57,7 +58,7 @@ internal sealed partial class HumanAgent
             - (Traits.Has(HumanTrait.Frail) ? 25 : 0);
         Needs = new(Attributes.HealingRate * (Traits.Has(HumanTrait.Regenerative) ? 2 : 1), maximum,
             Traits.Has(HumanTrait.Glutton) ? 1.35 : Traits.Has(HumanTrait.SmallAppetite) ? 0.75 : 1);
-        Skills = new(Traits.Has(HumanTrait.Genius));
+        Skills = new(Traits);
         Stamina = Attributes.Stamina / (Traits.Has(HumanTrait.Tireless) ? 0.6 : 1);
         MaximumAge = HumanLife.MaximumAge * (Traits.Has(HumanTrait.LongLived) ? 1.3 : 1);
         Memory = new(Attributes.RecallSeconds);
@@ -69,6 +70,7 @@ internal sealed partial class HumanAgent
         Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: seed);
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
+        Name = world.Names.Assign(profileSeed, female, Parents);
         Origin = Parents.Count > 0 ? EntryOrigin.Birth : origin;
         Generation = Parents.Count == 0 ? 0 : 1 + Parents.Max(p => p.Generation);
         Id = world.Register(this);
@@ -104,6 +106,7 @@ internal sealed partial class HumanAgent
     internal HumanMemory Memory { get; }
     internal int Id { get; }
     internal long PopulationId { get; }
+    internal HumanName Name { get; }
     internal bool Female { get; }
     internal IReadOnlyList<HumanAgent> Parents { get; }
     internal EntryOrigin Origin { get; }
@@ -132,7 +135,8 @@ internal sealed partial class HumanAgent
     internal HumanDeath Death { get; private set; }
     internal bool CanBeHunted => Death == HumanDeath.None && !IsIndoors;
     internal bool HasThreat => _threats.Count != 0;
-    internal HumanActionKind? Action => _incomingFood != null ? HumanActionKind.ReceiveFood : _active?.Plan.Kind;
+    internal HumanActionKind? Action => _incomingFood != null ? HumanActionKind.ReceiveFood
+        : _medic != null ? HumanActionKind.ReceiveCare : _active?.Plan.Kind;
     internal Vector2I? Destination => _active?.Target;
 
     internal void Advance(double delta)
@@ -253,6 +257,11 @@ internal sealed partial class HumanAgent
 
     private void ChooseAndAct(double delta)
     {
+        if (_medic != null)
+        {
+            if (CanReceiveCare(_medic)) return;
+            _medic = null;
+        }
         if (_incomingFood != null)
         {
             if (CanPause && _incomingFood.Death == HumanDeath.None)
@@ -310,6 +319,8 @@ internal sealed partial class HumanAgent
     private bool ShouldInterrupt(ActionState action)
     {
         var plan = action.Plan;
+        if (plan.Kind == HumanActionKind.TreatWounds && !plan.Recipient.CanReceiveCare(this))
+            return true;
         if (plan.Visit is { } contact && (!FreeToVisit || contact.Death != HumanDeath.None
             || contact.HasThreat || contact.Life.Stage != HumanStage.Adult))
             return true;
@@ -332,7 +343,8 @@ internal sealed partial class HumanAgent
             HumanActionKind.BuildStructure or HumanActionKind.Till or HumanActionKind.Plant
                 or HumanActionKind.Water or HumanActionKind.Weed or HumanActionKind.BuildPasture =>
                 Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
-            HumanActionKind.Harvest or HumanActionKind.HarvestLivestock => Needs.Fatigue >= Urgent,
+            HumanActionKind.Harvest or HumanActionKind.HarvestLivestock or HumanActionKind.CollectEggs
+                or HumanActionKind.MilkCow => Needs.Fatigue >= Urgent,
             HumanActionKind.ShelterRest => Needs.Hunger >= Urgent,
             HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Fatigue >= RestAt
                 || (Needs.Hunger >= Urgent && (Inventory.Food > 0
@@ -368,6 +380,7 @@ internal sealed partial class HumanAgent
         internal HumanVillage Group { get; init; }
         internal Kinfield.Simulation.LivestockPasture Pasture { get; init; }
         internal HumanVillage.Shelter Home { get; init; }
+        internal HumanVillage.Shelter Pantry { get; init; }
         internal HumanVillage.Construction Construction { get; init; }
         internal HumanTransfer? Transfer { get; init; }
         internal bool PriorityDelivery { get; init; }

@@ -74,6 +74,8 @@ func _clip_for(action: int, flags: int, hunt_stage: int, profiles: Dictionary, p
 			return &"feed" if profile.forage_sheet == "feed" and profile.has("feed_fps") else &"graze"
 		ViewData.GroundAction.REST:
 			return &"rest"
+		ViewData.GroundAction.PRODUCE:
+			return &"produce"
 		ViewData.GroundAction.FLEE:
 			return &"flee"
 		ViewData.GroundAction.HUNT:
@@ -103,6 +105,9 @@ func _build_art(profile: Dictionary, young: bool) -> SpriteSheets.AnimationSet:
 	if profile.eats_forage and not (profile.has("feed_fps") and profile.forage_sheet == "feed"):
 		art.add_clip(&"graze", profile.forage_sheet, 6)
 	art.add_clip(&"rest", "rest", 6)
+	if not young and profile.folder in ["cow", "chicken"]:
+		art.add_clip(&"produce", "produce", 8)
+		art.frames.set_animation_loop_mode(&"produce", SpriteFrames.LOOP_NONE)
 	art.add_clip(&"flee", "flee", 16)
 	var height: float = profile.young_height if young else profile.adult_height
 	art.scale_in_tiles = SpriteSheets.DETAIL_SCALE * height / idle_height

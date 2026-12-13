@@ -16,7 +16,8 @@ namespace Kinfield.Tests;
 // All exhaustive scans and retained observations live in the headless test harness.
 internal sealed class PopulationDiagnostics(HumanEnvironment world)
 {
-    internal sealed record Skills(int Gathering, int Woodcraft, int Farming, int Construction, int Husbandry, int Diplomacy);
+    internal readonly record struct Skills(int Gathering, int Woodcraft, int Farming, int Construction, int Husbandry,
+        int Diplomacy, int Hunting, int Provisioning, int Medicine);
     internal sealed record Profile(long Id, string Origin, double Time, string Sex, long? Mother, long? Father,
         int Depth, HumanAttributes Attributes, string Mask, Skills InitialSkills, double? End = null, string Death = null);
 
@@ -227,6 +228,7 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
     }
     private readonly List<object> _construction = [];
     private readonly Dictionary<(HumanWork Job, HumanWork? Task), int> _jobSamples = [];
+    private readonly Dictionary<string, int> _serviceSeconds = [];
     private readonly Dictionary<HumanVillage, (int Hall, int Beds, HumanVillage.Construction Project, int Stage)> _last = [];
 
     // Sample once per simulated second, including agents outside villages.
@@ -243,6 +245,12 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             {
                 var key = (job, person.Village.Jobs.ClaimedBy(person));
                 _jobSamples[key] = _jobSamples.GetValueOrDefault(key) + 1;
+                if (person.Action is HumanActionKind.MilkCow or HumanActionKind.CollectEggs or HumanActionKind.TreatWounds
+                    or HumanActionKind.FetchProvisions or HumanActionKind.StockPantry)
+                {
+                    string action = person.Action.Value.ToString();
+                    _serviceSeconds[action] = _serviceSeconds.GetValueOrDefault(action) + 1;
+                }
             }
             if (person.Death != HumanDeath.None) continue;
             if (!person.Motion.Position.IsFinite() || !Bounded(person.Needs.Hunger)
@@ -273,6 +281,8 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
                 Foragers = village.Jobs.Assigned(HumanWork.Foraging),
                 Gatherers = village.Jobs.Assigned(HumanWork.Materials),
                 Builders = village.Jobs.Assigned(HumanWork.Construction),
+                Provisioners = village.Jobs.Assigned(HumanWork.Provisioning),
+                Medics = village.Jobs.Assigned(HumanWork.Medicine),
                 Adults = world.Humans.Count(h => h.Village == village && h.Life.Stage == HumanStage.Adult && h.Death == HumanDeath.None),
             });
         }
@@ -301,7 +311,7 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             int depth = entry.Kind == "birth" ? 1 + Math.Max(_depths[entry.Mother], _depths[entry.Father]) : 0;
             _depths.Add(entry.Id, depth);
             var profile = Snapshot(human, entry, depth);
-            if (profile.InitialSkills != new Skills(0, 0, 0, 0, 0, 0)
+            if (profile.InitialSkills != default
                 || HumanTraits.Catalog.Any(t => human.Traits.Has(t.Trait) && human.Traits.Has(t.Opposite))
                 || typeof(HumanAttributes).GetProperties().Any(p => p.GetValue(human.Attributes) is byte b && b > 100))
                 throw new InvalidOperationException($"Invalid starting profile #{entry.Id}.");
@@ -327,7 +337,8 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             entry.Mother == 0 ? null : entry.Mother, entry.Father == 0 ? null : entry.Father,
             depth, human.Attributes, $"0x{(ulong)human.Traits:X16}",
             new(skills[HumanSkill.Gathering], skills[HumanSkill.Woodcraft], skills[HumanSkill.Farming],
-                skills[HumanSkill.Construction], skills[HumanSkill.Husbandry], skills[HumanSkill.Diplomacy]));
+                skills[HumanSkill.Construction], skills[HumanSkill.Husbandry], skills[HumanSkill.Diplomacy],
+                skills[HumanSkill.Hunting], skills[HumanSkill.Provisioning], skills[HumanSkill.Medicine]));
     }
 
     internal void Observe(HumanFamilies families, HumanVillage village, HumanAgent[] members, double now)
@@ -488,6 +499,7 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             Adulthood = _adulthood, FirstBond = _firstBond, FamilyEvents = _familyEvents,
             SeparatedPairs = _separated.Count, Visits = _visits, AdultLocations = _locations,
             Construction = _construction,
+            ServiceSeconds = _serviceSeconds,
             JobSamples = _jobSamples.Select(p => new
             {
                 Job = p.Key.Job.ToString(), Task = p.Key.Task?.ToString(), Seconds = p.Value,

@@ -39,6 +39,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal ExpansionReserve HousingReserve { get; set; }
     internal bool UseVillageJobs { get; set; } = true;
     internal HumanCharacteristicSeeds CharacteristicSeeds { get; } = new(seed);
+    internal HumanNames Names { get; } = new();
     internal PopulationLedger Ledger { get; init; }
     internal double Time => _time;
     internal Func<Vector2I, bool> Walkable { get; } = walkable;
@@ -70,9 +71,12 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal bool IsAgriculturalSite(Vector2I cell) => IsFarmSite(cell) || _pastureTiles.Contains(cell);
     internal IReadOnlyList<LivestockPasture> Pastures => _pastures;
 
+    internal bool CanExpandHerd(HumanVillage village) => village.Pastures.Count == 0
+        || (UseVillageJobs && village.Pastures.Count == 1 && village.Pastures[0].Species != null && village.Beds >= 6);
+
     internal bool CanBuildPasture(Vector2I center, HumanVillage village, HumanAgent actor)
     {
-        if (village.Pastures.Count > 0 || PastureSiteOpen == null || AdoptPrey == null)
+        if (!CanExpandHerd(village) || PastureSiteOpen == null || AdoptPrey == null)
             return false;
         int elevation = FarmElevation(center);
         var bounds = LivestockPasture.AreaAt(center);

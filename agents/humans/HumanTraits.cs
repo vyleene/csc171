@@ -51,7 +51,7 @@ internal static class HumanTraits
         new(T.Adventurous, "Adventurous", Rarity.Common, "Explores up to 20 steps from here", a => a.Curiosity, T.Homebody),
         new(T.Homebody, "Homebody", Rarity.Common, "Roams up to 5 steps and prefers their own home", a => 100 - a.Curiosity, T.Adventurous),
         new(T.Genius, "Genius", Rarity.Rare, "+50% practice gain", a => (a.Intelligence + a.Recall) / 2.0),
-        new(T.NaturalLeader, "Natural Leader", Rarity.Rare, "+0.12 leadership score", a => (a.Sociability + a.Intelligence + a.Courage) / 3.0),
+        new(T.NaturalLeader, "Natural Leader", Rarity.Rare, "+0.12 leadership score. Leading others grants at least 30 Diplomacy and 3 practice gains per year", a => (a.Sociability + a.Intelligence + a.Courage) / 3.0),
         new(T.GreenThumb, "Green Thumb", Rarity.Uncommon, "+25% farming speed", a => (a.Diligence + a.Dexterity) / 2.0),
         new(T.BeastFriend, "Beast Friend", Rarity.Uncommon, "+25% livestock handling speed", a => (a.Empathy + a.Courage) / 2.0),
         new(T.LongLived, "Long-Lived", Rarity.Rare, "+30% maximum lifespan", a => a.Vitality),
@@ -106,7 +106,8 @@ internal static class HumanTraits
     internal static double Productivity(this T traits, Kind action) => action switch
     {
         Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest when traits.Has(T.GreenThumb) => 1.25,
-        Kind.FeedLivestock or Kind.TameLivestock or Kind.HarvestLivestock when traits.Has(T.BeastFriend) => 1.25,
+        Kind.FeedLivestock or Kind.TameLivestock or Kind.HarvestLivestock
+            or Kind.MilkCow or Kind.CollectEggs when traits.Has(T.BeastFriend) => 1.25,
         _ => 1,
     };
 }

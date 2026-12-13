@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Godot;
+using Kinfield.Entities;
 using Kinfield.People;
 using Kinfield.Terrain;
 
@@ -11,6 +12,7 @@ internal static class HumanCharacteristicChecks
     internal static void Run()
     {
         CheckDrawOrder();
+        CheckNames();
         CheckCrossover();
         CheckSelection();
         // Keep the same adults and birth site while changing unrelated draws and rejected checks.
@@ -21,6 +23,42 @@ internal static class HumanCharacteristicChecks
             Require(first.SequenceEqual(Litter(seed, 11, 0, mode)), "Placement rolls shifted newborns.");
             Require(first.SequenceEqual(Litter(seed, 0, 2, mode)), "Rejected checks shifted newborns.");
         }
+    }
+
+    private static void CheckNames()
+    {
+        string[] expected = ["Kenji Gloria", "Lex Cabasag", "Francis Gerondio", "Calvyn Adeva",
+            "Michael Novela", "Reymark Degamo", "Jericho Villadolid", "Julius Zalsos", "Jeric Balos",
+            "Desmond Bongcawel", "Sammy Ditanongun"];
+        foreach (var mode in new[] { GeneticMode.NonGA, GeneticMode.GA })
+        {
+            var simulation = new HumanEnvironment(_ => true, genetics: mode);
+            var mother = new HumanAgent(simulation, Vector2I.Zero, 10, female: true);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var male = new HumanAgent(simulation, Vector2I.Zero, i,
+                    origin: i < 4 ? EntryOrigin.Founder : EntryOrigin.Placement);
+                Require(male.Name.Full == expected[i], $"Wrong male founder name at {i}.");
+                _ = new HumanAgent(simulation, Vector2I.Zero, i, female: true, origin: EntryOrigin.Placement);
+                var son = new HumanAgent(simulation, Vector2I.Zero, i, 0, parents: [mother, male]);
+                Require(!expected.Contains(son.Name.Full) && son.Parents.Any(p => p.Name.Family == son.Name.Family),
+                    "A birth bypassed family naming.");
+            }
+            var extra = new HumanAgent(simulation, Vector2I.Zero, 74, origin: EntryOrigin.Placement);
+            Require(!expected.Contains(extra.Name.Full), "Manual placement restarted the reserved name list.");
+        }
+        var world = new HumanEnvironment(_ => true);
+        var founders = Enumerable.Range(0, 12).Select(i =>
+            new HumanAgent(world, Vector2I.Zero, i, female: i % 2 == 0)).ToArray();
+        Require(founders.Select(h => h.Name.Family).Distinct().Count() == founders.Length,
+            "Founders shared a surname.");
+        var first = new HumanAgent(world, Vector2I.Zero, 42, 0, parents: [founders[0], founders[1]]);
+        var sibling = new HumanAgent(world, Vector2I.Zero, 42, 0, parents: [founders[1], founders[0]]);
+        Require(first.Name.Family == sibling.Name.Family && first.Name.Given != sibling.Name.Given
+            && first.Parents.Any(p => p.Name.Family == first.Name.Family), "Sibling naming failed.");
+        var grandchild = new HumanAgent(world, Vector2I.Zero, 71, 0, parents: [first, founders[2]]);
+        Require(grandchild.Parents.Any(p => p.Name.Family == grandchild.Name.Family),
+            "Surname did not carry to the next generation.");
     }
 
     private static void CheckCrossover()

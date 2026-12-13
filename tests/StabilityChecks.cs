@@ -4,6 +4,7 @@ using Godot;
 using Kinfield.Chunks;
 using Kinfield.Entities;
 using Kinfield.People;
+using Kinfield.Simulation;
 
 namespace Kinfield.Tests;
 
@@ -64,6 +65,7 @@ public partial class StabilityChecks : Node
     private void CheckJobProfile(WorldChunks world)
     {
         world.Generate("animals-small", new Vector2I(128, 128));
+        CheckJobSprites(world);
         var people = world.GetHumans();
         Require(people.Environment.Humans.Count == 8, "New worlds must start with eight founders.");
         var person = people.Environment.Humans[0];
@@ -73,8 +75,18 @@ public partial class StabilityChecks : Node
         profile.Call("display", people.InspectNearby(person.Motion.Position, 0.5f));
         var label = profile.GetNode<Label>("Contents/Header/Info/Job");
         Require(label.Visible && label.Text == "Hunter / Forager", "Inspector did not show the assigned job.");
+        var rows = profile.GetNode<GridContainer>("Contents/Skills");
+        Require(rows.GetChildCount() == 2 * Enum.GetValues<HumanSkill>().Length, "Inspector missed a skill.");
+        person.Skills.Practice(HumanActionKind.TreatWounds, HumanAttributes.Neutral);
         person.Village = null;
         profile.Call("refresh", people);
+        foreach (var skill in Enum.GetValues<HumanSkill>())
+        {
+            var title = rows.GetChildren().Cast<Label>().Single(l => l.Text == skill.ToString());
+            Require(title.TooltipText.Length > "Out of 100. ".Length
+                && rows.GetChild<Label>(title.GetIndex() + 1).Text == person.Skills[skill].ToString(),
+                $"Missing hint or stale inspector value for {skill}.");
+        }
         Require(!label.Visible, "Inspector kept the old village job.");
         profile.QueueFree();
 
@@ -88,6 +100,59 @@ public partial class StabilityChecks : Node
             "Deceased parents must remain in the tree without a live profile.");
         Require(people.InspectFamily(-1).Count == 0 && people.InspectFamily(child.Id + 1).Count == 0,
             "An invalid family index returned a person.");
+    }
+
+    private void CheckJobSprites(WorldChunks world)
+    {
+        var renderer = GD.Load<GDScript>("res://world/entities/rendering/human_renderer.gd").New().As<Node2D>();
+        AddChild(renderer);
+        var people = world.GetHumans().GetRenderState();
+        foreach (var clip in new[] { HumanClip.Basket, HumanClip.Treat, HumanClip.Milk })
+        {
+            people["count"] = 2;
+            people["poses"] = new[] { false, true }.Select(female =>
+                HumanEntityProfile.ArtId(HumanStage.Adult, female) | ((int)clip << 3) | (9 << 9)).ToArray();
+            renderer.Call("sync", people, 32f);
+            Require(renderer.GetChildCount() == 2, "Missing adult work sprites.");
+            foreach (var sprite in renderer.GetChildren().Cast<AnimatedSprite2D>())
+            {
+                Require(sprite.Frame == 8, "Work pose did not follow the action clock.");
+                CheckSheet(sprite, clip.ToString().ToLowerInvariant(), 24);
+            }
+        }
+        renderer.QueueFree();
+
+        var animals = world.GetAnimals();
+        var batch = animals.GetGroundRenderState();
+        var actions = batch["actions"].AsByteArray();
+        for (int i = 0; i < animals.Ground.Members.Count; i++)
+            if (animals.Ground.Members[i].Agent.Species is AnimalSpecies.Cow or AnimalSpecies.Chicken)
+                actions[i] = (byte)GroundAnimalAction.Produce;
+        batch["actions"] = actions;
+        var ground = GD.Load<GDScript>("res://world/entities/rendering/ground_animal_renderer.gd").New().As<Node2D>();
+        AddChild(ground);
+        ground.Call("sync", batch, 32f);
+        foreach (string species in new[] { "Chicken", "Cow" })
+        {
+            var sprite = ground.GetChildren().OfType<AnimatedSprite2D>()
+                .First(s => s.GetMeta("species_name").AsString() == species);
+            CheckSheet(sprite, "produce", species == "Cow" ? 24 : 16);
+        }
+        ground.QueueFree();
+        GD.Print("Village job sprite checks passed.");
+
+        static void CheckSheet(AnimatedSprite2D sprite, string name, int side)
+        {
+            Require(sprite.Animation == name && sprite.SpriteFrames.GetFrameCount(name) == 16, $"Missing {name} frames.");
+            var sheet = (AtlasTexture)sprite.SpriteFrames.GetFrameTexture(name, 0);
+            using var image = sheet.Atlas.GetImage();
+            Require(image.GetSize() == Vector2I.One * (side * 4), $"Incorrect {name} sprite size.");
+            for (int i = 0; i < 16; i++)
+            {
+                using var cell = image.GetRegion(new Rect2I(i % 4 * side, i / 4 * side, side, side));
+                Require(cell.GetUsedRect().HasArea() && cell.GetPixel(0, 0).A == 0, $"Invalid {name} cell {i}.");
+            }
+        }
     }
 
     private static void Require(bool ok, string message)

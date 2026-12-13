@@ -18,12 +18,15 @@ const SCORE_HINTS := {
 	"Vitality": "Improves healing while well fed.",
 	"Dexterity": "Speeds up crafting, planting, weeding and harvesting.",
 	"Empathy": "Encourages offering food to neighbors earlier.",
-	"Gathering": "Practice gathering food and stone.",
-	"Woodcraft": "Practice collecting wood, chopping trees and crafting axes.",
-	"Construction": "Practice building structures and pastures.",
-	"Farming": "Practice tilling, planting, watering, weeding and harvesting.",
-	"Husbandry": "Practice taming, feeding and harvesting livestock.",
-	"Diplomacy": "Earned by greeting other villages and negotiating mergers. Helps win leadership votes.",
+	"Gathering": "Gather wild food and stone up to 15% faster.",
+	"Woodcraft": "Collect wood, chop trees and craft axes up to 15% faster.",
+	"Construction": "Build and upgrade up to 15% faster.\nEach building stage or pasture earns double practice.",
+	"Farming": "Till, plant, water, weed and harvest up to 15% faster.",
+	"Husbandry": "Handle livestock up to 15% faster.\nFeed, milk, collect eggs or harvest livestock. Taming earns double practice.",
+	"Diplomacy": "Breaks leadership ties and helps win merger votes.\nLead other residents, greet other villages or negotiate mergers.\nLeaders earn practice twice a year, or three times with Natural Leader.",
+	"Hunting": "Hunting takes up to 15% less effort at contact.\nSuccessful hunts earn triple practice.",
+	"Provisioning": "Fetch provisions and stock pantries up to 15% faster.\nStocking a pantry earns double practice.",
+	"Medicine": "Treat wounds up to 15% faster.\nCompleted treatments earn triple practice.",
 }
 
 
@@ -139,7 +142,10 @@ func display(person: Dictionary) -> void:
 		return
 	inspected_index = person.index
 	_maximum = person.max_hp
-	_info.get_node("Line/Title").text = "Human #%d" % person.id
+	var title: Label = _info.get_node("Line/Title")
+	title.text = person.full_name
+	title.mouse_filter = Control.MOUSE_FILTER_PASS
+	title.tooltip_text = "Human #%d" % person.id
 	var scroll: ScrollContainer = $Contents/TraitScroll
 	var named: GridContainer = scroll.get_node("Named")
 	for child in named.get_children():
@@ -204,10 +210,11 @@ func _update_vitals(data: Dictionary) -> void:
 		$Contents/Header/Portrait.texture = Art.portrait(_portrait_path)
 	var age := "%s / %d yr" % [data.stage, data.age]
 	_info.get_node("Age").text = age + (" / Leader" if data.get("is_leader", false) else "")
-	_info.get_node("Age").tooltip_text = "Village leader #%d" % data.leader_id if data.get("leader_id", 0) else ""
+	_info.get_node("Age").tooltip_text = "Village leader: %s (#%d)" % [data.leader_name, data.leader_id] if data.get("leader_id", 0) else ""
 	var job := String(data.get("job", ""))
 	_info.get_node("Job").visible = not job.is_empty()
 	_info.get_node("Job").text = job
+	_info.get_node("Job").tooltip_text = String(data.get("job_detail", ""))
 	var action := String(data.action).capitalize()
 	_info.get_node("Action").text = action
 	_info.get_node("Action").tooltip_text = action

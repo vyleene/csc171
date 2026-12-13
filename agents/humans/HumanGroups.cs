@@ -250,7 +250,7 @@ internal sealed class HumanGroups
         {
             if (FindFoundingSite(world, first, second) is not { } site)
                 return false;
-            group = new HumanVillage(site);
+            group = new HumanVillage(site, legacyWork: !world.UseVillageJobs);
             _sites.Add(site, group);
         }
         else if (members.Any(member => member.Village == group))

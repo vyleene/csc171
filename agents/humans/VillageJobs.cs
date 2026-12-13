@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Kinfield.People;
 
 // Primary jobs persist between actions. All trades can deliver supplies.
-internal enum HumanWork { Foraging, Farming, Livestock, Materials, Construction, Hauling }
+internal enum HumanWork { Foraging, Farming, Livestock, Materials, Construction, Provisioning, Medicine, Hauling }
 
 internal sealed class VillageJobs
 {
@@ -19,6 +19,42 @@ internal sealed class VillageJobs
     private readonly int[] _assigned = new int[(int)HumanWork.Hauling + 1];
     private readonly int[] _active = new int[(int)HumanWork.Hauling + 1];
     private readonly Dictionary<HumanAgent, HumanWork> _claims = [];
+    private bool _hasHomes;
+    private bool _needsMedic;
+    private double _releaseMedicsAt;
+    private double _nextReview;
+
+    // Only flex duplicate posts. A small village keeps all five core trades.
+    private HumanWork Post(int index) => (index % Rotation.Length) switch
+    {
+        5 when _hasHomes => HumanWork.Provisioning,
+        7 when _needsMedic => HumanWork.Medicine,
+        var slot => Rotation[slot],
+    };
+
+    internal void Review(ReadOnlySpan<HumanAgent> members, bool hasHomes, double now)
+    {
+        if (_adults.Count == 0 || now < _nextReview) return;
+        _nextReview = now + 3;
+        foreach (var resident in members)
+            if (resident.Needs.Health < HumanAgent.TreatBelow)
+            {
+                // Keep the post through recovery and the next round of care.
+                _releaseMedicsAt = now + 60;
+                break;
+            }
+        bool need = now < _releaseMedicsAt;
+        if (_hasHomes == hasHomes && _needsMedic == need) return;
+        for (int i = 5; i < _adults.Count; i += Rotation.Length)
+        {
+            if (_hasHomes != hasHomes)
+                ChangePost(Post(i), hasHomes ? HumanWork.Provisioning : Rotation[5]);
+            if (_needsMedic != need && i + 2 < _adults.Count)
+                ChangePost(Post(i + 2), need ? HumanWork.Medicine : Rotation[7]);
+        }
+        _hasHomes = hasHomes;
+        _needsMedic = need;
+    }
 
     internal int Assigned(HumanWork job) => _assigned[(int)job];
     internal HumanWork? ClaimedBy(HumanAgent adult) =>
@@ -26,15 +62,21 @@ internal sealed class VillageJobs
 
     internal void Join(HumanAgent adult)
     {
-        var opening = Rotation[_adults.Count % Rotation.Length];
+        var opening = Post(_adults.Count);
         _assigned[(int)opening]++;
+        Place(adult, opening);
+        _adults.Add(adult);
+    }
+
+    private void Place(HumanAgent adult, HumanWork opening)
+    {
         // At most one incumbent changes jobs, and only if total aptitude improves.
         HumanAgent swap = null;
         int best = 0;
         foreach (var other in _adults)
         {
             var current = other.Job.Value;
-            if (current == opening) continue;
+            if (other == adult || current == opening) continue;
             int gain = Fit(other, opening) + Fit(adult, current) - Fit(other, current) - Fit(adult, opening);
             if (gain > best)
             {
@@ -44,7 +86,6 @@ internal sealed class VillageJobs
         }
         adult.Job = swap?.Job ?? opening;
         if (swap != null) swap.Job = opening;
-        _adults.Add(adult);
     }
 
     internal void Leave(HumanAgent adult)
@@ -52,9 +93,15 @@ internal sealed class VillageJobs
         if (_claims.TryGetValue(adult, out var task)) Release(task, adult);
         if (adult.Job is not { } vacancy || !_adults.Remove(adult)) return;
         adult.Job = null;
-        var surplus = Rotation[_adults.Count % Rotation.Length];
+        var surplus = Post(_adults.Count);
+        _assigned[(int)vacancy]--;
+        if (surplus != vacancy) ChangePost(surplus, vacancy);
+    }
+
+    private void ChangePost(HumanWork surplus, HumanWork vacancy)
+    {
         _assigned[(int)surplus]--;
-        if (surplus == vacancy) return;
+        _assigned[(int)vacancy]++;
         HumanAgent replacement = null;
         int best = int.MinValue;
         foreach (var other in _adults)
@@ -67,7 +114,7 @@ internal sealed class VillageJobs
                 replacement = other;
             }
         }
-        replacement.Job = vacancy;
+        Place(replacement, vacancy);
     }
 
     private static int Fit(HumanAgent adult, HumanWork job)
@@ -76,7 +123,7 @@ internal sealed class VillageJobs
         var s = adult.Skills;
         return job switch
         {
-            HumanWork.Foraging => a.Curiosity + a.Courage + 2 * s[HumanSkill.Gathering]
+            HumanWork.Foraging => a.Curiosity + a.Courage + s[HumanSkill.Gathering] + s[HumanSkill.Hunting]
                 + (adult.Traits.Has(HumanTrait.BerryNose) ? 35 : 0),
             HumanWork.Farming => a.Diligence + a.Endurance + 2 * s[HumanSkill.Farming]
                 + (adult.Traits.Has(HumanTrait.GreenThumb) ? 50 : 0)
@@ -86,6 +133,10 @@ internal sealed class VillageJobs
                 + (adult.Traits.Has(HumanTrait.BeastFriend) ? 50 : 0),
             HumanWork.Materials => a.Strength + a.Endurance + s[HumanSkill.Woodcraft] + s[HumanSkill.Gathering],
             HumanWork.Construction => a.Strength + a.Intelligence + 2 * s[HumanSkill.Construction],
+            HumanWork.Provisioning => a.Endurance + a.Generosity + 2 * s[HumanSkill.Provisioning]
+                + (adult.Traits.Has(HumanTrait.PackRat) ? 35 : 0),
+            HumanWork.Medicine => a.Empathy + a.Intelligence + 2 * s[HumanSkill.Medicine]
+                + (adult.Traits.Has(HumanTrait.Kindhearted) ? 35 : 0),
             _ => throw new ArgumentOutOfRangeException(nameof(job)),
         };
     }

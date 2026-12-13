@@ -12,38 +12,64 @@ internal sealed partial class HumanAgent
 {
     private void AddLivestock(List<Plan> options, HumanReachability search, HumanVillage village, bool volunteerFood, bool work)
     {
-        if (_world.AdoptPrey == null || Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt)
+        if (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt
+            || (!_world.UseVillageJobs && _world.AdoptPrey == null))
             return;
 
-        var pasture = village.Pastures.MinBy(p => (p.Center - Motion.Tile).LengthSquared());
-        if (pasture != null && ResourceOpen(pasture.Center) && !_world.HasTraffic(pasture.Center, this)
-            && search.Within(13).Contains(pasture.Center))
+        bool hungry = Inventory.Food == 0 && Needs.Hunger >= GatherAt;
+        bool jobs = _world.UseVillageJobs;
+        var nearest = jobs ? null : village.Pastures.MinBy(p => (p.Center - Motion.Tile).LengthSquared());
+        // Merged villages can have several enclosures. Check every reachable
+        // pen, retaining the nearest-only rule for the historical replay.
+        foreach (var pen in village.Pastures)
         {
-            if ((volunteerFood || (Inventory.Food == 0 && Needs.Hunger >= GatherAt)) && pasture.CanHarvest(Inventory))
-                options.Add(new(Kind.HarvestLivestock, pasture.Center, Math.Max(0.55, Needs.Hunger * 0.98), 1.6)
-                    { Group = village, Site = pasture.Center, Pasture = pasture });
-            if (work && Inventory.Food > HumanVillage.FoodReserve && pasture.NeedsFeed)
-                options.Add(new(Kind.FeedLivestock, pasture.Center, 0.65, 1.6)
-                    { Group = village, Site = pasture.Center, Work = FoodTask(HumanWork.Livestock), Pasture = pasture });
+            if ((!jobs && pen != nearest) || !ResourceOpen(pen.Center) || _world.HasTraffic(pen.Center, this)
+                || !search.Within(13).Contains(pen.Center)) continue;
+            if (volunteerFood || hungry)
+            {
+                if (jobs && pen.CanCollect(Inventory))
+                {
+                    var action = pen.Species == AnimalSpecies.Cow ? Kind.MilkCow : Kind.CollectEggs;
+                    double distance = Motion.Tile.DistanceTo(pen.Center);
+                    options.Add(new(action, pen.Center, Math.Max(Needs.Hunger, 0.74 - distance * 0.01), 2)
+                        { Group = village, Site = pen.Center, Pasture = pen });
+                }
+                else if (pen.CanHarvest(Inventory))
+                    options.Add(new(Kind.HarvestLivestock, pen.Center, Math.Max(0.55, Needs.Hunger * 0.98), 1.6)
+                        { Group = village, Site = pen.Center, Pasture = pen });
+            }
+            if (work && Inventory.Food > HumanVillage.FoodReserve && pen.NeedsFeed)
+                options.Add(new(Kind.FeedLivestock, pen.Center, 0.65, 1.6)
+                    { Group = village, Site = pen.Center, Work = FoodTask(HumanWork.Livestock), Pasture = pen });
         }
-
-        if (!volunteerFood || village.Beds == 0 || Memory.Now < _huntRetryAt
-            || (pasture != null && !search.Within(13).Contains(pasture.Center)))
+        if (!volunteerFood || village.Beds == 0 || Memory.Now < _huntRetryAt || _world.AdoptPrey == null)
             return;
         HumanPrey? candidate = null;
+        LivestockPasture pasture = null;
         double best = 64;
-        var home = HumanMotion.Anchor(pasture?.Center ?? village.Stockpile);
         foreach (var prey in _world.Prey(Motion.Position))
         {
-            if (prey.Species is not { } species || !LivestockPasture.Supports(species)
-                || (pasture != null && !pasture.Wants(species, prey.Female)))
-                continue;
+            if (prey.Species is not { } species || !LivestockPasture.Supports(species)) continue;
             double distance = Motion.Position.DistanceSquaredTo(prey.Position);
-            if (distance >= best || home.DistanceSquaredTo(prey.Position) > 100
-                || !_world.PreyOpen(prey.Id) || Approach(prey.Position, search) == null)
+            if (distance >= best || !_world.PreyOpen(prey.Id)) continue;
+            LivestockPasture destination = null;
+            bool represented = false;
+            foreach (var pen in village.Pastures)
+            {
+                if (!jobs && pen != nearest) continue;
+                if (pen.Species == species) represented = true;
+                if (!pen.Wants(species, prey.Female) || !search.Within(13).Contains(pen.Center)
+                    || HumanMotion.Anchor(pen.Center).DistanceSquaredTo(prey.Position) > 100) continue;
+                if (destination == null || pen.Species == species) destination = pen;
+            }
+            if (represented && destination?.Species != species) continue;
+            if (destination == null && (!_world.CanExpandHerd(village)
+                || HumanMotion.Anchor(village.Stockpile).DistanceSquaredTo(prey.Position) > 100)) continue;
+            if (Approach(prey.Position, search) == null)
                 continue;
             best = distance;
             candidate = prey;
+            pasture = destination;
         }
         if (candidate is not { } target)
             return;

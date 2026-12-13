@@ -14,6 +14,11 @@ internal sealed partial class HumanAgent
             : null;
 
     internal bool IsWorking => _active?.Phase == Phase.Work;
+    internal int? ServiceFrame => _active is { Phase: Phase.Work, Plan.Kind: Kind.MilkCow or Kind.CollectEggs
+        or Kind.TreatWounds or Kind.FetchProvisions or Kind.StockPantry } state
+        ? Math.Clamp((int)(16 * state.PhaseTime * state.WorkRate / state.Plan.Duration), 0, 15) : null;
+    internal float? CareTargetX => _active is { Phase: Phase.Work, Plan.Kind: Kind.TreatWounds } care
+        ? care.Plan.Recipient.Motion.Position.X : _medic?.Motion.Position.X;
     internal bool IsPursuing => _active?.Approach?.Pursuit == true;
     internal bool IsIndoors => _active?.Inside == true;
     internal (Vector2I Cell, int Frame)? ChoppingTree =>
@@ -71,6 +76,11 @@ internal sealed partial class HumanAgent
                 plan.Recipient._incomingFood = this;
             }
             return;
+        }
+        if (plan.Kind == Kind.TreatWounds)
+        {
+            plan.Recipient.Finish(Status.Cancelled);
+            plan.Recipient._medic = this;
         }
         if (PursuesPrey(plan.Kind))
         {
@@ -162,7 +172,7 @@ internal sealed partial class HumanAgent
     private double WorkRate(Kind action, Vector2 location)
     {
         double rate = Attributes.WorkRate(action) * Skills.WorkRate(action) * Traits.Productivity(action);
-        if (!Traits.Has(HumanTrait.TeamPlayer | HumanTrait.LoneWolf) || HumanSkills.SkillFor(action) == null)
+        if (!Traits.Has(HumanTrait.TeamPlayer | HumanTrait.LoneWolf) || HumanSkills.WorkSkill(action) == null)
             return rate;
         _world.FindNearby(location, 3, _neighbors, ordered: false);
         bool company = _neighbors.Count > 1 || (_neighbors.Count == 1 && _neighbors[0] != this);
@@ -293,9 +303,18 @@ internal sealed partial class HumanAgent
                     return false;
                 state.InventoryDelta = -1;
                 return true;
+            case Kind.MilkCow or Kind.CollectEggs:
+                if (!plan.Group.Pastures.Contains(plan.Pasture)) return false;
+                state.InventoryDelta = plan.Pasture.Collect(Inventory);
+                return state.InventoryDelta > 0;
             case Kind.HarvestLivestock:
                 state.InventoryDelta = plan.Pasture.Harvest(Inventory);
                 return state.InventoryDelta > 0;
+            case Kind.TreatWounds:
+                return Treat(plan.Recipient);
+            case Kind.FetchProvisions or Kind.StockPantry:
+                state.InventoryDelta = MoveProvisions(plan);
+                return state.InventoryDelta != 0;
             default:
                 return true;
         }
@@ -361,6 +380,8 @@ internal sealed partial class HumanAgent
         {
             Motion.Cancel();
             double cost = state.AttemptFatigue == 0 ? 0.10 : 0.03;
+            if (!tame)
+                cost *= Skills.HuntingEffort;
             double fatigue = Math.Min(1 - Needs.Fatigue, cost / Stamina);
             state.AttemptFatigue += fatigue;
             Needs.Fatigue += fatigue;
@@ -423,6 +444,8 @@ internal sealed partial class HumanAgent
             if (state.InventoryDelta < 0)
                 status = Status.Success;
         }
+        if (plan.Kind == Kind.TreatWounds && plan.Recipient._medic == this)
+            plan.Recipient._medic = null;
         if (state.ClaimedSite)
             _world.ReleaseSite(plan.Site.Value);
         if (state.ClaimedRoamTarget)
@@ -438,7 +461,7 @@ internal sealed partial class HumanAgent
         if (status != Status.Success)
             Motion.Cancel();
         if (status == Status.Success)
-            Skills.Practice(plan.Kind, Attributes);
+            Skills.Practice(plan.Kind, Attributes, legacyWork: !_world.UseVillageJobs);
         Memory.Record(new(plan.Kind, status, state.Target, Memory.Now, state.Elapsed,
             state.Distance, state.InventoryDelta, state.AttemptFatigue));
     }

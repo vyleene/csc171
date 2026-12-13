@@ -23,11 +23,15 @@ public sealed class HitPoints(int maximum)
         return spareOnFatalHit;
     }
 
+    internal void Heal(double amount)
+    {
+        if (Current > 0 && amount > 0) Current = Math.Min(Maximum, Current + amount);
+    }
+
     internal void Recover(double delta, double rate)
     {
         double available = Math.Max(0, delta - _recoveryDelay);
         _recoveryDelay = Math.Max(0, _recoveryDelay - delta);
-        if (Current > 0 && rate > 0)
-            Current = Math.Min(Maximum, Current + available * rate);
+        Heal(available * rate);
     }
 }

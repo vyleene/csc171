@@ -17,6 +17,8 @@ internal static class HumanTraitChecks
         CheckDistribution();
         CheckSurvival();
         CheckDecisions();
+        CheckDiplomacy();
+        CheckHunting();
         CheckGathering();
         CheckWork();
         CheckTravelAndRest();
@@ -219,6 +221,83 @@ internal static class HumanTraitChecks
         Check(dependent.Inventory.Food == 1, "Work priority displaced a dependent's meal.");
     }
 
+    private static void CheckDiplomacy()
+    {
+        var world = new HumanEnvironment(Line);
+        var peer = Make(world, T.None);
+        var natural = Make(world, T.NaturalLeader);
+        var village = new HumanVillage(Vector2I.Zero);
+        natural.Village = village;
+        const HumanSkill skill = HumanSkill.Diplomacy;
+        village.UpdatePriority([natural], 0);
+        village.UpdatePriority([natural], 90);
+        Check(natural.Skills[skill] == 0, "A lone resident trained Diplomacy.");
+        peer.Village = village;
+        village.UpdatePriority([peer, natural], 90);
+        Check(village.Leader == natural && natural.Skills[skill] == 30 && peer.Skills[skill] == 0,
+            "Leading other residents did not recognize Natural Leader.");
+        for (int i = 0; i < 100; i++)
+            village.UpdatePriority([peer, natural], 101);
+        Check(natural.Skills[skill] == 30, "Repeated decisions generated leadership practice.");
+        village.UpdatePriority([peer, natural], 126);
+        Check(natural.Skills[skill] == 39, "A year in office missed Natural Leader practice.");
+        natural.Needs.HP.Damage(51);
+        village.UpdatePriority([peer, natural], 127);
+        village.UpdatePriority([peer, natural], 163);
+        Check(village.Leader == peer && peer.Skills[skill] == 16 && natural.Skills[skill] == 39,
+            "Leadership practice did not follow the new incumbent.");
+        natural.Needs.HP.Heal(51);
+        village.UpdatePriority([peer, natural], 164);
+        Check(village.Leader == natural && natural.Skills[skill] == 39, "Re-election changed earned Diplomacy.");
+        village.UpdatePriority([peer, natural], 600);
+        Check(natural.Skills[skill] == 100, "Leadership practice missed the cap.");
+
+        var novice = Make(world, T.None);
+        var trained = Make(world, T.Genius);
+        trained.Skills.Practice(skill, Neutral);
+        var next = new HumanVillage(Vector2I.Right);
+        novice.Village = trained.Village = next;
+        next.UpdatePriority([novice, trained], 0);
+        Check(next.Leader == trained, "Diplomacy did not break a local tie ahead of seniority.");
+        next.UpdatePriority([novice, trained], 36);
+        Check(next.Leader == trained && trained.Skills[skill] == 19, "Genius missed leadership practice.");
+        var host = new HumanVillage(Vector2I.Left);
+        var first = Make(world, T.None);
+        var second = Make(world, T.None);
+        first.Village = second.Village = host;
+        host.UpdatePriority([first, second], 45);
+        host.Absorb(next, trained, 50);
+        novice.Village = trained.Village = host;
+        host.UpdatePriority([first, second, novice, trained], 54);
+        Check(host.Leader == trained && trained.Skills[skill] == 23 && first.Skills[skill] == 10,
+            "The merger did not preserve the winner's practice schedule.");
+    }
+
+    private static void CheckHunting()
+    {
+        (HumanAgent Hunter, HumanOutcome Outcome) Hunt(bool trained, HuntResult result)
+        {
+            var prey = new HumanPrey(1, HumanMotion.Anchor(Vector2I.Right), 2);
+            var world = new HumanEnvironment(Line)
+            {
+                Prey = _ => [prey], ResolvePrey = _ => prey, StrikePrey = (_, _, _) => result,
+            };
+            var hunter = Make(world, T.TeamPlayer);
+            hunter.Needs.Hunger = 0.7;
+            if (trained)
+                for (int i = 0; i < 40; i++) hunter.Skills.Practice(Kind.Hunt, Neutral);
+            for (int i = 0; i < 50 && hunter.Memory.Outcomes.Count == 0; i++) hunter.Advance(0.05);
+            return (hunter, hunter.Memory.Outcomes.Single(o => o.Action == Kind.Hunt));
+        }
+        var novice = Hunt(false, HuntResult.Captured);
+        var expert = Hunt(true, HuntResult.Captured);
+        Check(novice.Hunter.Skills[HumanSkill.Hunting] == 9 && expert.Hunter.Skills[HumanSkill.Hunting] == 100
+            && Hunt(false, HuntResult.Miss).Hunter.Skills[HumanSkill.Hunting] == 0,
+            "Only successful hunts should train Hunting once.");
+        Near(expert.Outcome.AttemptFatigue, novice.Outcome.AttemptFatigue * 0.85, "Hunting effort");
+        Near(expert.Outcome.Duration, novice.Outcome.Duration, "Hunting animation duration");
+    }
+
     private static void CheckGathering()
     {
         var world = new HumanEnvironment(cell => cell == Vector2I.Zero)
@@ -249,9 +328,16 @@ internal static class HumanTraitChecks
 
     private static void CheckWork()
     {
-        var genius = new HumanSkills(genius: true);
+        var genius = new HumanSkills(T.Genius);
         genius.Practice(Kind.Till, Neutral with { Intelligence = 51 });
         Near(genius.WorkRate(Kind.Till), 1 + 0.15 * 4.515 / 100, "Fractional Genius practice");
+        genius.Practice(Kind.BuildStructure, Neutral with { Intelligence = 51 });
+        Near(genius.WorkRate(Kind.BuildPasture), 1 + 0.15 * 9.03 / 100, "Weighted Genius practice");
+        var legacy = new HumanSkills();
+        legacy.Practice(Kind.BuildStructure, Neutral, legacyWork: true);
+        legacy.Practice(Kind.Hunt, Neutral, legacyWork: true);
+        Check(legacy[HumanSkill.Construction] == 3 && legacy[HumanSkill.Hunting] == 0,
+            "Skill tuning changed historical replay practice.");
 
         int TameTicks(T traits, bool trained)
         {

@@ -40,14 +40,28 @@ internal sealed class LivestockPasture
     internal void Add(AnimalMember<GroundAnimalBehavior> member)
     {
         Species = member.Agent.Species;
+        member.Agent.IsProducer = member.IsFemale && Species is AnimalSpecies.Chicken or AnimalSpecies.Cow;
         _stock.Add(member);
     }
 
     internal void Remove(AnimalMember<GroundAnimalBehavior> member)
     {
         _stock.Remove(member);
+        member.Agent.IsProducer = false;
         if (_stock.Count == 0 && Pending == 0)
             Species = null;
+    }
+
+    // Food eggs are separate from the breeding population's pending hatchlings.
+    internal bool CanCollect(HumanInventory inventory) =>
+        inventory.CanStoreFood(Species == AnimalSpecies.Cow ? 3 : 2)
+        && _stock.Exists(member => member.Agent.HasProduce && member.Agent.Life.DeathCause == null);
+
+    internal int Collect(HumanInventory inventory)
+    {
+        foreach (var member in _stock)
+            if (member.Agent.CollectProduce(inventory) is > 0 and var units) return units;
+        return 0;
     }
 
     internal bool NeedsFeed => _stock.Exists(member =>

@@ -19,6 +19,7 @@ public sealed partial class GroundAnimalBehavior
             GroundAnimalAction.Roam => new RoamState(choice, guided),
             GroundAnimalAction.Graze => new GrazeState(choice),
             GroundAnimalAction.Rest => new RestState(choice),
+            GroundAnimalAction.Produce => new ProduceState(choice),
             GroundAnimalAction.Flee => new FleeState(choice),
             GroundAnimalAction.Hunt => new HuntState(choice),
             _ => throw new ArgumentOutOfRangeException(nameof(choice)),
@@ -69,6 +70,20 @@ public sealed partial class GroundAnimalBehavior
         {
             if (Elapsed >= agent.Rates.DecisionSeconds)
                 agent.Finish();
+        }
+    }
+
+    private sealed class ProduceState(Choice choice) : ActiveState(choice)
+    {
+        internal override bool BlocksUtility => true;
+
+        protected override void Execute(GroundAnimalBehavior agent, double delta)
+        {
+            if (Elapsed < 2) return;
+            agent.HasProduce = true;
+            agent._productiveTime = 0;
+            agent.Hunger = Math.Min(1, agent.Hunger + 0.10);
+            agent.Finish();
         }
     }
 

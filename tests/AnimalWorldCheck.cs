@@ -671,6 +671,7 @@ public partial class AnimalWorldCheck : Node
                 GroundAnimalAction.Graze => !animal.IsFeeding ? "move"
                     : animal.Profile.Art.ForageSheet == "feed" ? "feed" : "graze",
                 GroundAnimalAction.Rest => "rest",
+                GroundAnimalAction.Produce => "produce",
                 GroundAnimalAction.Flee => "flee",
                 GroundAnimalAction.Hunt when IsFox(animal.Species) => animal.HuntStage switch
                 {

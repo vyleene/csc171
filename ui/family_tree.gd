@@ -10,19 +10,19 @@ const FATHER := Color("82d8ff")
 const MINT := Color("8ae7ab")
 const MUTED := Color("b4adce")
 const PAPER := Color("fff1da")
-const PAGE := 3
+const ROW_HEIGHT := 138
 
 var _humans
 var _summary: Dictionary
 var _person: Dictionary
-var _page := 0
+var _boxes := {}
 var _portraits := {}
-var _child_centers: Array[float] = []
-var _focus_y := 151
+var _edges: Array[Vector2i] = []
+@onready var _canvas: Control = $Branch/Scroll/Canvas
 
 
 func _ready() -> void:
-	$Branch.draw.connect(_links)
+	_canvas.draw.connect(_links)
 	$Close.pressed.connect(hide)
 	$More.toggled.connect(_toggle_details)
 	$Previous.pressed.connect(func() -> void: _select(_person.index - 1))
@@ -51,7 +51,7 @@ func refresh() -> void:
 		return
 	_summary = current
 	_person = _humans.InspectFamily(_person.index)
-	_branch()
+	_branch(true)
 	if $Generations.visible and $Generations.button_pressed:
 		_cohorts()
 
@@ -61,7 +61,6 @@ func _select(index: int) -> void:
 	if _person.is_empty():
 		hide()
 		return
-	_page = 0
 	_branch()
 	_show_info(false)
 
@@ -124,11 +123,22 @@ func _label(parent: Control, text: String, rect: Rect2, color := PAPER, centered
 	return label
 
 
-func _branch() -> void:
+func _branch(preserve_scroll := false) -> void:
 	var expanded: bool = $More.button_pressed
-	var total: int = _person.children.size()
-	_focus_y = 65 if not expanded and _person.parents.is_empty() else 151
-	var height := _focus_y + (163 if not expanded and total == 0 else 279)
+	var rows := {}
+	rows[_person.generation] = [_person]
+	var widest := 1
+	for relative: Dictionary in _humans.FamilyLineage(_person.index):
+		var generation: int = relative.generation
+		if not rows.has(generation):
+			rows[generation] = []
+		rows[generation].append(relative)
+		widest = maxi(widest, rows[generation].size())
+	var generations := rows.keys()
+	generations.sort()
+	var top := 58 if _person.parents.is_empty() else 14
+	var content_height := top + ROW_HEIGHT * rows.size() + 12
+	var height := clampi(content_height + (20 if widest > 3 else 0), 430 if expanded else 0, 550)
 	$Branch.size.y = height
 	for button in [$Previous, $Next, $Latest, $Profile]:
 		button.position.y = height + 72
@@ -147,48 +157,61 @@ func _branch() -> void:
 	$Profile.offset_left = 241 if $Latest.visible else 70
 	$Profile.disabled = _person.dead
 	$Profile.text = "Deceased" if _person.dead else "View profile"
-	_clear($Branch)
+	var center := 228 if content_height <= height else 216
+	if widest > 3:
+		center = widest * 74 + 10
+	var scroll := Vector2($Branch/Scroll.scroll_horizontal, $Branch/Scroll.scroll_vertical)
+	if preserve_scroll and _boxes.has(_person.index):
+		scroll.x += center - _boxes[_person.index].get_center().x
+	_clear(_canvas)
+	_boxes.clear()
+	_edges.clear()
+	_canvas.custom_minimum_size = Vector2(center * 2, content_height)
 	if _person.parents.is_empty():
-		var origin := "Founder" if _person.origin == "Founder" else "Placed human"
-		if expanded:
-			_label($Branch, origin, Rect2(0, 42, 456, 26), GOLD)
-			_label($Branch, "No recorded parents", Rect2(0, 72, 456, 24), MUTED)
-		else:
-			var start_text := "One of the first villagers" if _person.origin == "Founder" else "This family starts here"
-			_label($Branch, start_text, Rect2(0, 20, 456, 26), GOLD)
-	else:
-		_card(_person.parents[0], Rect2(14, 16, 207, 94), "Mother", MOTHER)
-		_card(_person.parents[1], Rect2(235, 16, 207, 94), "Father", FATHER)
-	var focus_width := 244 if expanded else 344
-	_card(_person, Rect2(228 - focus_width / 2, _focus_y, focus_width, 102), _person.stage, GOLD)
-	_child_centers.clear()
-	var start := _page * PAGE
-	var count := mini(PAGE, total - start)
-	for i in count:
-		var x := 228.0 + (i - (count - 1) / 2.0) * 148.0
-		_child_centers.append(x)
-		var child: Dictionary = _person.children[start + i]
-		_card(child, Rect2(x - 70, _focus_y + 145, 140, 86), "Daughter" if child.female else "Son", MINT)
+		var origin := "One of the first villagers" if _person.origin == "Founder" else "This family starts here"
+		_label(_canvas, origin, Rect2(center - 210, 16, 420, 26), GOLD)
+	var y := top
+	for generation in generations:
+		var row: Array = rows[generation]
+		var stride := 210 if row.size() <= 2 else (144 if row.size() == 3 else 148)
+		for i in row.size():
+			var data: Dictionary = row[i]
+			var x := center + (i - (row.size() - 1) / 2.0) * stride
+			if data.index == _person.index:
+				var width := 244 if expanded else 344
+				_card(data, Rect2(x - width / 2, y, width, 102), data.stage, GOLD)
+				for parent in data.parents:
+					_edges.append(Vector2i(parent.index, data.index))
+			else:
+				var tint := MINT if data.distance > 0 else (MOTHER if data.female else FATHER)
+				_card(data, Rect2(x - stride / 2 + 4, y, stride - 8, 102), _role(data), tint)
+				for parent_id in data.parent_ids:
+					_edges.append(Vector2i(parent_id, data.index))
+		y += ROW_HEIGHT
+	var total: int = _person.children.size()
+	var caption := "1 child" if total == 1 else "%d children" % total
 	if total == 0:
-		_label($Branch, "No children yet" if not _person.dead else "No children",
-			Rect2(0, 317 if expanded else _focus_y + 118, 456, 28), MUTED)
-	else:
-		var caption := "1 child" if total == 1 else "%d children" % total
-		if total > PAGE:
-			caption += "   /   %d-%d" % [start + 1, start + count]
-			for step in [-1, 1]:
-				var button := Button.new()
-				button.text = "<" if step < 0 else ">"
-				button.position = Vector2(15 if step < 0 else 397, _focus_y + 239)
-				button.size = Vector2(44, 32)
-				button.disabled = start == 0 if step < 0 else start + count >= total
-				button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				button.pressed.connect(func() -> void:
-					_page += step
-					_branch())
-				$Branch.add_child(button)
-		_label($Branch, caption, Rect2(64, _focus_y + 239, 328, 32), MINT)
-	$Branch.queue_redraw()
+		caption = "No children" if _person.dead else "No children yet"
+	_label(_canvas, caption, Rect2(center - 160, y - 26, 320, 28), MINT if total else MUTED)
+	_canvas.queue_redraw()
+	if not preserve_scroll:
+		scroll = _boxes[_person.index].get_center() - $Branch/Scroll.size / 2
+	_position_tree(scroll)
+
+
+func _position_tree(scroll: Vector2) -> void:
+	await get_tree().process_frame
+	$Branch/Scroll.scroll_horizontal = roundi(scroll.x)
+	$Branch/Scroll.scroll_vertical = roundi(scroll.y)
+
+
+func _role(data: Dictionary) -> String:
+	match data.distance:
+		-1: return "Mother" if data.female else "Father"
+		1: return "Daughter" if data.female else "Son"
+		-2: return "Grandmother" if data.female else "Grandfather"
+		2: return "Granddaughter" if data.female else "Grandson"
+		_: return "Ancestor" if data.distance < 0 else "Descendant"
 
 
 func _card(data: Dictionary, box: Rect2, role: String, tint: Color) -> void:
@@ -197,9 +220,8 @@ func _card(data: Dictionary, box: Rect2, role: String, tint: Color) -> void:
 	card.position = box.position
 	card.size = box.size
 	card.name = "Person%d" % data.index
-	card.accessibility_name = "%s #%d" % [role, data.id]
-	if $More.button_pressed:
-		card.accessibility_name += ", generation %d" % data.generation
+	card.accessibility_name = "%s / %s (#%d)" % [role, data.full_name, data.id]
+	card.accessibility_name += ", generation %d" % data.generation
 	card.tooltip_text = "%s / %s / %s" % [card.accessibility_name,
 		"Female" if data.female else "Male", "Deceased" if data.dead else data.stage]
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -211,7 +233,8 @@ func _card(data: Dictionary, box: Rect2, role: String, tint: Color) -> void:
 			card.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	else:
 		card.pressed.connect(_select.bind(data.index))
-	$Branch.add_child(card)
+	_boxes[data.index] = box
+	_canvas.add_child(card)
 	var portrait := TextureRect.new()
 	if not _portraits.has(data.portrait):
 		_portraits[data.portrait] = Art.portrait(data.portrait)
@@ -229,25 +252,37 @@ func _card(data: Dictionary, box: Rect2, role: String, tint: Color) -> void:
 	var x := width + 12
 	var w := box.size.x - x - 6
 	var y := box.size.y / 2.0 - 11
-	if not $More.button_pressed:
-		if focus:
-			_highlight(card, data, x, w)
-		else:
-			_label(card, role, Rect2(x, y - (23 if data.dead else 12), w, 22), tint)
-			_label(card, "#%d" % data.id, Rect2(x, y + (0 if data.dead else 12), w, 22))
-			if data.dead:
-				_label(card, "Deceased", Rect2(x, y + 23, w, 22), MUTED)
+	if focus and not $More.button_pressed:
+		_highlight(card, data, x, w)
 		return
-	_label(card, role, Rect2(x, y - 23, w, 22), tint)
-	_label(card, "#%d" % data.id, Rect2(x, y, w, 22))
-	var status := "Dead" if data.dead else ("F" if data.female else "M")
-	_label(card, "G%d / %s" % [data.generation, status], Rect2(x, y + 23, w, 22),
-		MUTED if data.dead else PAPER)
+	var status := "G%d" % data.generation + (" / Dead" if data.dead else "")
+	if $More.button_pressed:
+		status = "G%d / %s" % [data.generation, "Dead" if data.dead else ("F" if data.female else "M")]
+	var name_width := card.get_theme_default_font().get_string_size(data.full_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	if compact or name_width > w:
+		var top := y - 29
+		_name_label(card, role, Rect2(x, top, w, 20), tint)
+		_name_label(card, data.given_name, Rect2(x, top + 20, w, 20))
+		_name_label(card, data.family_name, Rect2(x, top + 40, w, 20))
+		_name_label(card, status, Rect2(x, top + 60, w, 20), MUTED)
+	else:
+		_name_label(card, role, Rect2(x, y - 23, w, 22), tint)
+		_label(card, data.full_name, Rect2(x, y, w, 22))
+		_name_label(card, status, Rect2(x, y + 23, w, 22), MUTED)
+
+
+# Long inherited surnames still need to fit the narrow child cards.
+func _name_label(card: Button, text: String, rect: Rect2, color := PAPER) -> void:
+	var label := _label(card, text, rect, color)
+	var needed := label.get_combined_minimum_size().x
+	if needed > rect.size.x:
+		label.size.x = needed
+		label.scale.x = rect.size.x / needed
 
 
 # Show one real family resemblance. A matching independent roll isn't evidence of inheritance.
 func _highlight(card: Button, data: Dictionary, x: int, width: int) -> void:
-	var title := "Human #%d" % data.id
+	var title := "%s  /  G%d" % [data.full_name, data.generation]
 	var feature := ""
 	var parent := ""
 	for key: String in data.traits:
@@ -271,7 +306,7 @@ func _highlight(card: Button, data: Dictionary, x: int, width: int) -> void:
 			i += 1
 	if data.dead:
 		title += " / Deceased"
-	_label(card, title, Rect2(x, 12 if feature else 24, width, 22), GOLD)
+	_name_label(card, title, Rect2(x, 12 if feature else 24, width, 22), GOLD)
 	if feature:
 		var row := HBoxContainer.new()
 		row.position = Vector2(x, 39)
@@ -292,15 +327,22 @@ func _highlight(card: Button, data: Dictionary, x: int, width: int) -> void:
 
 
 func _links() -> void:
-	if _person.is_empty():
-		return
-	if not _person.parents.is_empty():
-		for x in [118, 338]:
-			$Branch.draw_polyline(PackedVector2Array([Vector2(x, 110), Vector2(x, 130),
-				Vector2(228, 130), Vector2(228, 151)]), GOLD, 3)
-	for x in _child_centers:
-		$Branch.draw_polyline(PackedVector2Array([Vector2(228, _focus_y + 102), Vector2(228, _focus_y + 123),
-			Vector2(x, _focus_y + 123), Vector2(x, _focus_y + 145)]), MINT, 3)
+	for edge in _edges:
+		if not _boxes.has(edge.x):
+			continue
+		var parent: Rect2 = _boxes[edge.x]
+		var child: Rect2 = _boxes[edge.y]
+		var start := Vector2(parent.get_center().x, parent.end.y)
+		var end := Vector2(child.get_center().x, child.position.y)
+		var points := PackedVector2Array([start, start + Vector2(0, 18)])
+		# Parents from different generations may need to bypass intervening rows.
+		if end.y - start.y > ROW_HEIGHT:
+			var side := 6.0 if start.x < _canvas.size.x / 2 else _canvas.size.x - 6
+			points.append(Vector2(side, start.y + 18))
+			points.append(Vector2(side, end.y - 18))
+		points.append(end - Vector2(0, 18))
+		points.append(end)
+		_canvas.draw_polyline(points, GOLD if end.y <= _boxes[_person.index].position.y else MINT, 3)
 
 
 func _details() -> void:
@@ -404,7 +446,6 @@ func _cohorts() -> void:
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		button.pressed.connect(func() -> void:
 			_person = _humans.InspectFamily(group.index)
-			_page = 0
 			_branch()
 			_averages(group, groups[0].means))
 		$Cohorts/Rows.add_child(button)

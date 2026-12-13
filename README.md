@@ -46,13 +46,23 @@ Farmers prefer starting fields five to seven tiles from the nearest hall or stoc
 
 Select a villager to see their primary job above their current action. Villages [assign jobs](./agents/humans/VillageJobs.cs) as adults join, grow up, retire, move or die. Skills, attributes and relevant traits help determine who fills an opening. Adults can cover other work when their specialty is unavailable. Eating, resting, avoiding threats and feeding dependents still take priority when urgent.
 
+The table shows staffing when the village has completed housing and a resident needs medical care. Hover over a villager’s job to see its duties.
+
 | Primary job | Duties | 5 adults | 10 adults | 20 adults |
 | --- | --- | ---: | ---: | ---: |
 | Hunter / Forager | Hunt prey and gather wild food | 1 | 2 | 4 |
-| Crop Farmer | Till, plant, water, weed and harvest | 1 | 3 | 6 |
-| Livestock Keeper | Establish pastures, tame, feed and harvest livestock | 1 | 1 | 2 |
-| Resource Gatherer | Collect wood and stone and chop trees | 1 | 2 | 4 |
+| Crop Farmer | Till, plant, water, weed and harvest | 1 | 2 | 4 |
+| Livestock Keeper | Establish pastures, tame and feed livestock, collect eggs and milk, harvest surplus animals | 1 | 1 | 2 |
+| Resource Gatherer | Collect wood and stone and chop trees | 1 | 1 | 2 |
 | Builder | Build and upgrade village structures | 1 | 2 | 4 |
+| Provisioner | Deliver meals to empty pantries in occupied homes | 0 | 1 | 2 |
+| Medic | Treat wounded villagers | 0 | 1 | 2 |
+
+The sixth post in each group of ten switches from farming to provisioning once a home is complete. Provisioners keep one meal for themselves and deliver up to two. They can pick up surplus food from storage, leaving one meal per resident plus a spare and protecting the next hall upgrade when its housing requirements are met.
+
+The eighth post switches from gathering materials to medicine when a resident falls below 85% health. The village reviews staffing every three simulation seconds during decisions and keeps the medic for 60 seconds after the last observed injury. Medics prioritize the most injured patient they can reach nearby. A treatment restores 10–20 HP depending on Empathy, with 30 seconds between treatments per patient. Hunger and danger can interrupt care.
+
+At six beds a village with a stocked pasture can build a second one for another species. Mature, fed pasture hens and cows produce one batch at a time. Hens need 40 productive seconds for two food units and cows need 55 for three. Hunger, fatigue and danger pause production. Collecting eggs and milk preserves the animal and leaves incubating eggs alone. [Preview the new job animations](./docs/job-sprites.md).
 
 Each trade has its own work slots. A small village keeps one slot open for every unstaffed trade. Specialists favor their own work even when only a few supplies are missing. Berry Nose helps a villager become a forager. Green Thumb, Rainmaker and Seed Saver favor farming, and Beast Friend favors livestock care.
 
@@ -68,7 +78,7 @@ Each live species has its own file in [world/entities/profiles](./world/entities
 
 ### Named traits and attributes
 
-With no placement tool selected, **right-click a human** to see their population ID, maximum HP, named traits, twelve attributes and six learned skills. Hover over a name for its effect. Skill scores refresh every half second while the panel is open. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
+With no placement tool selected, hover over a human to see their name. **Right-click a human** to see their profile, maximum HP, named traits, twelve attributes and nine learned skills. Hover over their name for the population ID or a trait or skill for its effect. Skill scores refresh every half second while the panel is open. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
 
 Choose **World Settings → Trait system** when creating a world. **Non-GA** is the default. The first eligible pair has children with independently rolled attributes and traits. **GA** gives eligible pairs a higher chance when they are healthier, better fed and better rested. Every eligible pair has a chance, and no pair is more than four times as likely to be selected as another. Each child inherits a mix of both parents’ attributes and traits, with occasional mutations. Skills develop through practice in both modes. See the [GA implementation plan](./docs/ga-implementation-plan.md) for the rules and comparison tests.
 
@@ -83,7 +93,11 @@ The eight founders and any humans you place always roll their own [attributes](.
 
 ### Family tree and generations
 
-Open **Family tree** beside the census or from a human's profile. Click a parent or child to follow that branch, including deceased relatives. The middle card highlights one trait or strength and names the parent it came from when known. **Latest birth** jumps to the newest child.
+Each world uses an [ordered list of eleven male founder names](./agents/humans/HumanNames.cs). The default four men are Kenji Gloria, Lex Cabasag, Francis Gerondio and Calvyn Adeva. Manually placed men continue the list from Michael Novela through Sammy Ditanongun, then receive random names. Women and newborns never advance the list.
+
+When two parents have their first child together, the game picks one of their surnames for all their children together. Both parents keep their own names. First names can repeat in a family after the pool runs out. Hover over a family card to check its population ID. Family rules use actual parent links regardless of surname.
+
+Open **Family tree** beside the census or from a human's profile. Scroll vertically through every recorded generation of ancestors and descendants, and horizontally across wide families. Click any relative, including a deceased one, to center their tree. The highlighted card shows one trait or strength and names the parent it came from when known. **Latest birth** jumps to the newest child.
 
 Choose **Show details** for the full comparison. **Hide details** returns to the same family. The game remembers your choice until you start a new world. In GA worlds, **Inheritance** shows the parents' fitness and selection probability at birth. A source such as `Father-3` means the child inherited the father's score and mutation reduced it by three points. A named trait marked `Reroll` came from a fresh trait draw.
 
@@ -110,7 +124,7 @@ Founders keep their original profile sequence. Manual placements and newborns dr
 | Tireless | 40% less exertion fatigue. |
 | Regenerative | Double normal healing after the recovery delay. |
 | Genius | 50% more skill experience. |
-| Natural Leader | Adds 0.12 to the leadership score of eligible adults. |
+| Natural Leader | Adds 0.12 to an eligible adult’s leadership score. Leading other residents brings Diplomacy to at least 30 and grants three practice gains per year in office. |
 | Green Thumb | 25% faster crop work. |
 | Beast Friend | 25% faster livestock handling. |
 | Long-Lived | Maximum age increases from 90 to 117 years. |
@@ -134,16 +148,23 @@ Founders keep their original profile sequence. Manual placements and newborns dr
 
 ### Learned skills
 
-[Skills](./agents/humans/HumanSkills.cs) start at zero for every human, including newborns. Completing a relevant action earns 2–4 points according to Intelligence and Diligence. A neutral learner earns 3 points. Partial points accumulate. Each skill caps at 100. Work skills give up to 15% faster work in that field. Diplomacy increases support in joint elections. Travel, emergency decisions and pursuit timing stay independent of skill.
+[Skills](./agents/humans/HumanSkills.cs) start at zero for every human, including newborns. A successful action normally earns 2–4 points based on Intelligence and Diligence, or 3 for a neutral learner. Less frequent tasks earn extra practice as shown below. Genius multiplies practice by 1.5. Partial points accumulate up to 100. Failed and interrupted tasks earn nothing.
+
+Every primary job considers relevant skills when a post opens. Work skills improve speed by up to 15%. Hunting reduces exertion at contact by up to 15% and leaves pursuit and animation timing unchanged. Diplomacy breaks ties in local leadership scores before ID and increases support in joint elections.
 
 | Skill | Practice |
 | --- | --- |
 | Gathering | Forage for food or collect stone |
 | Woodcraft | Gather wood, chop trees or craft axes |
 | Farming | Till, plant, water, weed or harvest |
-| Construction | Build structures or pastures |
-| Husbandry | Tame, feed or harvest livestock |
-| Diplomacy | Greet someone from another village or negotiate a merger as a leader |
+| Construction | Complete a building or upgrade stage or build a pasture (2×) |
+| Husbandry | Tame livestock (2×), feed or harvest livestock, milk cows or collect eggs |
+| Diplomacy | Lead other residents, greet someone from another village within walking reach or negotiate a merger |
+| Hunting | Complete a successful hunt (3×) |
+| Provisioning | Fetch surplus provisions or stock a home pantry (2× on delivery) |
+| Medicine | Treat a wounded resident (3×) |
+
+When a leader first has another resident to lead, their Diplomacy rises to at least 10, or 30 with Natural Leader. Re-election preserves higher scores and never stacks this award. Leaders earn practice every 18 simulation seconds in office (twice per year), or every 12 seconds with Natural Leader. An isolated village can train a diplomat without meeting another settlement. A lone resident earns no practice from office.
 
 Work speed bonuses from attributes, traits and skills multiply. A human with Beast Friend and 100 Husbandry handles livestock at 1.25 × 1.15 = 1.4375 times the base rate. Taming gets this bonus once the handler reaches the animal. Farmers also account for their work speed when deciding whether they can water or weed before a crop ripens.
 

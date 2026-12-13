@@ -9,7 +9,7 @@ using Godot;
 
 namespace Kinfield.Simulation;
 
-public enum GroundAnimalAction { Idle, Roam, Graze, Rest, Flee, Hunt }
+public enum GroundAnimalAction { Idle, Roam, Graze, Rest, Flee, Hunt, Produce }
 
 public sealed partial class GroundAnimalBehavior
 {
@@ -37,6 +37,17 @@ public sealed partial class GroundAnimalBehavior
     private double _outsideSeconds;
     private double _returnRetry;
     private Vector2I? _herdTarget;
+    private double _productiveTime;
+    internal bool IsProducer { get; set; }
+    internal bool HasProduce { get; private set; }
+
+    internal int CollectProduce(HumanInventory inventory)
+    {
+        int units = Species == AnimalSpecies.Cow ? 3 : 2;
+        if (!HasProduce || Life.DeathCause != null || !inventory.StoreFood(units)) return 0;
+        HasProduce = false;
+        return units;
+    }
 
     public GroundAnimalBehavior(AnimalSpecies species, Vector2I start, GroundAnimalNavigation navigation,
         Random random, double initialAgeSeconds = 0) : this(EntityProfiles.Get(species), start, navigation, random, initialAgeSeconds)
@@ -83,7 +94,7 @@ public sealed partial class GroundAnimalBehavior
     public double Fatigue { get; private set; }
     public double Danger { get; private set; }
 
-    public bool CanBreed => Life.CanBreed(Hunger, Fatigue, Danger);
+    public bool CanBreed => Action != GroundAnimalAction.Produce && Life.CanBreed(Hunger, Fatigue, Danger);
     public bool TryBeginBreedingAttempt(bool isFemale) =>
         isFemale && IsAtTile && CanBreed && Life.TryBeginBreedingAttempt();
 
@@ -128,8 +139,15 @@ public sealed partial class GroundAnimalBehavior
         double hungerBefore = Hunger;
         float nearestThreatSquared = ThreatDistanceSquared(Position, threats);
         UpdateNeeds(delta, nearestThreatSquared);
+        bool productive = IsProducer && !HasProduce && Life.IsMature && humans?.UseVillageJobs != false
+            && Hunger < 0.65 && Fatigue < 0.7 && Danger == 0;
+        if (productive) _productiveTime += delta;
         if (IsAtTile)
         {
+            if (Action == GroundAnimalAction.Produce && !productive) Finish();
+            if (productive && _productiveTime >= (Species == AnimalSpecies.Cow ? 55 : 40)
+                && Action is GroundAnimalAction.Idle or GroundAnimalAction.Roam)
+                Start(new(GroundAnimalAction.Produce, Tile, 1, []));
             // Finish a safe tile step before changing course, even for an emergency.
             if (Current is RoamState { Guided: true } guided && guided.Choice.Target != _herdTarget)
                 Finish();

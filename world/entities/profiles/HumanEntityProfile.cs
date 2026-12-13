@@ -8,6 +8,7 @@ namespace Kinfield.Entities;
 internal enum HumanClip : byte
 {
     Idle, Move, Flee, Rest, Gather, Eat, Receive, GatherStone, CraftAxe, Chop, Give, Hunt, Stockpile, Carry, Build, Water, Weed, Fight,
+    Basket, Treat, Milk,
 }
 
 // Humans share the entity rendering pipeline but use their own needs and life history.
@@ -81,6 +82,9 @@ internal static class HumanEntityProfile
             Add(HumanClip.Water, "water", "water", 10, false);
             Add(HumanClip.Fight, "fight", "fight", 16, false);
             Add(HumanClip.Weed, "weed", "weed", 10, false);
+            Add(HumanClip.Basket, "basket", "basket", 10, false);
+            Add(HumanClip.Treat, "treat", "treat", 8, false);
+            Add(HumanClip.Milk, "milk", "milk", 8, false);
         }
         clips.MakeReadOnly();
         Profile result = new() { ["height_in_tiles"] = height, ["clips"] = clips };
