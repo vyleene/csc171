@@ -53,7 +53,7 @@ internal sealed partial class HumanAgent
     {
         if (!patient.CanReceiveCare(this) || !Motion.CanContact(Motion.Position, patient.Motion.Position, 1.5))
             return false;
-        patient.Needs.HP.Heal(10 + Attributes.Empathy / 10.0);
+        patient.Needs.HP.Heal(10 + Attributes.Empathy / 10.0 + (Traits.Has(HumanTrait.Herbalist) ? 5 : 0));
         patient._nextTreatment = patient.Memory.Now + 30;
         return true;
     }

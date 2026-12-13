@@ -193,6 +193,15 @@ button_group = SubResource("tabs")
 mouse_default_cursor_shape = 2
 text = "Skills"
 
+[node name="Catalog" type="Button" parent="Contents/Tabs"]
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+button_group = SubResource("tabs")
+mouse_default_cursor_shape = 2
+text = "Catalog"
+tooltip_text = "Browse all traits. Stars mark traits this person has. Roll chances use their attributes before exclusions or inheritance."
+
 [node name="TraitScroll" type="ScrollContainer" parent="Contents"]
 layout_mode = 2
 size_flags_vertical = 3

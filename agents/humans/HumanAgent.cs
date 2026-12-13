@@ -23,7 +23,6 @@ internal sealed partial class HumanAgent
     private const double RestAt = 0.55;
     private const double HomeRestAt = 0.46;
     private const double HomeRested = 0.09;
-    private const double HomeRecoveryPerSecond = 0.32;
     private readonly HumanEnvironment _world;
     private readonly Random _random;
     private readonly List<Vector2I> _recentSectors = [];
@@ -49,6 +48,8 @@ internal sealed partial class HumanAgent
         int profileSeed = characteristicSeed ?? seed;
         Attributes = attributes ?? HumanAttributes.Generate(profileSeed);
         Traits = traits ?? HumanTraits.Generate(profileSeed, Attributes);
+        // New rolls and inheritance loci come last, so the low bits replay exactly.
+        if (world.LegacyTraits) Traits &= HumanTraits.LegacyMask;
         Inventory = Traits.Has(HumanTrait.PackRat)
             ? new(HumanInventory.BaseFood + 4, HumanInventory.BaseWood + 4, HumanInventory.BaseStone + 2)
             : new();
@@ -60,6 +61,12 @@ internal sealed partial class HumanAgent
             Traits.Has(HumanTrait.Glutton) ? 1.35 : Traits.Has(HumanTrait.SmallAppetite) ? 0.75 : 1);
         Skills = new(Traits);
         Stamina = Attributes.Stamina / (Traits.Has(HumanTrait.Tireless) ? 0.6 : 1);
+        _walkingStamina = Stamina;
+        if (!world.LegacyTraits)
+        {
+            if (Traits.Has(HumanTrait.Tiny)) _walkingStamina /= 0.9;
+            if (Traits.Has(HumanTrait.Sluggish)) _walkingStamina /= 0.85;
+        }
         MaximumAge = HumanLife.MaximumAge * (Traits.Has(HumanTrait.LongLived) ? 1.3 : 1);
         Memory = new(Attributes.RecallSeconds);
         // Preserve the original hunger and movement stream across the trait migration.
@@ -95,7 +102,8 @@ internal sealed partial class HumanAgent
     private readonly Random _luck;
     internal HumanTrait Traits { get; }
     internal double Stamina { get; }
-    internal double TravelStamina => Traits.Has(HumanTrait.PackRat) && Inventory.ExtraLoad ? Stamina / 1.2 : Stamina;
+    private readonly double _walkingStamina;
+    internal double TravelStamina => Traits.Has(HumanTrait.PackRat) && Inventory.ExtraLoad ? _walkingStamina / 1.2 : _walkingStamina;
     internal bool SecondChanceSpent { get; private set; }
     internal double MaximumAge { get; }
     internal float Pace => Life.Pace * (Traits.Has(HumanTrait.LightningFast) ? 1.4f : Traits.Has(HumanTrait.Sluggish) ? 0.75f : 1);

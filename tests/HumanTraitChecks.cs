@@ -25,18 +25,20 @@ internal static class HumanTraitChecks
         CheckGreetingTraits();
         CheckFarmTraits();
         CheckCompany();
+        CheckSpecialties();
     }
 
     private static void CheckDistribution()
     {
         var catalog = HumanTraits.Catalog;
         var flags = Enum.GetValues<T>().Where(t => t != T.None).ToArray();
-        Check(flags.Distinct().Count() == flags.Length && flags.All(t => System.Numerics.BitOperations.IsPow2((ulong)t))
+        Check(flags.Length == 48 && catalog.Select(d => d.Icon).SequenceEqual(Enumerable.Range(0, flags.Length))
+            && flags.Distinct().Count() == flags.Length && flags.All(t => System.Numerics.BitOperations.IsPow2((ulong)t))
             && flags.Order().SequenceEqual(catalog.Select(d => d.Trait).Order())
             && catalog.Select(d => d.Name).Distinct().Count() == flags.Length, "Invalid trait catalog.");
         var high = new HumanAttributes(100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100);
         const T inverse = T.Tiny | T.Sluggish | T.Frail | T.Coward | T.Greedy | T.Lazy | T.Homebody
-            | T.LoneWolf | T.Scatterbrain;
+            | T.LoneWolf | T.Scatterbrain | T.Reserved;
         foreach (var entry in catalog)
         {
             Check(entry.Opposite == T.None || catalog.Any(d => d.Trait == entry.Opposite
@@ -275,14 +277,14 @@ internal static class HumanTraitChecks
 
     private static void CheckHunting()
     {
-        (HumanAgent Hunter, HumanOutcome Outcome) Hunt(bool trained, HuntResult result)
+        (HumanAgent Hunter, HumanOutcome Outcome) Hunt(bool trained, HuntResult result, T traits = T.TeamPlayer)
         {
             var prey = new HumanPrey(1, HumanMotion.Anchor(Vector2I.Right), 2);
             var world = new HumanEnvironment(Line)
             {
                 Prey = _ => [prey], ResolvePrey = _ => prey, StrikePrey = (_, _, _) => result,
             };
-            var hunter = Make(world, T.TeamPlayer);
+            var hunter = Make(world, traits);
             hunter.Needs.Hunger = 0.7;
             if (trained)
                 for (int i = 0; i < 40; i++) hunter.Skills.Practice(Kind.Hunt, Neutral);
@@ -295,6 +297,8 @@ internal static class HumanTraitChecks
             && Hunt(false, HuntResult.Miss).Hunter.Skills[HumanSkill.Hunting] == 0,
             "Only successful hunts should train Hunting once.");
         Near(expert.Outcome.AttemptFatigue, novice.Outcome.AttemptFatigue * 0.85, "Hunting effort");
+        Near(Hunt(true, HuntResult.Captured, T.Tracker).Outcome.AttemptFatigue,
+            expert.Outcome.AttemptFatigue * 0.8, "Tracker with Hunting practice");
         Near(expert.Outcome.Duration, novice.Outcome.Duration, "Hunting animation duration");
     }
 
@@ -497,6 +501,81 @@ internal static class HumanTraitChecks
         }
         Check(Gather(T.TeamPlayer, 3) && !Gather(T.TeamPlayer, 4)
             && !Gather(T.LoneWolf, 3) && Gather(T.LoneWolf, 4), "Company bonus range or direction.");
+    }
+
+    private static void CheckSpecialties()
+    {
+        var traveler = Make(new(Line), T.Tiny | T.Sluggish | T.Tireless);
+        Near(1 / traveler.TravelStamina, 0.9 * 0.85 * 0.6, "Stacked travel savings");
+        Near(1 / traveler.Stamina, 0.6, "Travel savings outside travel");
+        var legacy = Make(new(Line) { LegacyTraits = true }, T.Tiny | T.Sluggish | T.Tracker);
+        Near(legacy.TravelStamina, 1, "Legacy travel effort");
+        Check(legacy.Traits == (T.Tiny | T.Sluggish), "New trait in an old world.");
+        var diner = Make(new(Line), T.Glutton);
+        diner.Needs.Hunger = 0.9;
+        diner.Needs.Fatigue = 0.2;
+        diner.Inventory.StoreFood(1);
+        diner.Advance(1.5);
+        Near(diner.Needs.Fatigue, 0.12, "Glutton meal recovery");
+
+        foreach (var (traits, action, rate) in new[]
+        {
+            (T.Woodworker, Kind.GatherWood, 1.25), (T.Woodworker, Kind.Chop, 1.25),
+            (T.Woodworker, Kind.CraftAxe, 1.25), (T.Prospector, Kind.GatherStone, 1.15),
+            (T.MasterBuilder, Kind.BuildStructure, 1.25), (T.MasterBuilder, Kind.BuildPasture, 1.25),
+            (T.Quartermaster, Kind.FetchProvisions, 1.25), (T.Quartermaster, Kind.StockPantry, 1.25),
+            (T.Quartermaster, Kind.StockpileWithdraw, 1.25), (T.Quartermaster, Kind.HomeDeposit, 1.25),
+            (T.Woodworker | T.Prospector | T.Quartermaster | T.MasterBuilder, Kind.Gather, 1.0),
+        })
+            Near(traits.Productivity(action), rate, $"{traits} on {action}");
+
+        Kind? Seek(T traits, int distance, bool stone)
+        {
+            var site = Vector2I.Right * distance;
+            var world = new HumanEnvironment(t => t.Y == 0 && Math.Abs(t.X) <= 30)
+            {
+                HasResource = (r, tile) => stone && r == HumanResource.Stone && tile == site,
+                Prey = _ => [new(1, HumanMotion.Anchor(site), 2)],
+                ResolvePrey = _ => new(1, HumanMotion.Anchor(site), 2),
+            };
+            var seeker = Make(world, traits);
+            if (!stone) seeker.Needs.Hunger = 0.75;
+            seeker.Advance(0.05);
+            return seeker.Action;
+        }
+        Check(Seek(T.None, 26, true) != Kind.GatherStone && Seek(T.Prospector, 26, true) == Kind.GatherStone
+            && Seek(T.Prospector, 27, true) != Kind.GatherStone, "Prospector range.");
+        Check(Seek(T.None, 8, false) != Kind.Hunt && Seek(T.Tracker, 8, false) == Kind.Hunt
+            && Seek(T.Tracker, 9, false) != Kind.Hunt, "Tracker range.");
+
+        Near((T.Camper | T.Catnapper).RestRate(false), 0.33 * 1.25, "Camping nap");
+        Near(T.DeepSleeper.RestRate(false), 0.22 * 0.9, "Sleeping outside");
+        Near(T.Camper.RestRate(true), 0.32 * 0.9, "Camper indoors");
+        Near(T.DeepSleeper.RestRate(true), 0.32 * 1.25, "Sleeping at home");
+
+        var meeting = new HumanEnvironment(tile => tile == Vector2I.Zero);
+        var outgoing = new HumanAgent(meeting, Vector2I.Zero, 1, 0, attributes: Neutral, traits: T.Outgoing);
+        var reserved = new HumanAgent(meeting, Vector2I.Zero, 2, 0, attributes: Neutral, traits: T.Reserved);
+        outgoing.Advance(0.1);
+        Near(outgoing.AffinityWith(reserved), 0.13, "Outgoing first greeting");
+        Near(reserved.AffinityWith(outgoing), 0.08, "Reserved first greeting");
+        reserved.Advance(3.1);
+        outgoing.Advance(3.1);
+        Near(outgoing.AffinityWith(reserved), 0.23, "Outgoing repeat greeting");
+        Near(reserved.AffinityWith(outgoing), 0.21, "Reserved repeat greeting");
+
+        var quick = new HumanSkills(T.QuickStudy);
+        var late = new HumanSkills(T.LateBloomer);
+        for (int i = 0; i < 11; i++)
+        {
+            quick.Practice(Kind.Till, Neutral);
+            late.Practice(Kind.Till, Neutral);
+        }
+        Near(quick.WorkRate(Kind.Till), 1 + 0.15 * 39 / 100, "Quick Study until 30");
+        Near(late.WorkRate(Kind.Till), 1 + 0.15 * 33.75 / 100, "Late Bloomer from 30");
+        var bright = new HumanSkills(T.QuickStudy | T.Genius);
+        bright.Practice(Kind.Till, Neutral with { Intelligence = 51 });
+        Near(bright.WorkRate(Kind.Till), 1 + 0.15 * 4.515 * 1.25 / 100, "Stacked fractional practice");
     }
 
     private static bool Line(Vector2I tile) => tile.Y == 0 && Math.Abs(tile.X) <= 24;

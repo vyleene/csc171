@@ -28,6 +28,7 @@ public partial class EcosystemCheck : Node
             bool verify = bool.Parse(Option("verify", "false"));
             var reserve = Enum.Parse<ExpansionReserve>(Option("reserve", "Standard"), ignoreCase: true);
             bool villageJobs = bool.Parse(Option("villageJobs", "false"));
+            bool legacyTraits = bool.Parse(Option("legacyTraits", "false"));
             var genetics = Enum.Parse<GeneticMode>(Option("genetics", "NonGA"), ignoreCase: true);
             Require(Enum.IsDefined(genetics), "Unknown genetics mode.");
             Require(hz > 0 && seconds >= 0, "Use hz > 0 and seconds >= 0.");
@@ -68,7 +69,7 @@ public partial class EcosystemCheck : Node
                 && world.FamilyRules is FamilyPolicy.Meetings or FamilyPolicy.Routes),
                 "Use founders=12 with families=meetings or families=routes for layout=groups.");
             var dimensions = new Vector2I(size, size);
-            world.GenerateForMode(seed, dimensions, genetics);
+            world.GenerateForMode(seed, dimensions, genetics, legacyTraits);
             List<PopulationDiagnostics.Profile> placements = diagnostics.Length == 0 ? null : [];
             VerifyLifecycle(world, seed, dimensions, placements);
             var environment = world.GetHumans().Environment;
@@ -89,7 +90,7 @@ public partial class EcosystemCheck : Node
             double? replaySeconds = null;
             if (verify)
             {
-                world.GenerateForMode(seed, dimensions, genetics);
+                world.GenerateForMode(seed, dimensions, genetics, environment.LegacyTraits);
                 var replay = world.GetHumans().Environment;
                 replay.HousingReserve = reserve;
                 replay.UseVillageJobs = villageJobs;
@@ -208,7 +209,7 @@ public partial class EcosystemCheck : Node
         Require(ledger.Events.Count(e => e.Id == prey.Id && e is { Kind: "death", Detail: "HumanHunt" }) == 1,
             "The prey did not record exactly one human hunting death.");
         VerifyCensus(world);
-        world.GenerateForMode(seed, size, humans.Families.Mode);
+        world.GenerateForMode(seed, size, humans.Families.Mode, humans.LegacyTraits);
         Require(!ReferenceEquals(ledger, world.Population) && original.SequenceEqual(world.Population.Events),
             "Regeneration carried over events or changed deterministic founders.");
         Require(founders.Select(h => (h.Attributes, h.Traits)).SequenceEqual(

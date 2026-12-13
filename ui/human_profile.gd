@@ -38,50 +38,15 @@ const SHEETS := [
 	preload("res://assets/ui/hud/traits_2_4x4.svg"),
 	preload("res://assets/ui/hud/traits_3_4x4.svg"),
 ]
-const TRAIT_ICONS := {
-	"Big Guy": 0,
-	"Tiny": 1,
-	"Lightning Fast": 2,
-	"Sluggish": 3,
-	"Iron Body": 4,
-	"Frail": 5,
-	"Tireless": 6,
-	"Glutton": 7,
-	"Small Appetite": 8,
-	"Regenerative": 9,
-	"Brave": 10,
-	"Coward": 11,
-	"Kindhearted": 12,
-	"Greedy": 13,
-	"Workaholic": 14,
-	"Lazy": 15,
-	"Adventurous": 16,
-	"Homebody": 17,
-	"Genius": 18,
-	"Natural Leader": 19,
-	"Green Thumb": 20,
-	"Beast Friend": 21,
-	"Long-Lived": 22,
-	"Lucky": 23,
-	"Second Chance": 24,
-	"Mentor": 25,
-	"Storyteller": 26,
-	"Seed Saver": 27,
-	"Rainmaker": 28,
-	"Berry Nose": 29,
-	"Pack Rat": 30,
-	"Catnapper": 31,
-	"Team Player": 32,
-	"Lone Wolf": 33,
-	"Living Map": 34,
-	"Scatterbrain": 35,
-}
 var _selected_badge: Button
 var _badges := ButtonGroup.new()
+var _traits: Dictionary
+var _catalog: Dictionary
+var _showing_catalog := false
+var _spent := false
 
 
-static func trait_icon(key: String) -> Texture2D:
-	var index: int = TRAIT_ICONS.get(key, 38)
+static func trait_icon(index: int) -> Texture2D:
 	var icon := AtlasTexture.new()
 	@warning_ignore("integer_division")
 	icon.atlas = SHEETS[index / 16]
@@ -93,7 +58,7 @@ static func trait_icon(key: String) -> Texture2D:
 
 func _describe(badge: Button) -> void:
 	_selected_badge = badge
-	$Contents/Detail.text = badge.text + "  /  " + badge.tooltip_text.replace(" / ", "\n")
+	$Contents/Detail.text = badge.text + " / " + badge.tooltip_text
 
 
 @onready var _info: VBoxContainer = $Contents/Header/Info
@@ -129,8 +94,11 @@ func _center() -> void:
 
 
 func _select_tab(index: int) -> void:
-	$Contents/TraitScroll.visible = index == 0
-	$Contents/Detail.visible = index == 0 and _selected_badge != null
+	var catalog: bool = index == $Contents/Tabs/Catalog.get_index()
+	if (index == 0 or catalog) and catalog != _showing_catalog:
+		_fill_traits(catalog)
+	$Contents/TraitScroll.visible = index == 0 or catalog
+	$Contents/Detail.visible = (index == 0 or catalog) and _selected_badge != null
 	$Contents/Rows.visible = index == 1
 	$Contents/Skills.visible = index == 2
 	_center()
@@ -139,8 +107,8 @@ func _select_tab(index: int) -> void:
 func display(person: Dictionary) -> void:
 	$SkillRefresh.stop()
 	_skill_labels.clear()
-	_second_chance = null
-	_selected_badge = null
+	_traits = person.get("traits", {})
+	_catalog = person.get("catalog", {})
 	visible = not person.is_empty()
 	if not visible:
 		inspected_index = -1
@@ -151,17 +119,34 @@ func display(person: Dictionary) -> void:
 	title.text = person.full_name
 	title.mouse_filter = Control.MOUSE_FILTER_PASS
 	title.tooltip_text = "Human #%d" % person.id
+	$Contents/Tabs/Traits.text = "Traits (%d)" % _traits.size()
+	$Contents/Tabs/Catalog.text = "Catalog (%d)" % _catalog.size()
+	_spent = person.vitals.second_chance_spent
+	_fill_traits(false)
+	_update_vitals(person.vitals)
+	_fill_scores($Contents/Rows, person.scores, false)
+	_fill_scores($Contents/Skills, person.skills, true)
+	$Contents/Tabs/Traits.button_pressed = true
+	_select_tab(0)
+	$SkillRefresh.start()
+
+
+func _fill_traits(catalog: bool) -> void:
+	_showing_catalog = catalog
+	_selected_badge = null
+	_second_chance = null
+	var entries := _catalog if catalog else _traits
 	var scroll: ScrollContainer = $Contents/TraitScroll
 	var named: GridContainer = scroll.get_node("Named")
 	for child in named.get_children():
 		named.remove_child(child)
 		child.queue_free()
-	if person.traits.is_empty():
+	if entries.is_empty():
 		var empty := Label.new()
 		empty.text = "No named traits"
 		named.add_child(empty)
-	for key in person.traits:
-		var entry: Dictionary = person.traits[key]
+	for key: String in entries:
+		var entry: Dictionary = entries[key]
 		var badge := Button.new()
 		badge.custom_minimum_size.y = 42
 		badge.toggle_mode = true
@@ -171,27 +156,24 @@ func display(person: Dictionary) -> void:
 		badge.pressed.connect(_describe.bind(badge))
 		badge.pressed.connect(_spark.bind(badge))
 		badge.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		badge.icon = trait_icon(key)
+		badge.icon = trait_icon(entry.icon)
 		badge.add_theme_constant_override("icon_max_width", 24)
 		badge.add_theme_constant_override("h_separation", 8)
-		badge.text = key
-		if key == "Second Chance":
+		badge.text = key + (" *" if catalog and _traits.has(key) else "")
+		if key == "Second Chance" and _traits.has(key):
 			_second_chance = badge
 		badge.add_theme_color_override("font_color", Color(TRAIT_COLORS[entry.rarity]))
-		# The HUD bitmap font has a hyphen but no Unicode minus glyph.
-		badge.tooltip_text = "%s / %s" % [entry.rarity, entry.effect.replace("−", "-")]
+		var detail := "%s / Roll %.1f%%" % [entry.rarity, 100 * entry.chance]
+		if entry.opposite != "":
+			detail += " / Opposes " + entry.opposite
+		badge.tooltip_text = detail + "\n" + entry.effect
 		named.add_child(badge)
 		if _selected_badge == null:
 			badge.button_pressed = true
 			_describe(badge)
-	$Contents/Tabs/Traits.text = "Traits (%d)" % person.traits.size()
 	scroll.scroll_vertical = 0
-	_update_vitals(person.vitals)
-	_fill_scores($Contents/Rows, person.scores, false)
-	_fill_scores($Contents/Skills, person.skills, true)
-	$Contents/Tabs/Traits.button_pressed = true
-	_select_tab(0)
-	$SkillRefresh.start()
+	if _spent:
+		_mark_spent()
 
 
 func refresh(humans) -> void:
@@ -205,12 +187,18 @@ func refresh(humans) -> void:
 		_set_score(_skill_labels[key], skills[key])
 
 
-func _update_vitals(data: Dictionary) -> void:
-	if _second_chance and data.second_chance_spent and _second_chance.text == "Second Chance":
+func _mark_spent() -> void:
+	if _second_chance:
 		_second_chance.text = "Second Chance (used)"
-		_second_chance.tooltip_text = "Rare / Already survived a fatal predator hit"
+		_second_chance.tooltip_text = "Rare\nAlready survived a fatal predator hit."
 		if _selected_badge == _second_chance:
 			_describe(_second_chance)
+
+
+func _update_vitals(data: Dictionary) -> void:
+	if data.second_chance_spent and not _spent:
+		_spent = true
+		_mark_spent()
 	if data.portrait != _portrait_path:
 		_portrait_path = data.portrait
 		$Contents/Header/Portrait.texture = Art.portrait(_portrait_path)

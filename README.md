@@ -127,18 +127,20 @@ Choose **Show details** for the full comparison. **Hide details** returns to the
 
 ### Named trait rolls
 
-Humans can have **any number of compatible traits**, including none, from a [catalog of 36](./agents/humans/HumanTraits.cs). Each roll starts at 9% for common, 6% for uncommon or 3% for rare. The relevant attribute score or average scales that chance from 0.25× to 1.75×. For example, Strength 90 and Vitality 90 give Big Guy a 9.6% chance when considered. Lucky always uses the neutral chance.
+Humans can have **any number of compatible traits**, including none, from a [catalog of 48](./agents/humans/HumanTraits.cs). Each roll starts at 9% for common, 6% for uncommon or 3% for rare. The relevant attribute score or average scales that chance from 0.25× to 1.75×. For example, Strength 90 and Vitality 90 give Big Guy a 9.6% chance when considered. Lucky always uses the neutral chance.
 
-For fresh profiles the original 24 traits roll first, followed by the 12 additions below. Each group is shuffled and every compatible trait gets a roll. In GA births, opposite traits such as Big Guy and Tiny are inherited together as a single choice, which can also be empty. Long lists scroll within the profile's Traits tab.
+Open **Catalog** in a human's profile to browse every trait. A star marks traits the person carries. Select a badge to see its rarity, effect and any opposing trait. **Roll** is the chance for a fresh profile with that person's attributes, before exclusions. It does not predict inheritance. See the [icon sheets and artwork prompts](./docs/trait-icons.md).
 
-Founders keep their original profile sequence. Manual placements and newborns draw their attributes and named traits from [separate random streams](./agents/humans/HumanCharacteristicSeeds.cs). Regenerating the same world resets both streams. A rejected placement or blocked birth consumes no profile draw.
+Fresh profiles roll the original 24 traits first, then two groups of 12. Each group is shuffled and every compatible trait gets a roll. In GA births, opposite traits such as Big Guy and Tiny are inherited together as a single choice, which can also be empty. Long lists scroll within the profile's Traits tab.
+
+Founders keep their original profile sequence. Manual placements and newborns draw their attributes and named traits from [separate random streams](./agents/humans/HumanCharacteristicSeeds.cs). Regenerating the same world resets both streams. A rejected placement or blocked birth consumes no profile draw. Continuing a version 1 save keeps its 36 traits and original effects, including after saving again. New worlds use all 48.
 
 | Traits | Effects |
 | --- | --- |
-| Big Guy / Tiny | +25% sprite size and +20 HP / −20% size and −15 HP. Both use the same tile footprint. |
-| Lightning Fast / Sluggish | +40% / −25% walking, running and pursuit speed. Movement animations match the pace. |
+| Big Guy / Tiny | +25% sprite size and +20 HP / −20% size and −15 HP. Tiny also uses 10% less energy per tile. Both use the same tile footprint. |
+| Lightning Fast / Sluggish | +40% / −25% walking, running and pursuit speed. Sluggish uses 15% less energy per tile. Travel savings multiply with Tiny and Tireless. |
 | Iron Body / Frail | −25% predator damage / −25 maximum HP. HP changes add to a base of 100. |
-| Glutton / Small Appetite | +35% / −25% hunger growth. |
+| Glutton / Small Appetite | +35% / −25% hunger growth. Eating also restores 8 percentage points of energy for Glutton. |
 | Brave / Coward | Can defend at 55% health instead of 65% / flees sooner and avoids fighting. |
 | Kindhearted / Greedy | +30% voluntary food sharing priority / −35% sharing and −20% discretionary deposit priority. |
 | Workaholic / Lazy | +15% discretionary work priority / −15% work and +15% leisure priority. |
@@ -167,6 +169,22 @@ Founders keep their original profile sequence. Manual placements and newborns dr
 | Team Player / Lone Wolf | Uncommon | Team Players work 20% faster with another human within three tiles and 10% slower alone. Lone Wolves prefer solitude with the same bonus and penalty reversed. Company is checked when skilled work begins. |
 | Living Map | Rare | Shares up to one food, wood and stone location per greeting. The listener remembers how old each sighting is and keeps newer observations. |
 | Scatterbrain | Common | Completing an outdoor rest clears resource memories. Shelter sleep preserves them. Threats and blocked paths stay in memory. |
+
+### Specialties and preferences
+
+The first six traits below also improve the villager's chances of getting a matching job. A villager can use the trait when covering another job. Speed bonuses affect the work itself and leave travel time unchanged.
+
+| Trait | Rarity | Effect |
+| --- | --- | --- |
+| Woodworker | Uncommon | Collects wood, chops trees and crafts axes 25% faster. |
+| Prospector | Uncommon | Searches up to 26 steps for stone instead of 18 and gathers it 15% faster. |
+| Master Builder | Rare | Builds and upgrades structures and builds pastures 25% faster. |
+| Quartermaster | Uncommon | Handles stockpile transfers, home transfers and pantry runs 25% faster. Capacity and reserve rules still apply. |
+| Herbalist | Rare | Restores 5 additional HP after completing treatment. The patient's cooldown still applies. |
+| Tracker | Uncommon | Looks for prey within eight tiles instead of six. Hunting costs 20% less energy at contact, stacking with Hunting skill. |
+| Deep Sleeper / Camper | Common | Recovers energy 25% faster in the preferred setting and 10% slower elsewhere. Deep Sleepers prefer home and Campers prefer outdoors. Catnapper multiplies outdoor recovery. |
+| Outgoing / Reserved | Common | Outgoing gains 30% more affinity on first greetings. Reserved gains 20% less at first and 30% more in later encounters. |
+| Quick Study / Late Bloomer | Uncommon | Gains 25% more practice below 30 points or from 30 onward, respectively. The game checks each skill before practice. Genius multiplies the bonus. |
 
 ### Learned skills
 

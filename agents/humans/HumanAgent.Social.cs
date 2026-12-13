@@ -251,7 +251,7 @@ internal sealed partial class HumanAgent
         bond.Greetings++;
         if (childhood)
             bond.ChildhoodGreetings++;
-        bond.Affinity = Math.Min(1, bond.Affinity + Attributes.GreetingGain);
+        bond.Affinity = Math.Min(1, bond.Affinity + Attributes.GreetingGain * Traits.GreetingFactor(bond.Greetings == 1));
         if (Traits.Has(HumanTrait.Mentor))
             Skills.Teach(listener.Skills);
         if (Traits.Has(HumanTrait.LivingMap))

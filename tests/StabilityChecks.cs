@@ -38,11 +38,13 @@ public partial class StabilityChecks : Node
         AddChild(scene);
         var world = scene.Get("_world").As<WorldChunks>();
         CheckJobProfile(world);
+        CheckLegacySave(world);
         world.HumanFounderCount = HumanEntityProfile.OriginalFounderCount;
         PopulationLedger.Event[] expected = null;
         foreach (int speed in new[] { 1, 2, 4 })
         {
-            scene.Call("generate_world", "animals-small", new Vector2I(128, 128));
+            scene.Call("_present_world", world.GenerateForMode("animals-small", new(128, 128),
+                GeneticMode.NonGA, legacyTraits: true));
             world.GetHumans().Environment.UseVillageJobs = false; // Reference birth at 1248.15 s.
             // Fast-forward to the second before the first reference birth.
             for (int i = 0; i < 1248 * 60; i++) world.AdvanceSimulation(1.0 / 60);
@@ -59,6 +61,35 @@ public partial class StabilityChecks : Node
                 "Speed check did not cross a birth in one simulated second.");
             expected ??= world.Population.Events.ToArray();
             Require(expected.SequenceEqual(world.Population.Events), "Simulation speed changed the ledger.");
+        }
+    }
+
+    private static void CheckLegacySave(WorldChunks world)
+    {
+        string path = ProjectSettings.GlobalizePath($"res://.godot/legacy-traits-{Guid.NewGuid()}.kinfield");
+        try
+        {
+            world.GenerateForMode("42", new(128, 128), GeneticMode.GA, legacyTraits: true);
+            var founders = world.GetHumans().Environment.Humans.Select(h => h.Traits).ToArray();
+            for (int i = 0; i < 2; i++)
+            {
+                world.AdvanceSimulation(1.0 / 60);
+                Require(world.SaveGame(path, Vector2.Zero, 1, 1, false, -1) && world.ReadSave(path).Count > 0
+                    && world.RestoreGame().HasArea(), "Could not restore a version 1 save.");
+                var people = world.GetHumans();
+                Require(people.InspectHuman(0)["catalog"].AsGodotDictionary().Count == 36
+                    && founders.SequenceEqual(people.Environment.Humans.Select(h => h.Traits)),
+                    "A version 1 save changed profiles on restore.");
+            }
+            world.GenerateWithGenetics("42", new(128, 128), true);
+            var fresh = world.GetHumans().Environment.Humans.Select(h => h.Traits).ToArray();
+            Require(fresh.Any(t => (t & ~HumanTraits.LegacyMask) != 0)
+                && fresh.Select(t => t & HumanTraits.LegacyMask).SequenceEqual(founders),
+                "A new world lost its specialties or changed previous rolls.");
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
         }
     }
 

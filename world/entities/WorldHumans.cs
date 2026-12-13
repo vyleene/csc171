@@ -59,7 +59,7 @@ public sealed partial class WorldHumans : RefCounted
 
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
         PopulationLedger ledger, int founderCount, bool legacyHousing, FamilyPolicy policy, bool groupFounders,
-        GeneticMode mode)
+        GeneticMode mode, bool legacyTraits)
     {
         _animals = animals;
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
@@ -68,6 +68,7 @@ public sealed partial class WorldHumans : RefCounted
         {
             Ledger = ledger,
             LegacyHousing = legacyHousing,
+            LegacyTraits = legacyTraits,
             // Until a group has a stockpile, leave founders free to meet and forage.
             CanGatherMaterials = human => human.Village != null,
             HasResource = (kind, tile) => kind switch
@@ -204,16 +205,26 @@ public sealed partial class WorldHumans : RefCounted
     {
         if (closest == null || closest.Death != HumanDeath.None)
             return new();
-        Batch traits = new();
+        Batch traits = new(), catalog = new();
         foreach (var entry in HumanTraits.Catalog)
-            if (closest.Traits.Has(entry.Trait))
-                traits[entry.Name] = new Batch { ["rarity"] = entry.Rarity.ToString(), ["effect"] = entry.Effect };
+        {
+            if (_environment.LegacyTraits && entry.Icon >= HumanTraits.LegacyCount) break;
+            var info = new Batch
+            {
+                ["icon"] = entry.Icon, ["rarity"] = entry.Rarity.ToString(),
+                ["effect"] = entry.Description(_environment.LegacyTraits),
+                ["chance"] = entry.Chance(closest.Attributes), ["opposite"] = entry.OppositeName,
+            };
+            catalog[entry.Name] = info;
+            if (closest.Traits.Has(entry.Trait)) traits[entry.Name] = info;
+        }
         return new()
         {
             ["id"] = closest.PopulationId,
             ["full_name"] = closest.Name.Full,
             ["index"] = closest.Id,
             ["traits"] = traits,
+            ["catalog"] = catalog,
             ["max_hp"] = closest.Needs.HP.Maximum,
             ["vitals"] = InspectVitals(closest.Id),
             ["skills"] = InspectSkills(closest.Id),
@@ -312,12 +323,16 @@ public sealed partial class WorldHumans : RefCounted
             data["pairs"] = record.Pairs;
             data["father_mask"] = (int)record.FatherAttributes;
         }
-        Batch traits = new();
+        Batch traits = new(), icons = new();
         foreach (var entry in HumanTraits.Catalog)
             if (person.Traits.Has(entry.Trait))
+            {
+                icons[entry.Name] = entry.Icon;
                 traits[entry.Name] = record == null ? "" : record.Rerolled.Has(entry.Trait) ? "Reroll"
                     : record.FatherTraits.Has(entry.Trait) ? "Father" : "Mother";
+            }
         data["traits"] = traits;
+        data["trait_icons"] = icons;
         return data;
     }
 

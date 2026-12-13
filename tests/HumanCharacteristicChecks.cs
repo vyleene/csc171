@@ -78,8 +78,10 @@ internal static class HumanCharacteristicChecks
                     "Family tree attributed a score to the wrong parent.");
             mixed |= values.Min() == 0 && values.Max() == 100;
             mutated |= values.Any(v => v is > 0 and < 100);
-            const HumanTrait first = HumanTrait.BigGuy | HumanTrait.LivingMap;
-            const HumanTrait second = HumanTrait.Tiny | HumanTrait.Scatterbrain;
+            const HumanTrait first = HumanTrait.BigGuy | HumanTrait.LivingMap | HumanTrait.DeepSleeper
+                | HumanTrait.Outgoing | HumanTrait.QuickStudy;
+            const HumanTrait second = HumanTrait.Tiny | HumanTrait.Scatterbrain | HumanTrait.Camper
+                | HumanTrait.Reserved | HumanTrait.LateBloomer;
             var traits = HumanGenetics.InheritTraits(seed, a, first, second, record);
             var inherited = (first & ~record.FatherTraits) | (second & record.FatherTraits);
             Require((traits & ~record.Rerolled) == (inherited & ~record.Rerolled),

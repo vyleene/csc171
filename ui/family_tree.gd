@@ -317,7 +317,7 @@ func _highlight(card: Button, data: Dictionary, x: int, width: int) -> void:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(row)
 		var icon := TextureRect.new()
-		icon.texture = Profile.trait_icon(feature) if data.traits.has(feature) else Art.icon(Art.Icon.STAR)
+		icon.texture = Profile.trait_icon(data.trait_icons[feature]) if data.traits.has(feature) else Art.icon(Art.Icon.STAR)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.custom_minimum_size = Vector2(24, 24)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -399,7 +399,7 @@ func _details() -> void:
 	for key: String in _person.traits:
 		var row := HBoxContainer.new()
 		var icon := TextureRect.new()
-		icon.texture = Profile.trait_icon(key)
+		icon.texture = Profile.trait_icon(_person.trait_icons[key])
 		var name_label := Label.new()
 		name_label.text = key
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

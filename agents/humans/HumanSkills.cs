@@ -10,8 +10,8 @@ internal enum HumanSkill
 
 internal sealed class HumanSkills(HumanTrait traits = HumanTrait.None)
 {
-    // Half-hundredths preserve the exact 1.5x Genius bonus even on odd gains.
-    private const int UnitsPerPoint = 200;
+    // Preserve fractional practice when 1.5x Genius and 1.25x learning bonuses stack.
+    private const int UnitsPerPoint = 800;
     private const int Maximum = 100 * UnitsPerPoint;
     private static readonly int SkillCount = Enum.GetValues<HumanSkill>().Length;
     private readonly int[] _practice = new int[SkillCount];
@@ -53,7 +53,8 @@ internal sealed class HumanSkills(HumanTrait traits = HumanTrait.None)
     {
         ref int points = ref _practice[(int)skill];
         int gain = (200 + attributes.Intelligence + attributes.Diligence) * (traits.Has(HumanTrait.Genius) ? 3 : 2);
-        points = Math.Min(Maximum, points + weight * gain);
+        bool bonus = traits.Has(points < 30 * UnitsPerPoint ? HumanTrait.QuickStudy : HumanTrait.LateBloomer);
+        points = Math.Min(Maximum, points + weight * gain * (bonus ? 5 : 4));
     }
 
     internal double LeadershipInterval => HumanLife.SecondsPerYear / (traits.Has(HumanTrait.NaturalLeader) ? 3 : 2);

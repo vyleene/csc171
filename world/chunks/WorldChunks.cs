@@ -40,7 +40,7 @@ public sealed partial class WorldChunks : RefCounted
     public Rect2I GenerateWithGenetics(string seed, Vector2I size, bool useGA) =>
         GenerateForMode(seed, size, useGA ? GeneticMode.GA : GeneticMode.NonGA);
 
-    internal Rect2I GenerateForMode(string seed, Vector2I size, GeneticMode mode)
+    internal Rect2I GenerateForMode(string seed, Vector2I size, GeneticMode mode, bool legacyTraits = false)
     {
         var terrain = new TerrainKernel(seed, size);
         var tiles = new RegionTilePlanner(terrain, seed, _profiles);
@@ -50,7 +50,7 @@ public sealed partial class WorldChunks : RefCounted
         var population = new PopulationLedger();
         var animals = new WorldAnimals(seed, terrain, vegetation, population);
         var humans = new WorldHumans(seed, terrain, animals, vegetation, population, HumanFounderCount,
-            LegacyHousing, FamilyRules, GroupFounders, mode);
+            LegacyHousing, FamilyRules, GroupFounders, mode, legacyTraits);
 
         _terrain = terrain;
         _tiles = tiles;

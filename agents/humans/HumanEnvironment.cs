@@ -36,6 +36,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal HumanFamilies Families { get; } = new(seed, policy, genetics);
     // Only the headless control runs opt into the pre-capacity rules.
     internal bool LegacyHousing { get; init; }
+    internal bool LegacyTraits { get; init; }
     internal ExpansionReserve HousingReserve { get; set; }
     internal bool UseVillageJobs { get; set; } = true;
     internal HumanCharacteristicSeeds CharacteristicSeeds { get; } = new(seed);

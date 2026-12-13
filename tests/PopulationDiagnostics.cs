@@ -486,7 +486,8 @@ internal sealed class PopulationDiagnostics(HumanEnvironment world)
             Godot = Engine.GetVersionInfo()["string"].AsString(), DotNet = System.Environment.Version.ToString(),
             FamilyPolicy = world.Families.Policy.ToString(), Genetics = world.Families.Mode.ToString(),
             Selections = _selections,
-            TraitMasks = HumanTraits.Catalog.ToDictionary(t => t.Trait.ToString(), t => $"0x{(ulong)t.Trait:X16}"),
+            TraitMasks = HumanTraits.Catalog.Where(t => !world.LegacyTraits || t.Icon < HumanTraits.LegacyCount)
+                .ToDictionary(t => t.Trait.ToString(), t => $"0x{(ulong)t.Trait:X16}"),
             Grouped = grouped, world.LegacyHousing,
             HousingReserve = world.HousingReserve.ToString(),
             world.UseVillageJobs,

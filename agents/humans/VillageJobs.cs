@@ -124,19 +124,25 @@ internal sealed class VillageJobs
         return job switch
         {
             HumanWork.Foraging => a.Curiosity + a.Courage + s[HumanSkill.Gathering] + s[HumanSkill.Hunting]
-                + (adult.Traits.Has(HumanTrait.BerryNose) ? 35 : 0),
+                + (adult.Traits.Has(HumanTrait.BerryNose) ? 35 : 0)
+                + (adult.Traits.Has(HumanTrait.Tracker) ? 35 : 0),
             HumanWork.Farming => a.Diligence + a.Endurance + 2 * s[HumanSkill.Farming]
                 + (adult.Traits.Has(HumanTrait.GreenThumb) ? 50 : 0)
                 + (adult.Traits.Has(HumanTrait.SeedSaver) ? 25 : 0)
                 + (adult.Traits.Has(HumanTrait.Rainmaker) ? 25 : 0),
             HumanWork.Livestock => a.Diligence + a.Courage + 2 * s[HumanSkill.Husbandry]
                 + (adult.Traits.Has(HumanTrait.BeastFriend) ? 50 : 0),
-            HumanWork.Materials => a.Strength + a.Endurance + s[HumanSkill.Woodcraft] + s[HumanSkill.Gathering],
-            HumanWork.Construction => a.Strength + a.Intelligence + 2 * s[HumanSkill.Construction],
+            HumanWork.Materials => a.Strength + a.Endurance + s[HumanSkill.Woodcraft] + s[HumanSkill.Gathering]
+                + (adult.Traits.Has(HumanTrait.Woodworker) ? 35 : 0)
+                + (adult.Traits.Has(HumanTrait.Prospector) ? 35 : 0),
+            HumanWork.Construction => a.Strength + a.Intelligence + 2 * s[HumanSkill.Construction]
+                + (adult.Traits.Has(HumanTrait.MasterBuilder) ? 50 : 0),
             HumanWork.Provisioning => a.Endurance + a.Generosity + 2 * s[HumanSkill.Provisioning]
-                + (adult.Traits.Has(HumanTrait.PackRat) ? 35 : 0),
+                + (adult.Traits.Has(HumanTrait.PackRat) ? 35 : 0)
+                + (adult.Traits.Has(HumanTrait.Quartermaster) ? 50 : 0),
             HumanWork.Medicine => a.Empathy + a.Intelligence + 2 * s[HumanSkill.Medicine]
-                + (adult.Traits.Has(HumanTrait.Kindhearted) ? 35 : 0),
+                + (adult.Traits.Has(HumanTrait.Kindhearted) ? 35 : 0)
+                + (adult.Traits.Has(HumanTrait.Herbalist) ? 50 : 0),
             _ => throw new ArgumentOutOfRangeException(nameof(job)),
         };
     }

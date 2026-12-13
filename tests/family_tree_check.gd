@@ -5,6 +5,40 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _check_catalog(profile, humans) -> void:
+	var person: Dictionary = humans.InspectHuman(0)
+	var family: Dictionary = humans.InspectFamily(0)
+	profile.display(person)
+	var grid: GridContainer = profile.get_node("Contents/TraitScroll/Named")
+	var tabs := profile.get_node("Contents/Tabs") as HBoxContainer
+	tabs.get_node("Catalog").pressed.emit()
+	await process_frame
+	assert(grid.get_child_count() == 48 and person.catalog.size() == 48)
+	assert(grid.size.y > grid.get_parent().size.y and grid.size.x <= grid.get_parent().size.x)
+	var seen := {}
+	for badge: Button in grid.get_children():
+		var key := badge.text.trim_suffix(" *")
+		var info: Dictionary = person.catalog[key]
+		assert(badge.text.ends_with(" *") == person.traits.has(key))
+		assert(badge.tooltip_text.contains(info.effect) and badge.tooltip_text.contains("Roll "))
+		if info.opposite:
+			assert(badge.tooltip_text.contains(info.opposite) and person.catalog[info.opposite].opposite == key)
+		if person.traits.has(key):
+			assert(family.trait_icons[key] == info.icon)
+		var icon := badge.icon as AtlasTexture
+		assert(icon.atlas.get_size() == Vector2(96, 96) and icon.region.size == Vector2(24, 24))
+		var image := icon.atlas.get_image().get_region(Rect2i(icon.region))
+		assert(Rect2i(1, 1, 22, 22).encloses(image.get_used_rect()) and image.get_used_rect().has_area())
+		var digest := image.get_data().hex_encode()
+		assert(not seen.has(digest))
+		seen[digest] = true
+	grid.get_child(47).pressed.emit()
+	assert(profile.get_node("Contents/Detail").text.contains("Late Bloomer"))
+	tabs.get_node("Traits").pressed.emit()
+	assert(grid.get_child_count() == maxi(1, person.traits.size()))
+	profile.display({})
+
+
 # Keep the layout check independent of birth timing.
 class DeepFamily:
 	var focus: Dictionary
@@ -65,6 +99,7 @@ func _run() -> void:
 	for i in names.size():
 		assert(humans.InspectFamily(2 * i + 1).full_name == names[i])
 	hud.bind_population(world)
+	await _check_catalog(hud.get_node("Traits"), humans)
 	hud.get_node("FamilyButton").pressed.emit()
 	assert(tree.visible and tree._person.origin == "Founder")
 	var founder_name: String = tree._person.full_name

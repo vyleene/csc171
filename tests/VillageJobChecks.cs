@@ -23,7 +23,8 @@ internal static class VillageJobChecks
         CheckBuilderFallback();
         CheckSupplyRuns();
         CheckProvisions();
-        CheckTreatment();
+        CheckTreatment(HumanTrait.Kindhearted, 65);
+        CheckTreatment(HumanTrait.Herbalist, 70);
         CheckPastureExpansion();
         CheckProduce(AnimalSpecies.Cow, Kind.MilkCow, 3);
         CheckProduce(AnimalSpecies.Chicken, Kind.CollectEggs, 2);
@@ -242,11 +243,11 @@ internal static class VillageJobChecks
             "Shrinking village lost a core trade.");
     }
 
-    private static void CheckTreatment()
+    private static void CheckTreatment(HumanTrait trait, int healed)
     {
         var world = new HumanEnvironment(t => t.LengthSquared() <= 64);
         var village = new HumanVillage(Vector2I.Zero);
-        var medic = Adult(world, village, HumanTrait.Kindhearted);
+        var medic = Adult(world, village, trait);
         for (int i = 1; i < 7; i++) Adult(world, village);
         var patient = new HumanAgent(world, Vector2I.Right, 143, attributes: HumanAttributes.Neutral,
             traits: HumanTrait.None) { Village = village };
@@ -263,7 +264,7 @@ internal static class VillageJobChecks
         medic.EndLeisure();
         // A cancelled walk finishes its current tile step before replanning.
         for (int i = 0; i < 60 && patient.Needs.HP.Current == 50; i++) medic.Advance(0.1);
-        Require(patient.Needs.HP.Current == 65 && patient.Action == null, "Treatment failed or leaked a reservation.");
+        Require(patient.Needs.HP.Current == healed && patient.Action == null, "Treatment failed or leaked a reservation.");
         Require(medic.Skills[HumanSkill.Medicine] == 9 && patient.Skills[HumanSkill.Medicine] == 0,
             "Only the medic should practice after treatment.");
         medic.Advance(0.1);

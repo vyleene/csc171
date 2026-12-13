@@ -43,7 +43,7 @@ $results = $rows | ForEach-Object -Parallel {
     $argsList = @('--headless','--log-file',"$prefix.log",'res://tests/EcosystemCheck.tscn','--',
         "seed=$($row.seed)","size=$($row.size)","seconds=$($row.seconds)",'hz=60',"founders=$using:Founders","genetics=$using:Genetics",
         "families=$using:Families","layout=$using:Layout","reserve=$using:Reserve","villageJobs=$using:villageJobs",
-        "diagnostics=$prefix.json","csv=$prefix.csv",'verify=true')
+        "legacyTraits=$(-not $using:villageJobs)", "diagnostics=$prefix.json","csv=$prefix.csv",'verify=true')
     godot_console @argsList *> "$prefix.out"
     $ok = !$LASTEXITCODE -and (Test-Path "$prefix.json") -and (Test-Path "$prefix.csv") -and
         !(Select-String 'ERROR:' "$prefix.out") -and (Select-String 'Ecosystem lifecycle and census checks passed.' "$prefix.out" -SimpleMatch)

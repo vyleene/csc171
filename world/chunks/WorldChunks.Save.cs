@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Godot;
+using Kinfield.People;
 using Profile = Godot.Collections.Dictionary;
 
 namespace Kinfield.Chunks;
@@ -13,7 +14,7 @@ public sealed partial class WorldChunks
 {
     // Version the simulation rules along with the format. Each player action takes
     // place after exactly Tick steps, including multiple placements while paused.
-    private const int SaveVersion = 1;
+    private const int SaveVersion = 2;
     private readonly record struct Step(long Tick, double Delta);
     private readonly record struct Placement(long Tick, int Species, int X, int Y);
     private sealed record Save(int Version, string Seed, int Size, bool Genetics, long Ticks,
@@ -52,7 +53,8 @@ public sealed partial class WorldChunks
         if (Population == null) return false;
         try
         {
-            var save = new Save(SaveVersion, _seed, _size, _genetics, _tick, [.. _steps], [.. _placements],
+            int version = _humans.Environment.LegacyTraits ? 1 : SaveVersion;
+            var save = new Save(version, _seed, _size, _genetics, _tick, [.. _steps], [.. _placements],
                 LedgerHash(), camera.X, camera.Y, zoom, speed, paused, following, _humans.WorldYear());
             var data = JsonSerializer.SerializeToUtf8Bytes(save);
             // Only replace the previous save after a complete, flushed write.
@@ -85,7 +87,7 @@ public sealed partial class WorldChunks
             if (bytes.Length <= header || !bytes.AsSpan(0, header).SequenceEqual(SHA256.HashData(bytes.AsSpan(header))))
                 return new();
             var save = JsonSerializer.Deserialize<Save>(bytes.AsSpan(header));
-            if (save is not { Version: SaveVersion, Size: 128 or 256 or 512, Speed: 1 or 2 or 4,
+            if (save is not { Version: 1 or SaveVersion, Size: 128 or 256 or 512, Speed: 1 or 2 or 4,
                     Ticks: >= 0, Steps: not null, Placements: not null, Zoom: > 0 }
                 || string.IsNullOrWhiteSpace(save.Seed)
                 || (save.Ticks > 0 && (save.Steps.Length == 0 || save.Steps[0].Tick != 0)))
@@ -114,7 +116,8 @@ public sealed partial class WorldChunks
     {
         var save = _pendingSave;
         if (save == null) return default;
-        var bounds = GenerateWithGenetics(save.Seed, new(save.Size, save.Size), save.Genetics);
+        var bounds = GenerateForMode(save.Seed, new(save.Size, save.Size),
+            save.Genetics ? GeneticMode.GA : GeneticMode.NonGA, legacyTraits: save.Version == 1);
         int step = 0, placement = 0;
         // Use the regular entry points so another save retains the whole history.
         while (!_cancel)

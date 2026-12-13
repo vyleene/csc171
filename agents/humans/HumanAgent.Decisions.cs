@@ -340,7 +340,12 @@ internal sealed partial class HumanAgent
 
         void FindResource(HumanResource resource, Kind action, double score)
         {
-            int range = resource == HumanResource.Food && Traits.Has(HumanTrait.BerryNose) ? 26 : 18;
+            int range = resource switch
+            {
+                HumanResource.Food when Traits.Has(HumanTrait.BerryNose) => 26,
+                HumanResource.Stone when Traits.Has(HumanTrait.Prospector) => 26,
+                _ => 18,
+            };
             var local = search.Within(range);
             if (_resume is { } goal && goal.Kind == resource && Memory.Now <= goal.Until && ResourceOpen(goal.Tile))
             {
@@ -427,13 +432,14 @@ internal sealed partial class HumanAgent
             || (!volunteerFood && (Needs.Hunger < 0.62 || Inventory.Food > 0)))
             return;
         bool forage = options.Exists(option => option.Kind == Kind.Gather);
+        int range = Traits.Has(HumanTrait.Tracker) ? 8 : 6;
         foreach (var prey in _world.Prey(Motion.Position))
         {
             double distance = Motion.Position.DistanceTo(prey.Position);
-            if (distance > 6 || !Inventory.CanStoreFood(prey.FoodUnits)
+            if (distance > range || !Inventory.CanStoreFood(prey.FoodUnits)
                 || !_world.PreyOpen(prey.Id) || Approach(prey.Position, search) == null)
                 continue;
-            double effort = Math.Clamp(0.55 * distance / 6 + 0.25 * Needs.Fatigue, 0, 1);
+            double effort = Math.Clamp(0.55 * distance / range + 0.25 * Needs.Fatigue, 0, 1);
             double motivation = volunteerFood ? Math.Max(Needs.Hunger, 0.25) : Needs.Hunger;
             double preference = forage && prey.FoodUnits == 1 ? 0.30 : 1;
             double value = 1 + (prey.FoodUnits - 1) * 0.10;

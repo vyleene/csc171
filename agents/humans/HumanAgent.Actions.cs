@@ -130,7 +130,7 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.ShelterRest)
         {
-            Needs.Rest(HomeRecoveryPerSecond * delta);
+            Needs.Rest(Traits.RestRate(indoors: true) * delta);
             if (Needs.Fatigue > HomeRested)
                 return null;
             StoreSurplusAtHome(state);
@@ -138,7 +138,7 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.Rest)
         {
-            double rate = Traits.Has(HumanTrait.Catnapper) ? 0.33 : 0.22;
+            double rate = Traits.RestRate(indoors: false);
             Needs.Rest(rate * Math.Min(delta, Math.Max(0, plan.Duration - state.PhaseTime + delta)));
         }
         if (state.PhaseTime * state.WorkRate < plan.Duration)
@@ -242,6 +242,7 @@ internal sealed partial class HumanAgent
                 if (!Inventory.TakeMeal())
                     return false;
                 Needs.Eat();
+                if (!_world.LegacyTraits && Traits.Has(HumanTrait.Glutton)) Needs.Rest(0.08);
                 state.InventoryDelta = -1;
                 return true;
             case Kind.CraftAxe:
@@ -381,7 +382,7 @@ internal sealed partial class HumanAgent
             Motion.Cancel();
             double cost = state.AttemptFatigue == 0 ? 0.10 : 0.03;
             if (!tame)
-                cost *= Skills.HuntingEffort;
+                cost *= Skills.HuntingEffort * (Traits.Has(HumanTrait.Tracker) ? 0.8 : 1);
             double fatigue = Math.Min(1 - Needs.Fatigue, cost / Stamina);
             state.AttemptFatigue += fatigue;
             Needs.Fatigue += fatigue;
