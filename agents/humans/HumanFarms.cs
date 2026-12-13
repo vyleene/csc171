@@ -20,7 +20,8 @@ internal sealed class HumanFarms
 
     internal sealed class Field(HumanVillage village, Vector2I first, int elevation)
     {
-        internal HumanVillage Village { get; } = village;
+        internal HumanVillage Village { get; set; } = village;
+        internal bool Connected { get; set; }
         internal int Elevation { get; } = elevation;
         internal Rect2I Bounds { get; set; } = new(first, Vector2I.One);
     }
@@ -101,6 +102,7 @@ internal sealed class HumanFarms
     internal void SetGate(Vector2I tile, int edge)
     {
         _plots[tile].Gate = edge;
+        _plots[tile].Field.Connected = true;
         Revision++;
     }
 

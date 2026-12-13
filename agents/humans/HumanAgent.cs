@@ -70,6 +70,8 @@ internal sealed partial class HumanAgent
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
         Id = world.Register(this);
+        if (origin == EntryOrigin.Placement)
+            Village = world.VillageForPlacement(this);
         // Families provide both parents. Fixtures may construct unrelated children.
         long mother = 0, father = 0;
         foreach (var parent in Parents)
@@ -297,14 +299,14 @@ internal sealed partial class HumanAgent
             return true;
         if (plan.Work != null && (plan.Group != Village || !Village.Specialization
             || Life.Stage != HumanStage.Adult || Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent
-            || (Village.WorkRadius < 14 && Motion.Position.DistanceTo(HumanMotion.Anchor(Village.Stockpile)) > Village.WorkRadius)))
+            || (Village.WorkRadius < 14 && Village.DistanceToStorage(this) > Village.WorkRadius)))
             return true;
         if (plan.Group != null && plan.Group != Village)
             return true;
         if (plan.Home != null && plan.Home != Home)
             return true;
         if (plan.Kind is HumanActionKind.StockpileDeposit or HumanActionKind.StockpileWithdraw
-            && plan.Target != plan.Group.Stockpile)
+            && !plan.Group.IsStorage(plan.Target))
             return true;
         return plan.Kind switch
         {
@@ -326,7 +328,7 @@ internal sealed partial class HumanAgent
 
     private bool EmergencyStockpileAvailable() => Village is { } group
         && ((Home is { } home && home.Stored.Food > 0 && ResourceOpen(home.Access))
-            || (ResourceOpen(group.Stockpile)
+            || (ResourceOpen(group.NearestStorage(this))
                 && group.Transfers(this, Members(group), HasHungryDependent()).Any(option => option.Transfer == HumanTransfer.WithdrawFood)));
 
     private static int Compare(Plan left, Plan right)
@@ -344,6 +346,7 @@ internal sealed partial class HumanAgent
         public double Score { get; set; } = Score;
         internal Vector2I? Site { get; init; }
         internal HumanVillage Group { get; init; }
+        internal Kinfield.Simulation.LivestockPasture Pasture { get; init; }
         internal HumanVillage.Shelter Home { get; init; }
         internal HumanVillage.Construction Construction { get; init; }
         internal HumanTransfer? Transfer { get; init; }

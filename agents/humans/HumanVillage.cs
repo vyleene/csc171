@@ -30,6 +30,8 @@ internal sealed class HumanVillage(Vector2I stockpile)
     private readonly Dictionary<HumanWork, HumanAgent> _workers = [];
     private readonly Dictionary<HumanAgent, int> _completed = [];
     private readonly Dictionary<HumanAgent, Vector2I> _contributions = [];
+    private readonly Queue<Construction> _inheritedProjects = [];
+    private readonly List<Vector2I> _centers = [stockpile];
     private double _electedAt = double.NegativeInfinity;
 
     internal readonly record struct Demand(double Food, double Materials, double Construction)
@@ -63,12 +65,37 @@ internal sealed class HumanVillage(Vector2I stockpile)
         internal int Tier { get; } = building.Tier + 1;
         internal Vector2I StageCost => Stages == 0 ? profile.Materials - FinalStageCost : FinalStageCost;
         internal Vector2I RemainingCost => Stages == 0 ? profile.Materials : FinalStageCost;
+        internal Vector2I Spent => profile.Materials - RemainingCost;
         private Vector2I FinalStageCost => profile.Materials / RequiredStages;
         internal int Stages { get; set; }
     }
 
     internal Vector2I FoundingSite => stockpile;
     internal Vector2I Stockpile => TownHall is { Complete: true } hall ? hall.Access : FoundingSite;
+    internal List<Vector2I> Depots { get; } = [];
+    internal bool IsStorage(Vector2I tile) => tile == Stockpile || Depots.Contains(tile);
+
+    internal Vector2I NearestStorage(HumanAgent person) => NearestStorage(person.Motion.Position);
+
+    internal Vector2I NearestStorage(Vector2 position)
+    {
+        var closest = Stockpile;
+        foreach (var depot in Depots)
+            if (position.DistanceSquaredTo(HumanMotion.Anchor(depot)) < position.DistanceSquaredTo(HumanMotion.Anchor(closest)))
+                closest = depot;
+        return closest;
+    }
+
+    internal double DistanceToStorage(HumanAgent person) =>
+        person.Motion.Position.DistanceTo(HumanMotion.Anchor(NearestStorage(person)));
+
+    internal int DistanceSquaredToCenter(Vector2I tile)
+    {
+        int distance = int.MaxValue;
+        foreach (var center in _centers)
+            distance = Math.Min(distance, (tile - center).LengthSquared());
+        return distance;
+    }
     internal HumanInventory Shared { get; } = new(Math.Max(12, FoodCapacity), Math.Max(24, WoodCapacity), Math.Max(12, StoneCapacity));
     internal Building TownHall { get; private set; }
     internal List<Shelter> Homes { get; } = [];
@@ -77,11 +104,12 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal Dictionary<Vector2I, (HumanResource Resource, int Priority)> Clearing { get; } = [];
     internal Construction Pending { get; private set; }
     internal int FarmPlotCount { get; set; }
-    internal LivestockPasture Pasture { get; set; }
+    internal List<LivestockPasture> Pastures { get; } = [];
     internal int Beds => Homes.Sum(home => home.Beds);
     internal bool Specialization { get; set; } = true;
     internal bool IndependentFamily { get; set; }
     internal (HumanAgent First, HumanAgent Second)? FoundingCouple { get; set; }
+    internal HashSet<HumanAgent> FoundersAfterMerger { get; } = [];
     internal HumanPriority Priority { get; private set; }
     internal HumanAgent Leader { get; private set; }
     internal double LeaderScore { get; private set; }
@@ -164,9 +192,65 @@ internal sealed class HumanVillage(Vector2I stockpile)
         if (++project.Stages == Construction.RequiredStages)
         {
             project.Building.Tier = project.Tier;
-            Pending = null;
+            Pending = _inheritedProjects.TryDequeue(out var next) ? next : null;
         }
         return true;
+    }
+
+    internal Construction ProjectFor(Shelter home)
+    {
+        if (Pending?.Building == home)
+            return Pending;
+        foreach (var project in _inheritedProjects)
+            if (project.Building == home)
+                return project;
+        return null;
+    }
+
+    internal void Absorb(HumanVillage other, HumanAgent elected, double now)
+    {
+        // Retire the second hall, but keep local access to the combined inventory.
+        _centers.AddRange(other._centers);
+        Depots.Add(other.Stockpile);
+        Depots.AddRange(other.Depots);
+        var refund = Vector2I.Zero;
+        if (other.Pending is { } project)
+        {
+            if (project.Building == other.TownHall)
+            {
+                refund = project.Spent;
+                other.Clearing.Remove(project.Access);
+            }
+            else if (Pending == null)
+                Pending = project;
+            else
+                _inheritedProjects.Enqueue(project);
+        }
+        foreach (var queued in other._inheritedProjects)
+            _inheritedProjects.Enqueue(queued);
+        Shared.CombineStorage(other.Shared, refund.X, refund.Y);
+        Homes.AddRange(other.Homes);
+        Pastures.AddRange(other.Pastures);
+        FarmPlotCount += other.FarmPlotCount;
+        LastBirth = Math.Max(LastBirth, other.LastBirth);
+        foreach (var (tile, request) in other.Clearing)
+            Clearing[tile] = request;
+        foreach (var (member, work) in other._completed)
+            _completed[member] = _completed.GetValueOrDefault(member) + work;
+        foreach (var (member, supplies) in other._contributions)
+            _contributions[member] = _contributions.GetValueOrDefault(member) + supplies;
+
+        // Preserve household commitments without treating every new resident as a founder.
+        FoundersAfterMerger.UnionWith(other.FoundersAfterMerger);
+        if (FoundingCouple is { } first)
+            FoundersAfterMerger.UnionWith([first.First, first.Second]);
+        if (other.FoundingCouple is { } second)
+            FoundersAfterMerger.UnionWith([second.First, second.Second]);
+        IndependentFamily = false;
+        FoundingCouple = null;
+        Leader = elected;
+        _electedAt = now;
+        other.Leader = null;
     }
 
     private static bool CanAfford(HumanInventory inventory, Vector2I cost) =>
@@ -281,7 +365,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
             yield return (HumanTransfer.WithdrawFood, 0.77);
         else if (hunger >= withdrawal && personal.Food == 0 && Shared.Food > 0)
         {
-            double distance = agent.Motion.Position.DistanceTo(HumanMotion.Anchor(Stockpile));
+            double distance = DistanceToStorage(agent);
             yield return (HumanTransfer.WithdrawFood, hunger * Math.Clamp(1.06 - 0.02 * distance, 0.65, 1.06));
         }
         if (hunger >= 0.75)

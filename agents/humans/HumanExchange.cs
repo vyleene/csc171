@@ -89,7 +89,8 @@ internal sealed class HumanExchange
         // Later residents of an independent settlement need not be its founding couple.
         bool Partner((HumanAgent First, HumanAgent Second) pair) =>
             pair.First == person || pair.Second == person;
-        if (village.IndependentFamily && (!specific || village.FoundingCouple is not { } pair || Partner(pair)))
+        if (village.FoundersAfterMerger.Contains(person)
+            || (village.IndependentFamily && (!specific || village.FoundingCouple is not { } pair || Partner(pair))))
             return true;
         if (village.Homes.Any(h => h.Family is { } family && Partner(family))) return true;
         foreach (var child in people)

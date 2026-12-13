@@ -7,9 +7,9 @@ internal sealed class HumanInventory(int foodCapacity = HumanInventory.BaseFood,
 {
     internal const int BaseFood = 8, BaseWood = 8, BaseStone = 3;
     internal bool ExtraLoad => Food > BaseFood || Wood > BaseWood || Stone > BaseStone;
-    internal int FoodCapacity => foodCapacity;
-    internal int WoodCapacity => woodCapacity;
-    internal int StoneCapacity => stoneCapacity;
+    internal int FoodCapacity { get; private set; } = foodCapacity;
+    internal int WoodCapacity { get; private set; } = woodCapacity;
+    internal int StoneCapacity { get; private set; } = stoneCapacity;
     internal int Food { get; private set; }
     internal int Wood { get; set; }
     internal int Stone { get; set; }
@@ -19,6 +19,17 @@ internal sealed class HumanInventory(int foodCapacity = HumanInventory.BaseFood,
     internal bool HasWoodSpace(int amount) => Wood + amount <= WoodCapacity;
     internal bool CanCraft => !HasAxe && Wood >= 2 && Stone >= 3;
     internal const int ChopYield = 4;
+
+    internal void CombineStorage(HumanInventory other, int reclaimedWood, int reclaimedStone)
+    {
+        Food += other.Food;
+        Wood += other.Wood + reclaimedWood;
+        Stone += other.Stone + reclaimedStone;
+        FoodCapacity += other.FoodCapacity;
+        WoodCapacity = Math.Max(Wood, WoodCapacity + other.WoodCapacity);
+        StoneCapacity = Math.Max(Stone, StoneCapacity + other.StoneCapacity);
+        other.Food = other.Wood = other.Stone = 0;
+    }
 
     internal bool Craft()
     {

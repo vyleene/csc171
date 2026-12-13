@@ -248,7 +248,7 @@ internal sealed partial class HumanAgent
             case Kind.StockpileDeposit or Kind.StockpileWithdraw:
                 var group = plan.Group;
                 int members = Members(group);
-                if (plan.Target != group.Stockpile
+                if (!group.IsStorage(plan.Target)
                     || !group.Transfers(this, members, HasHungryDependent()).Any(option => option.Transfer == plan.Transfer))
                     return false;
                 state.InventoryDelta = group.Transfer(Inventory, plan.Transfer.Value, members);
@@ -289,12 +289,12 @@ internal sealed partial class HumanAgent
             case Kind.BuildPasture:
                 return _world.TryBuildPasture(plan.Target, plan.Group, this);
             case Kind.FeedLivestock:
-                if (Inventory.Food <= HumanVillage.FoodReserve || !plan.Group.Pasture.Feed(Inventory))
+                if (Inventory.Food <= HumanVillage.FoodReserve || !plan.Pasture.Feed(Inventory))
                     return false;
                 state.InventoryDelta = -1;
                 return true;
             case Kind.HarvestLivestock:
-                state.InventoryDelta = plan.Group.Pasture.Harvest(Inventory);
+                state.InventoryDelta = plan.Pasture.Harvest(Inventory);
                 return state.InventoryDelta > 0;
             default:
                 return true;
@@ -325,7 +325,7 @@ internal sealed partial class HumanAgent
         if (state.InventoryDelta > 0)
             return state.PhaseTime >= clip ? Status.Success : null;
         bool tame = state.Plan.Kind == Kind.TameLivestock;
-        var pasture = state.Plan.Group?.Pasture;
+        var pasture = state.Plan.Pasture;
         if (state.Elapsed >= 10 || Needs.Fatigue >= Urgent || _world.ResolvePrey(state.Plan.Prey) is not { } target
             || Motion.Position.DistanceSquaredTo(target.Position) > 64)
             return Status.Failure;

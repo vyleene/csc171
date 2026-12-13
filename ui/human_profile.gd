@@ -21,6 +21,7 @@ const SCORE_HINTS := {
 	"Construction": "Practice building structures and pastures.",
 	"Farming": "Practice tilling, planting, watering, weeding and harvesting.",
 	"Husbandry": "Practice taming, feeding and harvesting livestock.",
+	"Diplomacy": "Earned by greeting other villages and negotiating mergers. Helps win leadership votes.",
 }
 
 
@@ -97,6 +98,7 @@ var inspected_index := -1
 
 func _ready() -> void:
 	minimum_size_changed.connect(_center)
+	_info.get_node("Age").mouse_filter = Control.MOUSE_FILTER_PASS
 	_info.get_node("Line/Close").pressed.connect(display.bind({}))
 	for tab: Button in $Contents/Tabs.get_children():
 		tab.pressed.connect(_select_tab.bind(tab.get_index()))
@@ -197,7 +199,9 @@ func _update_vitals(data: Dictionary) -> void:
 	if data.portrait != _portrait_path:
 		_portrait_path = data.portrait
 		$Contents/Header/Portrait.texture = Art.portrait(_portrait_path)
-	_info.get_node("Age").text = "%s / %d yr" % [data.stage, data.age]
+	var age := "%s / %d yr" % [data.stage, data.age]
+	_info.get_node("Age").text = age + (" / Leader" if data.get("is_leader", false) else "")
+	_info.get_node("Age").tooltip_text = "Village leader #%d" % data.leader_id if data.get("leader_id", 0) else ""
 	var action := String(data.action).capitalize()
 	_info.get_node("Action").text = action
 	_info.get_node("Action").tooltip_text = action

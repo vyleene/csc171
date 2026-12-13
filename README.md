@@ -32,40 +32,19 @@ Each generated map owns a [wildlife simulation](./world/entities/WorldAnimals.cs
 
 Robins and songbirds use the same Utility AI and FSM primitives with a separate [perch population](./agents/animals/flying/FlyingAnimalPopulation.cs) and [flight controller](./agents/animals/flying/FlyingAnimalMotion.cs). They share the ground animals' physics clock and [life-history rules](./agents/animals/AnimalLife.cs).
 
-### Ecosystem and lifecycle records
+### Villages and diplomacy
 
-Open **Population** during play for live counts by species. **Arrived** counts founders and manually placed entities; **Born** counts live births and successful hatches. Use **Export lifecycle CSV** to save the current world's full history to the Godot user-data folder. The CSV gives each individual a world-local ID and records species, simulation time, tile, age, sex, parent IDs where applicable, and cause of death. An unhatched egg isn't counted as a living individual. Generating a world starts a new ledger, so export first if you want to keep the previous history.
+Worlds start with four unaffiliated humans. Newborns belong to their parents’ village. Humans placed manually join the nearest reachable village within 12 tiles, with extra walking distance allowed inside the village’s building area. Pairs looking to settle also try to join a village they can both reach. New villages and town halls must stay at least 20 tiles from other villages’ founding sites, stockpiles and planned or completed halls. This gives each village a 10-tile building radius.
 
-Ground wildlife starts in staggered-age breeding pairs, with founder numbers and natural breeding limits based on available habitat. Deer share one limit across does and stags; incubating eggs reserve a space. Predators stop targeting depleted prey populations, foxes can forage when prey is scarce, and lions remain dependent on hunting. Grazed patches regrow at different rates by biome. Birds breed within the limits of their groves, and human founders start near reachable food where possible. Extinction remains possible; the game doesn't automatically reintroduce lost species.
+When adults or elders from two villages greet each other within walking reach, both villages hold a joint election if each has an eligible leader. Each incumbent votes for themselves. Other adults and elders weigh personal trust, local ties, leadership performance and Diplomacy. Ties go to the stronger diplomat, then the higher leadership score, then the lower human ID.
 
-Villagers can fence a pasture and tame nearby cows, sheep, pigs, or chickens. Livestock graze and breed inside the pasture, and villagers can feed them from their surplus. Villagers harvest mature animals for food while keeping at least one mature animal of each sex when available. Livestock harvests are recorded separately from wild hunts.
+The combined village keeps the more advanced town hall. The other site becomes a local stockpile with access to the shared inventory. Both communities retain their homes, fields, pastures and roads. Unfinished housing projects continue in sequence. The human profile identifies leaders, and hovering over a resident’s age shows their leader’s ID.
 
-In matched 30-minute headless runs at 30 ticks/s, surviving species increased from **10 to 18** on `animals-small` (128²), **6 to 17** on `kinfield` (256²), and **8 to 15** on `animals-mainland` (512²). The small map's final population also fell from **346 to 196** despite starting with more founders.
+Villagers look for a hall site with room for a street in front and homes on both sides. On open ground, they favor houses three tiles apart along shared streets, with four tiles between rows. They leave the center lane open when possible and can use side entrances on cramped terrain. After a merger, housing favors the area where more residents need beds, and nearby builders get first chance at the work.
 
-The [recorded lifecycles](./docs/ecosystem-lifecycle.csv) are separate runs at the normal **60 ticks/s**, with one row per event. IDs are unique within each seed/size run.
+Farmers prefer starting fields five to seven tiles from the nearest hall or stockpile. Pastures favor the outskirts, with a path to the south gate when the terrain allows.
 
-| Seed | Map | Species alive / introduced | Individuals alive | Births and hatches | Deaths |
-|---|---:|---:|---:|---:|---:|
-| `animals-small` | 128² | 18 / 18 | 206 | 437 | 331 |
-| `kinfield` | 256² | 18 / 18 | 278 | 461 | 289 |
-| `animals-mainland` | 512² | 16 / 16 | 313 | 519 | 306 |
-
-In a longer 60-minute `kinfield` run, 14 of 18 introduced species remained. Black bears, lions, snow foxes, and humans died out in that run, so the 30-minute survival results do not imply a permanent equilibrium.
-
-To replay a run and check the ledger against the live agents:
-
-```sh
-dotnet build
-godot --headless res://tests/EcosystemCheck.tscn -- seed=kinfield size=256 seconds=1800 hz=60 csv=ecosystem.csv
-```
-
-For the [population experiments](./tests/fixtures/population-non-ga-v4/README.md), add `diagnostics=population.json verify=true`. This records profiles, family decisions, construction and moves, then runs the same world again without the observer to check for divergence. The [population plan](./docs/human-population-and-reproduction-plan.md) compares founder counts, housing and family rules. Use `families=meetings` for the [coordinated visit experiment](./tests/fixtures/population-non-ga-v4-meetings/README.md). Gameplay retains `families=exchange`.
-
-To compare [three nearby groups of four founders](./tests/fixtures/population-non-ga-v4-groups/README.md) with one compact start, use `families=meetings founders=12` and choose `layout=groups` or `layout=compact`. These headless options leave the gameplay defaults unchanged.
-
-For the [village travel experiment](./tests/fixtures/population-non-ga-v4-routes/README.md), keep the same twelve founders and layout and switch to `families=routes`. This tests nearer meeting sites and departure timing. Diagnostic JSON includes each traveler's activity, needs and route length, plus adult locations at three checkpoints.
-
-Worlds start with four humans. Settlements can build ahead when a potential family has fewer than three spare beds and the village has enough supplies. Births require three open tiles and at least one spare bed in completed housing. One spare bed permits a single child. Two permit singles and twins in a 5:4 ratio. With three or more, the chances are 50% singles, 40% twins and 10% triplets.
+Settlements can build ahead when a potential family has fewer than three spare beds and the village has enough supplies. Births require three open tiles and at least one spare bed in completed housing. One spare bed permits a single child. Two permit singles and twins in a 5:4 ratio. With three or more, the chances are 50% singles, 40% twins and 10% triplets.
 
 Adults can return to a meeting place during leisure time. A second greeting must happen in a separate encounter. Direct relatives, siblings, aunts or uncles with nieces or nephews, and first cousins cannot form a reproductive pair. An isolated adult can visit another village and move after meeting a compatible resident if food and housing are available. Dependent care and existing households take priority.
 
@@ -73,15 +52,9 @@ Adults can return to a meeting place during leisure time. A second greeting must
 
 Each live species has its own file in [world/entities/profiles](./world/entities/profiles). Edit the species’ display name, preferred habitats, adult and juvenile size, or overrides for movement, needs, and lifecycle. Predators such as the [lion](./world/entities/profiles/LionProfile.cs) also declare which species they hunt and their hunt settings. Shared defaults and units are in [EntityProfile.cs](./world/entities/profiles/EntityProfile.cs): durations are in seconds, speeds in tiles per second, and art heights are relative to one tile. Rebuild and regenerate the world to apply changes. Preferred habitat controls spawning, ordinary roaming, and breeding; it does not make blocked terrain walkable.
 
-### Crop care
-
-Adult villagers who volunteer for food work can water growing wheat and pull weeds. Watering advances maturity by up to four seconds. Weeding increases the harvest from two to three portions. Each bonus applies once per planting. Unattended wheat still ripens after 18 seconds. Farmers prefer planting and filling out the first four plots before tending crops when there is room to expand.
-
-![Watering and weeding animations](./docs/farm-work.gif)
-
 ### Named traits and attributes
 
-With no placement tool selected, **right-click a human** to see their population ID, maximum HP, named traits, twelve attributes and five learned skills. Hover over a name for its effect. Skill scores refresh every half second while the panel is open. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
+With no placement tool selected, **right-click a human** to see their population ID, maximum HP, named traits, twelve attributes and six learned skills. Hover over a name for its effect. Skill scores refresh every half second while the panel is open. Press **Esc** or right-click empty terrain to close the panel. When placing entities, right-click first cancels placement.
 
 Founders, placed humans and newborns each roll their own [attributes](./agents/humans/HumanAttributes.cs) from a separate seeded random stream. Scores range from 0 to 100, centered on 50 with a standard deviation near 15. Parents pass down no scores. The current system uses no genetic algorithm.
 
@@ -137,7 +110,7 @@ Founders keep their original profile sequence. Manual placements and newborns dr
 
 ### Learned skills
 
-[Skills](./agents/humans/HumanSkills.cs) start at zero for every human, including newborns. Completing a relevant action earns 2–4 points according to Intelligence and Diligence. A neutral learner earns 3 points. Partial points accumulate. Each skill caps at 100, giving up to 15% faster work in that field. Travel, emergency decisions and pursuit timing stay independent of skill.
+[Skills](./agents/humans/HumanSkills.cs) start at zero for every human, including newborns. Completing a relevant action earns 2–4 points according to Intelligence and Diligence. A neutral learner earns 3 points. Partial points accumulate. Each skill caps at 100. Work skills give up to 15% faster work in that field. Diplomacy increases support in joint elections. Travel, emergency decisions and pursuit timing stay independent of skill.
 
 | Skill | Practice |
 | --- | --- |
@@ -146,31 +119,11 @@ Founders keep their original profile sequence. Manual placements and newborns dr
 | Farming | Till, plant, water, weed or harvest |
 | Construction | Build structures or pastures |
 | Husbandry | Tame, feed or harvest livestock |
+| Diplomacy | Greet someone from another village or negotiate a merger as a leader |
 
 Work speed bonuses from attributes, traits and skills multiply. A human with Beast Friend and 100 Husbandry handles livestock at 1.25 × 1.15 = 1.4375 times the base rate. Taming gets this bonus once the handler reaches the animal. Farmers also account for their work speed when deciding whether they can water or weed before a crop ripens.
 
 Base attributes adjust eligible task scores by at most 25%. Named traits can further modify discretionary decisions. A fed, rested guardian gives an eligible hungry dependent without food priority over voluntary sharing and optional work. Emergency food and escape rules still apply.
-
-After building, run `godot --headless res://tests/HumanSimulationCheck.tscn` to check human behavior. The [trait checks](./tests/HumanTraitChecks.cs) sample 131,072 seeded humans, report the distribution of trait counts, and test effects in controlled scenarios.
-
-### Human simulation stress test
-
-From the project directory, build the C# assembly and run the headless test scene:
-
-```sh
-dotnet build
-godot --headless res://tests/HumanStressCheck.tscn
-```
-
-The test spawns 300 and 600 humans on the same seeded map. After warmup, it reports mean and 95th-percentile human simulation tick time, managed allocations, and a final-state fingerprint. Wildlife advances between measurements; rendering and world generation are not timed.
-
-To measure the CPU cost of preparing human render state and updating sprites separately, run:
-
-```sh
-godot --headless res://tests/HumanStressCheck.tscn -- --render
-```
-
-This mode runs the production sprite renderer and checks the sprite count, positions, facing, and animation frames. It does not measure GPU drawing or frame rate.
 
 ## Planned development
 

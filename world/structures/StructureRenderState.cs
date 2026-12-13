@@ -32,8 +32,10 @@ internal static class StructureRenderState
                 sites.Add(village.FoundingSite, -1);
             if (village.TownHall is { } hall)
                 sites.Add(hall.Access, 9 + BuildingTexture(hall, village.Pending));
+            foreach (var depot in village.Depots)
+                sites.Add(depot, -1);
             foreach (var home in village.Homes)
-                sites.Add(home.Access, BuildingTexture(home, village.Pending));
+                sites.Add(home.Access, BuildingTexture(home, village.ProjectFor(home)));
         }
         return sites;
     }

@@ -58,6 +58,8 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal HumanFarms Farms { get; } = new();
     internal IEnumerable<HumanVillage> Villages => _groups.Villages;
     internal VillageLayout Layout => _groups.Layout;
+    internal HumanVillage VillageForPlacement(HumanAgent person) => _groups.VillageForPlacement(person);
+    internal void MeetVillage(HumanAgent first, HumanAgent second) => _groups.Meet(first, second);
 
     internal bool IsVillageSite(Vector2I cell) => _groups.IsVillageSite(cell);
     internal bool IsFarmSite(Vector2I cell) => Farms.Plots.ContainsKey(cell);
@@ -66,7 +68,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
 
     internal bool CanBuildPasture(Vector2I center, HumanVillage village, HumanAgent actor)
     {
-        if (village.Pasture != null || PastureSiteOpen == null || AdoptPrey == null)
+        if (village.Pastures.Count > 0 || PastureSiteOpen == null || AdoptPrey == null)
             return false;
         int elevation = FarmElevation(center);
         var bounds = LivestockPasture.AreaAt(center);
@@ -85,12 +87,15 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     {
         if (!CanBuildPasture(center, village, actor))
             return false;
-        var pasture = village.Pasture = new(center);
+        var pasture = new LivestockPasture(center);
+        village.Pastures.Add(pasture);
         _pastures.Add(pasture);
         var bounds = pasture.Bounds;
         for (int y = bounds.Position.Y; y < bounds.End.Y; y++)
             for (int x = bounds.Position.X; x < bounds.End.X; x++)
                 _pastureTiles.Add(new(x, y));
+        // Route after reserving the enclosure so the trail cannot cross the herd.
+        Layout.ConnectPasture(this, village, new(center.X, bounds.End.Y));
         return true;
     }
     internal bool CanTill(Vector2I cell, HumanVillage village, HumanAgent actor)
@@ -100,7 +105,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
 
     private bool AgriculturalGroundOpen(Vector2I cell, HumanVillage village, Func<Vector2I, bool> groundOpen)
     {
-        int distance = (cell - village.FoundingSite).LengthSquared();
+        int distance = village.DistanceSquaredToCenter(cell);
         return distance is >= 9 and <= VillageLayout.Radius * VillageLayout.Radius
             && !IsVillageSite(cell) && !IsAgriculturalSite(cell) && !Layout.IsRoad(cell)
             && groundOpen?.Invoke(cell) == true

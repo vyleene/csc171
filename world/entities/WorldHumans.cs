@@ -211,6 +211,8 @@ public sealed partial class WorldHumans : RefCounted
             ["portrait"] = idle["path"],
             ["stage"] = stage.ToString(),
             ["age"] = (int)(human.Life.Age / HumanLife.SecondsPerYear),
+            ["is_leader"] = human.Village?.Leader == human,
+            ["leader_id"] = human.Village?.Leader?.PopulationId ?? 0,
             ["action"] = (human.Action ?? Kind.Idle).ToString(),
             ["hp"] = human.Needs.HP.Current,
             ["satiety"] = 1 - human.Needs.Hunger,

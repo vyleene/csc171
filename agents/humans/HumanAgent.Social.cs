@@ -233,6 +233,9 @@ internal sealed partial class HumanAgent
                 continue;
             Greet(other, bond, childhood);
             other.Greet(this, reciprocal, childhood);
+            if (Village != null && other.Village != null && Village != other.Village
+                && stage != HumanStage.Child && other.Life.Stage != HumanStage.Child)
+                _world.MeetVillage(this, other);
         }
         _socialScan = nextScan;
     }

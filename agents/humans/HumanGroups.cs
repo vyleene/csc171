@@ -8,10 +8,12 @@ namespace Kinfield.People;
 
 internal sealed class HumanGroups
 {
+    private const int JoinRange = 12;
     private readonly Dictionary<HumanAgent, double> _lastNearStockpile = [];
     private readonly Dictionary<Vector2I, HumanVillage> _sites = [];
     private readonly HashSet<Vector2I> _buildingSites = [];
     private readonly List<HumanAgent> _neighbors = [];
+    private readonly List<(HumanAgent First, HumanAgent Second)> _meetings = [];
     private double _nextScan;
     private readonly HumanExchange _exchange = new();
 
@@ -20,12 +22,34 @@ internal sealed class HumanGroups
     internal bool IsVillageSite(Vector2I cell) => _buildingSites.Contains(cell)
         || (_sites.TryGetValue(cell, out var village) && village.Stockpile == cell);
 
+    internal HumanVillage VillageForPlacement(HumanAgent person) => Villages
+        .Where(village => CanJoin(person, village)).MinBy(village => village.DistanceToStorage(person));
+
+    internal void Meet(HumanAgent first, HumanAgent second)
+    {
+        // Social scans also see people across cliffs. Only a walkable encounter
+        // between two actual settlements starts negotiations.
+        if (_sites.GetValueOrDefault(first.Village.FoundingSite) != first.Village
+            || _sites.GetValueOrDefault(second.Village.FoundingSite) != second.Village
+            || !first.Motion.Search(avoidDanger: false).Within(6).Contains(second.Motion.Tile))
+            return;
+        first.Skills.Practice(HumanSkill.Diplomacy, first.Attributes);
+        second.Skills.Practice(HumanSkill.Diplomacy, second.Attributes);
+        _meetings.Add((first, second));
+    }
+
     internal void Advance(HumanEnvironment world, HumanFamilies families, double now)
     {
         if (now < _nextScan)
             return;
         _nextScan = now + 0.5;
         var humans = world.Humans.Where(human => human.Death == HumanDeath.None).ToArray();
+        // Finish all social scans before changing memberships, visits or building ownership.
+        foreach (var (first, second) in _meetings)
+            if (first.Death == HumanDeath.None && second.Death == HumanDeath.None
+                && first.Village is { } a && second.Village is { } b && a != b)
+                TryMerge(world, humans, a, b, now);
+        _meetings.Clear();
         bool exchange = families.ExchangeEnabled;
         if (exchange)
             _exchange.Advance(world, humans, now);
@@ -35,7 +59,7 @@ internal sealed class HumanGroups
                 continue;
             if (human.Village is { } own)
             {
-                if (DistanceToStockpile(human, own) <= 24 || !_lastNearStockpile.ContainsKey(human))
+                if (own.DistanceToStorage(human) <= 24 || !_lastNearStockpile.ContainsKey(human))
                     _lastNearStockpile[human] = now;
                 if (now - _lastNearStockpile[human] >= 45 && (!exchange || !HumanExchange.HasHousehold(human, humans)))
                 {
@@ -48,13 +72,13 @@ internal sealed class HumanGroups
                 continue;
             if (human.Life.SeekingFamily && human.Life.Stage == HumanStage.Adult)
             {
-                world.FindNearby(human.Motion.Position, 12, _neighbors);
+                world.FindNearby(human.Motion.Position, JoinRange, _neighbors);
                 var partner = _neighbors.Where(other => other.Life.Stage == HumanStage.Adult && CanAssociate(other)
                     && other.GuestVisit == null && other.NextExchange <= now
                     && (!exchange || (!HumanExchange.HasHousehold(human, humans) && !HumanExchange.HasHousehold(other, humans)))
                     && families.CanStartFamily(human, other))
                     .MinBy(other => Distance(human, other));
-                if (partner != null && TryFound(world, humans, human, partner, independent: true))
+                if (partner != null && TrySettle(world, humans, human, partner, independent: true))
                 {
                     human.Life.SeekingFamily = partner.Life.SeekingFamily = false;
                     continue;
@@ -64,6 +88,71 @@ internal sealed class HumanGroups
         }
         if (world.BuildingSiteOpen != null)
             PlanConstruction(world, humans);
+    }
+
+    private void TryMerge(HumanEnvironment world, HumanAgent[] humans, HumanVillage a, HumanVillage b, double now)
+    {
+        var left = humans.Where(h => h.Village == a).ToArray();
+        var right = humans.Where(h => h.Village == b).ToArray();
+        a.UpdatePriority(left, now);
+        b.UpdatePriority(right, now);
+        if (a.Leader is not { } first || b.Leader is not { } second)
+            return;
+        HumanAgent[] residents = [.. left, .. right];
+        var elected = ElectLeader(a, b, residents);
+        first.Skills.Practice(HumanSkill.Diplomacy, first.Attributes);
+        second.Skills.Practice(HumanSkill.Diplomacy, second.Attributes);
+
+        // Keep the most developed hall regardless of which candidate wins.
+        int HallRank(HumanVillage village) => village.TownHall?.Tier ?? -1;
+        if (HallRank(b) > HallRank(a) || (HallRank(b) == HallRank(a) && elected == second))
+            (a, b) = (b, a);
+        _sites.Remove(b.FoundingSite);
+        if (b.TownHall is { Complete: false } unfinished)
+            _buildingSites.Remove(unfinished.Access);
+        _buildingSites.Add(b.Stockpile);
+        a.Absorb(b, elected, now);
+        Layout.Merge(world, b, a);
+        foreach (var member in residents)
+        {
+            var home = member.Home;
+            member.Village = a;
+            member.Home = home;
+            _lastNearStockpile[member] = now;
+        }
+        a.UpdatePriority(residents, now);
+        world.RecordFamilyEvent?.Invoke("Merger", elected, elected == first ? second : first);
+    }
+
+    private static HumanAgent ElectLeader(HumanVillage a, HumanVillage b, HumanAgent[] residents)
+    {
+        // The two incumbents each vote for themselves. Other adults and elders
+        // weigh personal trust, local ties, leadership performance and diplomacy.
+        int margin = 0;
+        foreach (var voter in residents)
+        {
+            if (voter.Life.Stage == HumanStage.Child)
+                continue;
+            if (voter == a.Leader || voter == b.Leader)
+            {
+                margin += voter == a.Leader ? 1 : -1;
+                continue;
+            }
+            int vote = Support(voter, a).CompareTo(Support(voter, b));
+            margin += vote != 0 ? vote : voter.Village == a ? 1 : -1;
+        }
+        if (margin != 0)
+            return margin > 0 ? a.Leader : b.Leader;
+        int skill = a.Leader.Skills[HumanSkill.Diplomacy].CompareTo(b.Leader.Skills[HumanSkill.Diplomacy]);
+        if (skill != 0)
+            return skill > 0 ? a.Leader : b.Leader;
+        if (a.LeaderScore != b.LeaderScore)
+            return a.LeaderScore > b.LeaderScore ? a.Leader : b.Leader;
+        return a.Leader.Id < b.Leader.Id ? a.Leader : b.Leader;
+
+        static double Support(HumanAgent voter, HumanVillage village) =>
+            voter.AffinityWith(village.Leader) + (voter.Village == village ? 0.1 : 0)
+            + 0.5 * village.LeaderScore + 0.005 * village.Leader.Skills[HumanSkill.Diplomacy];
     }
 
     private void PlanConstruction(HumanEnvironment world, HumanAgent[] humans)
@@ -102,7 +191,7 @@ internal sealed class HumanGroups
             if (lot.ClearTree)
                 village.Clearing.Add(lot.Access, (HumanResource.Tree, 2));
             if (!needsTownHall)
-                Layout.Connect(village, routes, lot.RoadEnd, clearedLot: lot.ClearTree ? lot.Access : null);
+                Layout.Connect(village, routes, lot.RoadEnd, lot.Access);
         }
     }
 
@@ -138,44 +227,60 @@ internal sealed class HumanGroups
             return;
         }
         if (current == null && founder != null)
-            TryFound(world, humans, human, founder, independent: false);
+            TrySettle(world, humans, human, founder, independent: false);
     }
 
-    private bool TryFound(HumanEnvironment world, HumanAgent[] members, HumanAgent first, HumanAgent second, bool independent)
+    private bool TrySettle(HumanEnvironment world, HumanAgent[] members, HumanAgent first, HumanAgent second, bool independent)
     {
-        var companion = second.Motion.Search().Within(12).ToArray().ToHashSet();
+        // A pair can join together without meeting a resident. Don't transfer existing
+        // residents between villages or replace an occupied village's founding couple.
+        var group = Villages.Where(village => (first.Village == null || first.Village == village)
+            && (second.Village == null || second.Village == village)
+            && CanJoin(first, village) && CanJoin(second, village))
+            .MinBy(village => village.DistanceToStorage(first) + village.DistanceToStorage(second));
+        if (group == null)
+        {
+            if (FindFoundingSite(world, first, second) is not { } site)
+                return false;
+            group = new HumanVillage(site);
+            _sites.Add(site, group);
+        }
+        else if (members.Any(member => member.Village == group))
+        {
+            first.Village = second.Village = group;
+            return true;
+        }
+
+        // New or abandoned settlement.
+        group.IndependentFamily = independent;
+        group.FoundingCouple = independent ? (first, second) : null;
+        first.Village = second.Village = group;
+        _lastNearStockpile.Remove(first);
+        _lastNearStockpile.Remove(second);
+        world.RecordFamilyEvent?.Invoke(independent ? "Independent" : "Settlement", first, second);
+        return true;
+    }
+
+    private Vector2I? FindFoundingSite(HumanEnvironment world, HumanAgent first, HumanAgent second)
+    {
+        var companion = second.Motion.Search().Within(JoinRange).ToArray().ToHashSet();
         var middle = first.Motion.Position.Lerp(second.Motion.Position, 0.5f);
-        var usedSites = members.Where(member => member.Village != null)
-            .Select(member => member.Village.Stockpile).ToHashSet();
         Vector2I? best = null;
         double bestCost = double.PositiveInfinity;
         foreach (var cell in first.Motion.Search().Within(4)[1..])
         {
             if (!companion.Contains(cell) || world.HasTraffic(cell, first) || cell == first.Motion.Tile
-                || usedSites.Contains(cell) || _buildingSites.Contains(cell) || Layout.IsRoad(cell)
-                || (_sites.TryGetValue(cell, out var former) && former.Stockpile != cell)
+                || _buildingSites.Contains(cell) || Layout.IsRoad(cell) || !VillageLayout.HasRoomForHub(cell, Villages)
                 || world.IsAgriculturalSite(cell) || VillageLayout.HasNeighbor(cell, world.IsAgriculturalSite) || !world.SiteOpen(cell, null)
                 || !world.StockpileSiteOpen(cell))
                 continue;
-            double cost = _sites.ContainsKey(cell) ? -1
-                : HumanMotion.Anchor(cell).DistanceTo(middle) + SupplyCost(world, first, cell);
+            double cost = HumanMotion.Anchor(cell).DistanceTo(middle) + SupplyCost(world, first, cell);
             if (cost >= bestCost)
                 continue;
             best = cell;
             bestCost = cost;
         }
-        if (best is not { } site)
-            return false;
-        if (!_sites.TryGetValue(site, out var group))
-            group = new HumanVillage(site);
-        group.IndependentFamily = independent;
-        if (world.Families.CoordinateVisits)
-            group.FoundingCouple = independent ? (first, second) : null;
-        _sites[site] = first.Village = second.Village = group;
-        _lastNearStockpile.Remove(first);
-        _lastNearStockpile.Remove(second);
-        world.RecordFamilyEvent?.Invoke(independent ? "Independent" : "Settlement", first, second);
-        return true;
+        return best;
     }
 
     private static double SupplyCost(HumanEnvironment world, HumanAgent human, Vector2I site)
@@ -196,10 +301,25 @@ internal sealed class HumanGroups
     }
 
     private static bool CanAssociate(HumanAgent human) => !human.HasThreat && human.Needs.Fatigue < 0.8;
-    private static bool CanJoin(HumanAgent human, HumanVillage group) => DistanceToStockpile(human, group) <= 12
-        && human.Motion.Search().Within(12).Contains(group.Stockpile);
-    private static double DistanceToStockpile(HumanAgent human, HumanVillage group) =>
-        human.Motion.Position.DistanceTo(HumanMotion.Anchor(group.Stockpile));
+    private static bool CanJoin(HumanAgent human, HumanVillage group)
+    {
+        // A hall can be built on the opposite edge of the original settlement.
+        // Allow a longer walk for a person already inside its building radius.
+        int range = JoinRange;
+        if (group.DistanceToStorage(human) > JoinRange)
+        {
+            if (group.DistanceSquaredToCenter(human.Motion.Tile) > VillageLayout.Radius * VillageLayout.Radius)
+                return false;
+            range = 2 * VillageLayout.Radius;
+        }
+        var reachable = human.Motion.Search().Within(range);
+        if (reachable.Contains(group.Stockpile))
+            return true;
+        foreach (var depot in group.Depots)
+            if (reachable.Contains(depot))
+                return true;
+        return false;
+    }
     private static double Distance(HumanAgent first, HumanAgent second) =>
         first.Motion.Position.DistanceTo(second.Motion.Position);
 }

@@ -79,11 +79,11 @@ internal sealed partial class HumanAgent
                 if (humans[i] is { Death: HumanDeath.None } other && other.Village == group)
                     _neighbors.Add(other);
             members = _neighbors.Count;
-            group.UpdatePriority(CollectionsMarshal.AsSpan(_neighbors), Memory.Now);
+            group.UpdatePriority(CollectionsMarshal.AsSpan(_neighbors), _world.Time);
         }
         bool work = group is { Specialization: true } && Life.Stage == HumanStage.Adult
             && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt
-            && Motion.Position.DistanceTo(HumanMotion.Anchor(group.Stockpile)) <= group.WorkRadius;
+            && group.DistanceToStorage(this) <= group.WorkRadius;
         var demand = work ? group.WorkDemand(members) : default;
         bool volunteerFood = work && demand.Food > 0 && group.WorkOpen(HumanWork.Food)
             && Inventory.HasFoodSpace && Inventory.Food <= HumanVillage.FoodReserve;
@@ -444,14 +444,15 @@ internal sealed partial class HumanAgent
         HumanVillage group, int members)
     {
         bool caring = HasHungryDependent();
-        if (ResourceOpen(group.Stockpile))
+        var storage = group.NearestStorage(this);
+        if (ResourceOpen(storage))
         {
             foreach (var (transfer, score) in group.Transfers(this, members, caring))
             {
                 bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood;
-                options.Add(new(withdraw ? Kind.StockpileWithdraw : Kind.StockpileDeposit, group.Stockpile, score, 16.0 / 12)
+                options.Add(new(withdraw ? Kind.StockpileWithdraw : Kind.StockpileDeposit, storage, score, 16.0 / 12)
                 {
-                    Transfer = transfer, Group = group, Site = group.Stockpile,
+                    Transfer = transfer, Group = group, Site = storage,
                 });
             }
         }
@@ -461,12 +462,29 @@ internal sealed partial class HumanAgent
             options.Add(clearing);
         else if (group.Pending is { } pending && !group.Clearing.ContainsKey(pending.Access)
             && group.CanAffordStage && ResourceOpen(pending.Access)
-            && Life.Stage == HumanStage.Adult && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
+            && Life.Stage == HumanStage.Adult && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt
+            && !LocalBuilderAvailable(group, pending.Access))
             options.Add(new(Kind.BuildStructure, pending.Access, 0.65, 1 + pending.Tier)
             {
                 Group = group, Construction = pending, Site = pending.Access,
             });
         AddHome(options, search, group, members, caring);
+    }
+
+    private bool LocalBuilderAvailable(HumanVillage group, Vector2I site)
+    {
+        // Avoid reserving a whole project for a cross-village walk. A distant
+        // worker can still take over if nobody nearby can leave for the site.
+        const int range = 12;
+        if (group.Depots.Count == 0 || (Motion.Tile - site).LengthSquared() <= range * range)
+            return false;
+        foreach (var other in _world.Humans)
+            if (other.Village == group && other.Death == HumanDeath.None && other.Life.Stage == HumanStage.Adult
+                && other.CanDepart && !other.HasThreat && other.Needs.Hunger < GatherAt && other.Needs.Fatigue < RestAt
+                && (other.Motion.Tile - site).LengthSquared() <= range * range
+                && other.Motion.Search().Within(range).Contains(site))
+                return true;
+        return false;
     }
 
     private void AddHome(List<Plan> options, HumanReachability search, HumanVillage group, int members, bool caring)

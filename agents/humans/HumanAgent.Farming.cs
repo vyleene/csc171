@@ -81,7 +81,7 @@ internal sealed partial class HumanAgent
                 continue;
             // Prefer an open 2x2 patch beyond the village center, not a narrow
             // strip near the farmer. Fall back when the terrain leaves no square.
-            double cost = Math.Abs(tile.DistanceTo(village.Stockpile) - 5) * 0.5
+            double cost = VillageLayout.AgricultureCost(village, tile, pasture: false)
                 + Motion.Tile.DistanceTo(tile) * 0.35 - SeedRoom(tile) * 1.4;
             if (cost >= bestCost)
                 continue;
