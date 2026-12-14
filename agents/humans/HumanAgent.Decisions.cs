@@ -538,7 +538,7 @@ internal sealed partial class HumanAgent
     {
         // Prefer a local worker over a cross-village walk. Among locals, give
         // a ready builder first chance at the single project site.
-        const int range = 12;
+        const int range = HumanVillage.LocalBuildRange;
         bool distant = group.Depots.Count > 0 && (Motion.Tile - site).LengthSquared() > range * range;
         bool deferToBuilder = Job != null && Job != HumanWork.Construction && group.Specialization
             && group.Jobs.Assigned(HumanWork.Construction) > 0;

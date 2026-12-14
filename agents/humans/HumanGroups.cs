@@ -181,10 +181,15 @@ internal sealed class HumanGroups
         {
             var village = residents.Key;
             Layout.EnsureHub(world, village);
+            if (world.LocalHousing)
+                village.ScheduleHomes(world);
             if (village.Pending != null)
                 continue;
             int count = residents.Count();
-            bool forFamily = !world.LegacyHousing && village.CanExpandForFamily(count)
+            // Once residents have beds, let a reserve project create demand for
+            // missing materials instead of waiting for an accidental surplus.
+            bool requestMaterials = world.LocalHousing && village.Beds > count;
+            bool forFamily = !world.LegacyHousing && village.CanExpandForFamily(count, requestMaterials)
                 && residents.Any(h => h.Female && h.Life.Stage == HumanStage.Adult)
                 && residents.Any(h => !h.Female && h.Life.Stage == HumanStage.Adult);
             if (!forFamily && village.PlanUpgrade())
@@ -194,7 +199,7 @@ internal sealed class HumanGroups
             // for existing residents who do not have a completed bed.
             if (!needsTownHall && !village.CanExpandAtOccupancy(count, world.HousingReserve))
                 continue;
-            if (needsTownHall ? !village.CanPlanTownHall : !village.CanPlanShelter(count, forFamily))
+            if (needsTownHall ? !village.CanPlanTownHall : !village.CanPlanShelter(count, forFamily, requestMaterials))
                 continue;
             var adult = residents.FirstOrDefault(human => human.Life.Stage == HumanStage.Adult
                 && CanJoin(human, village));
@@ -208,7 +213,8 @@ internal sealed class HumanGroups
                     village.PlanUpgrade();
                 continue;
             }
-            bool planned = needsTownHall ? village.PlanTownHall(lot.Access) : village.PlanShelter(lot.Access, count, forFamily);
+            bool planned = needsTownHall ? village.PlanTownHall(lot.Access)
+                : village.PlanShelter(lot.Access, count, forFamily, requestMaterials);
             if (!planned)
                 continue;
             _buildingSites.Add(lot.Access);

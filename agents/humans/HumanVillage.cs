@@ -32,6 +32,12 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
     private readonly Dictionary<HumanAgent, int> _completed = [];
     private readonly Dictionary<HumanAgent, Vector2I> _contributions = [];
     private readonly Queue<Construction> _inheritedProjects = [];
+    private readonly List<Construction> _deferredHomes = [];
+    internal const int LocalBuildRange = 12;
+    private const int FailedBuildLimit = 3;
+    private const double StallSeconds = 60;
+    private const double RetrySeconds = 30;
+    private const double BuilderCheckSeconds = 3;
     private readonly List<Vector2I> _centers = [stockpile];
     private double _electedAt = double.NegativeInfinity;
     private double? _nextLeadershipPractice;
@@ -73,6 +79,9 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         internal Vector2I Spent => profile.Materials - RemainingCost;
         private Vector2I FinalStageCost => profile.Materials / RequiredStages;
         internal int Stages { get; set; }
+        internal int FailedAttempts { get; set; }
+        internal double? WaitingSince { get; set; }
+        internal double RetryAfter { get; set; }
     }
 
     internal Vector2I FoundingSite => stockpile;
@@ -144,8 +153,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         return true;
     }
 
-    // Extra capacity can take priority over an upgrade only with supplies on hand.
-    // Essential projects still create demand so workers will gather missing materials.
+    // Keep a meal in reserve when expanding ahead of occupancy.
     private bool HasExpansionFood(int residents) =>
         Shared.Food >= Math.Min(Shared.FoodCapacity, residents + FoodReserve);
 
@@ -156,19 +164,20 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         || (policy == ExpansionReserve.BaseCapacity && residents < FoodCapacity)
         || residents != Beds || HasExpansionFood(residents);
 
-    internal bool CanExpandForFamily(int residents) => Pending == null && TownHall is { Complete: true }
+    internal bool CanExpandForFamily(int residents, bool requestMaterials = false) =>
+        Pending == null && TownHall is { Complete: true }
         && residents >= 2 && Beds - residents < HumanFamilies.MaxBirthSize
         && HasExpansionFood(residents)
-        && CanAfford(Shared, ConstructionProfiles.Houses[0].Materials);
+        && (requestMaterials || CanAfford(Shared, ConstructionProfiles.Houses[0].Materials));
 
-    internal bool CanPlanShelter(int residents, bool forFamily = false) => forFamily
-        ? CanExpandForFamily(residents)
+    internal bool CanPlanShelter(int residents, bool forFamily = false, bool requestMaterials = false) => forFamily
+        ? CanExpandForFamily(residents, requestMaterials)
         : TownHall is { Complete: true } && Pending == null && residents > 0
             && (Homes.Count == 0 || residents >= Beds || Homes.Count < (NextHall?.RequiredHouses ?? 0));
 
-    internal bool PlanShelter(Vector2I access, int residents, bool forFamily = false)
+    internal bool PlanShelter(Vector2I access, int residents, bool forFamily = false, bool requestMaterials = false)
     {
-        if (!CanPlanShelter(residents, forFamily) || access == TownHall.Access
+        if (!CanPlanShelter(residents, forFamily, requestMaterials) || access == TownHall.Access
             || Homes.Any(home => home.Access == access))
             return false;
         var home = new Shelter(access);
@@ -183,7 +192,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
             return false;
 
         // Use an unlocked house upgrade before funding the next hall tier.
-        var home = Homes.FirstOrDefault(home => home.Tier < TownHall.Tier);
+        var home = Homes.FirstOrDefault(home => home.Tier < TownHall.Tier && ProjectFor(home) == null);
         if (home != null)
             Pending = new(home, ConstructionProfiles.Houses[home.Tier]);
         else if (NextHall is { } profile && MeetsHallRequirements(profile))
@@ -203,6 +212,8 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
             return false;
         Shared.Wood -= project.StageCost.X;
         Shared.Stone -= project.StageCost.Y;
+        project.FailedAttempts = 0;
+        project.WaitingSince = null;
         if (++project.Stages == Construction.RequiredStages)
         {
             project.Building.Tier = project.Tier;
@@ -218,7 +229,62 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         foreach (var project in _inheritedProjects)
             if (project.Building == home)
                 return project;
+        foreach (var project in _deferredHomes)
+            if (project.Building == home)
+                return project;
         return null;
+    }
+
+    // Preserve the lot and paid construction stages. A blocked house must not
+    // monopolize the village's work queue while another neighborhood can build.
+    internal void ScheduleHomes(HumanEnvironment world)
+    {
+        if (Pending is { Building: Shelter } active)
+        {
+            if (CanAffordStage)
+                active.WaitingSince ??= world.Time;
+            else
+                active.WaitingSince = null;
+            if ((active.FailedAttempts >= FailedBuildLimit || world.Time - active.WaitingSince >= StallSeconds)
+                && world.SiteOpen(active.Access, null))
+            {
+                active.FailedAttempts = 0;
+                active.WaitingSince = null;
+                active.RetryAfter = world.Time + RetrySeconds;
+                _deferredHomes.Add(active);
+                Pending = _inheritedProjects.TryDequeue(out var next) ? next : null;
+            }
+        }
+        if (Pending != null) return;
+        for (int i = 0; i < _deferredHomes.Count; i++)
+        {
+            var project = _deferredHomes[i];
+            if (world.Time < project.RetryAfter) continue;
+            if (!HasLocalBuilder(world, project.Access, Clearing.ContainsKey(project.Access)))
+            {
+                project.RetryAfter = world.Time + BuilderCheckSeconds;
+                continue;
+            }
+            Pending = project;
+            _deferredHomes.RemoveAt(i);
+            return;
+        }
+    }
+
+    internal bool HasLocalBuilder(HumanEnvironment world, Vector2I site, bool clearTree)
+    {
+        foreach (var worker in world.Humans)
+        {
+            if (worker.Village != this || worker.Death != HumanDeath.None || worker.Life.Stage != HumanStage.Adult
+                || worker.HasThreat || (worker.Motion.Tile - site).LengthSquared() > LocalBuildRange * LocalBuildRange)
+                continue;
+            var reachable = worker.Motion.Search().Within(LocalBuildRange);
+            if (reachable.Contains(site)) return true;
+            if (clearTree)
+                foreach (var side in VillageLayout.Sides)
+                    if (reachable.Contains(site + side)) return true;
+        }
+        return false;
     }
 
     internal void Absorb(HumanVillage other, HumanAgent elected, double now)
@@ -242,6 +308,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         }
         foreach (var queued in other._inheritedProjects)
             _inheritedProjects.Enqueue(queued);
+        _deferredHomes.AddRange(other._deferredHomes);
         Shared.CombineStorage(other.Shared, refund.X, refund.Y);
         Homes.AddRange(other.Homes);
         Pastures.AddRange(other.Pastures);

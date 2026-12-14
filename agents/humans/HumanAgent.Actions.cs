@@ -467,6 +467,9 @@ internal sealed partial class HumanAgent
             plan.Recipient._medic = null;
         if (state.ClaimedSite)
             _world.ReleaseSite(plan.Site.Value);
+        if (_world.LocalHousing && plan.Kind == Kind.BuildStructure && status != Status.Success
+            && plan.Group.Pending == plan.Construction)
+            plan.Construction.FailedAttempts++;
         if (state.ClaimedRoamTarget)
             _world.ReleaseRoamTarget(plan.Target);
         if (state.ClaimedWork)
