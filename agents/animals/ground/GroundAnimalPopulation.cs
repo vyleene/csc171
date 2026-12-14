@@ -339,8 +339,8 @@ internal sealed class GroundAnimalPopulation
                 continue;
             if (mother.Life.EggIncubationSeconds is { } incubation)
             {
-                _eggs.Add(new(tile, _elapsed + incubation, new(mother.Species, mother.Navigation),
-                    new(mate.Species, mate.Navigation), motherMember.Id, mateMember.Id, mother.Pasture));
+                _eggs.Add(new(tile, _elapsed + incubation, new(mother.Species, mother.SpawnNavigation),
+                    new(mate.Species, mate.SpawnNavigation), motherMember.Id, mateMember.Id, mother.Pasture));
                 if (mother.Pasture is { } pasture)
                     pasture.Pending++;
                 else
@@ -355,7 +355,7 @@ internal sealed class GroundAnimalPopulation
                 var parent = female.Value ? mother : mate;
                 if (!parent.Navigation.IsInHabitat(tile))
                     continue;
-                Spawn(parent.Species, tile, female.Value, parent.Navigation, EntryOrigin.Birth, motherMember.Id, mateMember.Id,
+                Spawn(parent.Species, tile, female.Value, parent.SpawnNavigation, EntryOrigin.Birth, motherMember.Id, mateMember.Id,
                     pasture: mother.Pasture);
             }
             mother.Life.StartBreedingCooldown();

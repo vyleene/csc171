@@ -11,6 +11,7 @@ internal sealed class HumanGroups
     private const int JoinRange = 12;
     private readonly Dictionary<HumanAgent, double> _lastNearStockpile = [];
     private readonly Dictionary<Vector2I, HumanVillage> _sites = [];
+    private readonly HashSet<HumanVillage> _inhabited = [];
     private readonly HashSet<Vector2I> _buildingSites = [];
     private readonly List<HumanAgent> _neighbors = [];
     private readonly List<(HumanAgent First, HumanAgent Second)> _meetings = [];
@@ -18,6 +19,17 @@ internal sealed class HumanGroups
     private readonly HumanExchange _exchange = new();
 
     internal IEnumerable<HumanVillage> Villages => _sites.Values;
+    internal bool NearVillage(Vector2I tile)
+    {
+        // Every founding center survives mergers. Include the outer fields
+        // and a sight radius beyond them so residents can work at the edge.
+        const float radius = VillageLayout.Radius + HumanEnvironment.ThreatSightRadius + 1;
+        foreach (var village in _inhabited)
+            if (village.DistanceSquaredToCenter(tile) <= radius * radius)
+                return true;
+        return false;
+    }
+
     internal VillageLayout Layout { get; } = new();
     internal bool IsVillageSite(Vector2I cell) => _buildingSites.Contains(cell)
         || (_sites.TryGetValue(cell, out var village) && village.Stockpile == cell);
@@ -92,6 +104,10 @@ internal sealed class HumanGroups
         }
         if (world.BuildingSiteOpen != null)
             PlanConstruction(world, humans);
+        _inhabited.Clear();
+        foreach (var human in humans)
+            if (human.Village != null)
+                _inhabited.Add(human.Village);
     }
 
     private void TryMerge(HumanEnvironment world, HumanAgent[] humans, HumanVillage a, HumanVillage b, double now)

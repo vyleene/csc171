@@ -110,6 +110,8 @@ internal sealed partial class HumanAgent
     internal float BodyScale => Traits.Has(HumanTrait.BigGuy) ? 1.25f : Traits.Has(HumanTrait.Tiny) ? 0.8f : 1;
     internal HumanSkills Skills { get; }
     internal HumanNeeds Needs { get; }
+    internal bool PriorFoodRules => _world.Food == HumanFood.Original;
+    internal bool PriorDistributionRules => _world.PriorDistributionRules;
     internal HumanInventory Inventory { get; }
     internal HumanMemory Memory { get; }
     internal int Id { get; }
@@ -183,7 +185,7 @@ internal sealed partial class HumanAgent
         double distance = Motion.Advance(delta);
         if (_active != null)
             _active.Distance += distance;
-        Needs.Advance(delta, distance, TravelStamina, Life.Stage);
+        Needs.Advance(delta, distance, TravelStamina, Life.Stage, _world.Food);
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else if (!IsIndoors)
@@ -272,7 +274,7 @@ internal sealed partial class HumanAgent
         }
         if (_incomingFood != null)
         {
-            if (CanPause && _incomingFood.Death == HumanDeath.None)
+            if (CanReceiveFood && _incomingFood.Death == HumanDeath.None)
                 return;
             _incomingFood = null;
         }
@@ -355,6 +357,8 @@ internal sealed partial class HumanAgent
                 or HumanActionKind.MilkCow => Needs.Fatigue >= Urgent,
             HumanActionKind.ShelterRest => Needs.Hunger >= Urgent,
             HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Fatigue >= RestAt
+                || (!PriorDistributionRules && Needs.Hunger >= 0.45 && (Inventory.Food > 0
+                    || (Motion.AtAnchor && EmergencyStockpileAvailable())))
                 || (Needs.Hunger >= Urgent && (Inventory.Food > 0
                     || (Needs.Hunger >= 0.90 && EmergencyStockpileAvailable()))),
             HumanActionKind.OfferFood => !CanPause || Needs.Hunger >= 0.45,
@@ -368,7 +372,7 @@ internal sealed partial class HumanAgent
                 && group.Transfers(this, Members(group), HasHungryDependent()).Any(option => option.Transfer == HumanTransfer.WithdrawFood)));
 
     private bool CanCollectFood(HumanVillage group, Vector2I tile) =>
-        group.UseLocalPantries ? SafeDestination(tile) : ResourceOpen(tile);
+        !PriorDistributionRules || group.UseLocalPantries ? SafeDestination(tile) : ResourceOpen(tile);
 
     private static int Compare(Plan left, Plan right)
     {

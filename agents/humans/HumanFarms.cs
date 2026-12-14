@@ -10,8 +10,6 @@ internal enum FarmStage { Tilled, Growing, Ripe }
 internal sealed class HumanFarms
 {
     internal const double GrowSeconds = 18;
-    internal const int HarvestYield = 2;
-    internal const int WeededYield = HarvestYield + 1;
     internal const double WaterBonusSeconds = 4;
     internal const int StarterPlots = 4;
     private const int ResidentsPerPlot = 3;
@@ -37,7 +35,7 @@ internal sealed class HumanFarms
         internal bool Watered { get; set; }
         internal bool Weeded { get; set; }
         internal double ReadyAt { get; set; }
-        internal int Yield => Weeded ? WeededYield : HarvestYield;
+        internal int Yield(HumanFood food) => Weeded ? food.WeededCrop : food.Crop;
         internal int Gate { get; set; }
     }
 
@@ -45,7 +43,7 @@ internal sealed class HumanFarms
     internal IReadOnlyList<Field> Fields => _fields;
     internal int Revision { get; private set; }
 
-    // Two meals per crop, allowing time for travel, harvest and replanting.
+    // Allow time for travel, harvest and replanting.
     internal static int PlotTarget(int residents) =>
         Math.Max(StarterPlots, (residents + ResidentsPerPlot - 1) / ResidentsPerPlot);
 
@@ -148,12 +146,13 @@ internal sealed class HumanFarms
         return true;
     }
 
-    internal int Harvest(Vector2I tile, HumanVillage village, HumanInventory inventory, bool replantWeeded = false)
+    internal int Harvest(Vector2I tile, HumanVillage village, HumanInventory inventory, HumanFood food, bool replantWeeded = false)
     {
-        if (!_plots.TryGetValue(tile, out var plot) || plot.Village != village || plot.Stage != FarmStage.Ripe
-            || !inventory.StoreFood(plot.Yield))
+        if (!_plots.TryGetValue(tile, out var plot) || plot.Village != village || plot.Stage != FarmStage.Ripe)
             return 0;
-        int yieldCount = plot.Yield;
+        int yieldCount = plot.Yield(food);
+        if (!inventory.StoreFood(yieldCount))
+            return 0;
         bool replant = replantWeeded && plot.Weeded;
         plot.Stage = FarmStage.Tilled;
         plot.Watered = plot.Weeded = false;

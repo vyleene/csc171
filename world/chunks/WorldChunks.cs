@@ -40,7 +40,8 @@ public sealed partial class WorldChunks : RefCounted
     public Rect2I GenerateWithGenetics(string seed, Vector2I size, bool useGA) =>
         GenerateForMode(seed, size, useGA ? GeneticMode.GA : GeneticMode.NonGA);
 
-    internal Rect2I GenerateForMode(string seed, Vector2I size, GeneticMode mode, bool legacyTraits = false)
+    internal Rect2I GenerateForMode(string seed, Vector2I size, GeneticMode mode, bool legacyTraits = false,
+        int? founderCount = null, bool priorBirthRules = false)
     {
         var terrain = new TerrainKernel(seed, size);
         var tiles = new RegionTilePlanner(terrain, seed, _profiles);
@@ -49,8 +50,10 @@ public sealed partial class WorldChunks : RefCounted
         vegetation.Initialize(seed, terrain, _profiles);
         var population = new PopulationLedger();
         var animals = new WorldAnimals(seed, terrain, vegetation, population);
-        var humans = new WorldHumans(seed, terrain, animals, vegetation, population, HumanFounderCount,
-            LegacyHousing, FamilyRules, GroupFounders, mode, legacyTraits);
+        int founders = founderCount ?? HumanFounderCount;
+        var humans = new WorldHumans(seed, terrain, animals, vegetation, population, founders,
+            LegacyHousing, FamilyRules, GroupFounders, mode, legacyTraits,
+            priorBirthRules || legacyTraits || mode is GeneticMode.LegacyGA or GeneticMode.LinearGA);
 
         _terrain = terrain;
         _tiles = tiles;
@@ -58,7 +61,7 @@ public sealed partial class WorldChunks : RefCounted
         _animals = animals;
         _humans = humans;
         Population = population;
-        ResetHistory(seed, size, mode == GeneticMode.GA);
+        ResetHistory(seed, size, founders);
         return terrain.Grid.Bounds;
     }
 

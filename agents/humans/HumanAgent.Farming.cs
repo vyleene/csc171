@@ -44,9 +44,9 @@ internal sealed partial class HumanAgent
                     options.Add(new(Kind.Plant, tile, 0.58, 1.6) { Group = village, Site = tile });
                     return;
                 }
-                if (!maintainOnly && plot.Stage == FarmStage.Ripe && Inventory.CanStoreFood(plot.Yield))
+                if (!maintainOnly && plot.Stage == FarmStage.Ripe && Inventory.CanStoreFood(plot.Yield(_world.Food)))
                 {
-                    if (Inventory.Food > HumanVillage.FoodReserve + HumanFarms.WeededYield)
+                    if (Inventory.Food > HumanVillage.FoodReserve + _world.Food.WeededCrop)
                         continue;
                     double score = loaded ? 0.56 : 0.90 * Math.Max(Needs.Hunger, volunteerFood ? 0.43 : 0);
                     options.Add(new(Kind.Harvest, tile, score, 1.6) { Group = village, Site = tile });

@@ -34,7 +34,7 @@ internal sealed partial class HumanAgent
                     options.Add(new(action, pen.Center, Math.Max(Needs.Hunger, 0.74 - distance * 0.01), 2)
                         { Group = village, Site = pen.Center, Pasture = pen });
                 }
-                else if (pen.CanHarvest(Inventory))
+                else if (pen.CanHarvest(Inventory, _world.Food))
                     options.Add(new(Kind.HarvestLivestock, pen.Center, Math.Max(0.55, Needs.Hunger * 0.98), 1.6)
                         { Group = village, Site = pen.Center, Pasture = pen });
             }

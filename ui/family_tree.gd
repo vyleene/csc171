@@ -354,9 +354,14 @@ func _details() -> void:
 	var inherited := _person.has("father_mask")
 	$Details.text = "Inheritance" if inherited else "Attributes"
 	if inherited:
-		$Description.text = "Parent fitness %.3f / 2\n%d eligible %s   /   %.1f%% chance" % [
-			_person.fitness, _person.pairs, "pair" if _person.pairs == 1 else "pairs", _person.probability * 100]
-		$Description.tooltip_text = "At birth: average parent fitness and chance of selecting this pair."
+		$Description.text = "Pair fitness %.3f / %d\n%d eligible %s   /   %.1f%% chance" % [
+			_person.fitness, 2 if _person.legacy_fitness else 1, _person.pairs,
+			"pair" if _person.pairs == 1 else "pairs", _person.probability * 100]
+		$Description.tooltip_text = (
+			"Earlier rules used average condition plus one, then a sigmoid to weight pairs."
+			if _person.legacy_fitness else
+			"Geometric mean of both parents' health, fullness and rest at birth.\nChance equals this score divided by the sum for all eligible pairs."
+		)
 	else:
 		$Description.text = {"Founder": "Founder  /  Original attributes", "Placement": "Placed  /  Original attributes",
 			"Birth": "Non-GA  /  Independently rolled"}[_person.origin]
@@ -387,6 +392,8 @@ func _details() -> void:
 			var label := _label($Numbers, change, Rect2(374, y, 98, 20),
 				MINT if delta != 0 else (MOTHER if source == 0 else FATHER))
 			label.tooltip_text = origin if delta == 0 else "%s / Mutation %+d" % [origin, delta]
+			if delta == 0 and (_person.mutation_mask >> i) & 1:
+				label.tooltip_text = "%s / Mutation stopped at the score limit" % origin
 			label.mouse_filter = Control.MOUSE_FILTER_PASS
 		else:
 			_bar($Numbers, y, score, 235)

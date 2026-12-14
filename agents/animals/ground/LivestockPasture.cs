@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Godot;
-using Kinfield.Entities;
 using Kinfield.People;
 
 namespace Kinfield.Simulation;
@@ -96,14 +95,14 @@ internal sealed class LivestockPasture
         return null;
     }
 
-    internal bool CanHarvest(HumanInventory inventory) =>
-        Harvestable() is { } animal && inventory.CanStoreFood(HumanEntityProfile.HuntFood(animal.Species));
+    internal bool CanHarvest(HumanInventory inventory, HumanFood food) =>
+        Harvestable() is { } animal && inventory.CanStoreFood(food.Meat(animal.Species));
 
-    internal int Harvest(HumanInventory inventory)
+    internal int Harvest(HumanInventory inventory, HumanFood food)
     {
         if (Harvestable() is not { } animal)
             return 0;
-        int amount = HumanEntityProfile.HuntFood(animal.Species);
+        int amount = food.Meat(animal.Species);
         if (!inventory.StoreFood(amount))
             return 0;
         animal.Life.MarkLivestockHarvest();

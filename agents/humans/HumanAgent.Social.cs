@@ -37,7 +37,7 @@ internal sealed partial class HumanAgent
     internal bool CanDepart => Action is null or Kind.Idle or Kind.Roam;
 
     internal bool CanSustainVisit(double distance, double seconds) =>
-        Needs.Hunger + Needs.HungerGain(seconds) < GatherAt
+        Needs.Hunger + Needs.HungerGain(seconds, _world.Food) < GatherAt
         && Needs.Fatigue + HumanNeeds.TravelFatigue(distance, TravelStamina) < HomeRestAt;
 
     internal void EndLeisure()
@@ -147,28 +147,57 @@ internal sealed partial class HumanAgent
         return false;
     }
 
+    private bool CanReceiveFood => CanPause || (!PriorDistributionRules && Death == HumanDeath.None
+        && !IsIndoors && !HasThreat && Inventory.Food == 0 && Needs.Hunger >= GatherAt);
+
+    private bool NeedsDelivery(HumanAgent other) => !PriorDistributionRules && Village != null
+        && other.Village == Village && other.Life.Stage != HumanStage.Adult
+        && other.Inventory.Food == 0 && other.Needs.Hunger >= GatherAt;
+
     private int HandoffReserve(HumanAgent recipient) =>
-        recipient.Inventory.Food == 0 && Needs.Hunger < 0.5 * GatherAt && recipient.FindGuardian() == this
+        recipient.Inventory.Food == 0 && Needs.Hunger < 0.5 * GatherAt
+        && (recipient.FindGuardian() == this || NeedsDelivery(recipient))
         ? 0 : HumanVillage.FoodReserve;
 
-    private bool CanOffer(HumanAgent other, bool starting) => other != this && Life.Stage == HumanStage.Adult
-        && CanPause && Needs.Hunger < 0.45 && Inventory.Food > HandoffReserve(other)
-        && other.CanPause && other.Inventory.HasFoodSpace && other.Needs.Hunger >= (IsDependent(other) ? 0.60 : Attributes.NeighborHunger)
-        && other.Motion.AtAnchor && Motion.Position.DistanceSquaredTo(other.Motion.Position) <= 1.5 * 1.5
-        && (!starting || other.Action is null or Kind.Idle or Kind.Roam or Kind.FollowGuardian);
+    private bool CanOffer(HumanAgent other, bool starting, bool approach = false)
+    {
+        if (other == this || Life.Stage != HumanStage.Adult || !CanPause || Needs.Hunger >= 0.45
+            || !other.CanReceiveFood || !other.Motion.AtAnchor || !other.Inventory.HasFoodSpace
+            || Inventory.Food <= HandoffReserve(other)) return false;
+        bool delivery = NeedsDelivery(other);
+        if (!delivery && other.Needs.Hunger < (IsDependent(other) ? 0.60 : Attributes.NeighborHunger)) return false;
+        if (starting && other.Action is not (null or Kind.Idle or Kind.Roam or Kind.FollowGuardian)
+            && !(delivery && other.Action == Kind.Rest)) return false;
+        if (approach) return delivery;
+        return PriorDistributionRules ? Motion.Position.DistanceSquaredTo(other.Motion.Position) <= 1.5 * 1.5
+            : Motion.CanContact(Motion.Position, other.Motion.Position, 1.5);
+    }
 
-    private bool AddFoodOffers(List<Plan> options)
+    private bool AddFoodOffers(List<Plan> options, HumanReachability search)
     {
         if (Life.Stage != HumanStage.Adult || !CanPause || Needs.Hunger >= 0.45 || Inventory.Food == 0)
             return false;
         int firstOffer = options.Count;
         bool feeding = false;
         bool emergency = false;
-        _world.FindNearby(Motion.Position, 1.5f, _neighbors);
+        _world.FindNearby(Motion.Position, PriorDistributionRules ? 1.5f : 4, _neighbors);
         foreach (var recipient in _neighbors)
         {
-            if (!CanOffer(recipient, starting: true))
-                continue;
+            bool delivery = NeedsDelivery(recipient);
+            if (!CanOffer(recipient, starting: true, approach: delivery)) continue;
+            var stand = Motion.Tile;
+            if (delivery && !Motion.CanContact(Motion.Position, recipient.Motion.Position, 1.5))
+            {
+                // The recipient pauses only for a short, safe walk to an adjacent tile.
+                foreach (var tile in search.Within(3))
+                {
+                    if (tile == recipient.Motion.Tile || _world.HasTraffic(tile, this)
+                        || !Motion.CanContact(HumanMotion.Anchor(tile), recipient.Motion.Position, 1.5)) continue;
+                    stand = tile;
+                    break;
+                }
+                if (stand == Motion.Tile) continue;
+            }
             double affinity = AffinityWith(recipient);
             bool dependent = IsDependent(recipient);
             bool unfed = recipient.Inventory.Food == 0;
@@ -193,7 +222,13 @@ internal sealed partial class HumanAgent
                 emergency = true;
                 score = Math.Max(score, 0.96);
             }
-            options.Add(new(Kind.OfferFood, recipient.Motion.Tile, score) { Recipient = recipient });
+            if (delivery)
+            {
+                emergency = true;
+                score = Math.Max(score, 0.81 + 0.18 * recipient.Needs.Hunger);
+            }
+            options.Add(new(Kind.OfferFood, PriorDistributionRules ? recipient.Motion.Tile : stand, score)
+                { Recipient = recipient });
         }
         return feeding || emergency;
     }

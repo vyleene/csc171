@@ -25,6 +25,10 @@ public sealed class GroundAnimalNavigation(
     ];
     private SearchScratch? _scratch;
 
+    // Share terrain rules without changing the navigator used by other species.
+    internal GroundAnimalNavigation Excluding(Func<Vector2I, bool> excluded) =>
+        new(tile => isWalkable(tile) && !excluded(tile), isPreferredHabitat, allowsStep);
+
     internal bool IsInHabitat(Vector2I tile) => isWalkable(tile) && isPreferredHabitat(tile);
 
     internal int Neighbors(Vector2I tile, Span<Vector2I> neighbors, bool preferredOnly = false)

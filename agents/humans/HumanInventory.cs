@@ -1,6 +1,26 @@
 using System;
+using Kinfield.Simulation;
 
 namespace Kinfield.People;
+
+// Food is counted in whole meals from pickup through storage and sharing.
+internal sealed record HumanFood(int Forage, int Crop, int Rabbit, int Chicken, double MealRelief, double HungerPerSecond)
+{
+    internal static readonly HumanFood Current = new(
+        Forage: 2, Crop: 3, Rabbit: 2, Chicken: 5, MealRelief: 0.65, HungerPerSecond: 0.0095);
+    internal static readonly HumanFood Original = new(
+        Forage: 1, Crop: 2, Rabbit: 1, Chicken: 4, MealRelief: 0.55, HungerPerSecond: 0.011);
+
+    internal int WeededCrop => Crop + 1;
+
+    internal int Meat(AnimalSpecies species) => species switch
+    {
+        AnimalSpecies.Chicken => Chicken,
+        AnimalSpecies.Cow or AnimalSpecies.Sheep or AnimalSpecies.Pig => 8,
+        AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny => Rabbit,
+        _ => 0,
+    };
+}
 
 internal sealed class HumanInventory(int foodCapacity = HumanInventory.BaseFood,
     int woodCapacity = HumanInventory.BaseWood, int stoneCapacity = HumanInventory.BaseStone)

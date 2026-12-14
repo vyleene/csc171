@@ -36,6 +36,8 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal HumanFamilies Families { get; } = new(seed, policy, genetics);
     // Only the headless control runs opt into the pre-capacity rules.
     internal bool LegacyHousing { get; init; }
+    // Versions 1–3 required three clear tiles and drew numeric steps conditionally.
+    internal bool PriorBirthRules { get; init; }
     internal bool LegacyTraits { get; init; }
     internal ExpansionReserve HousingReserve { get; set; }
     internal bool UseVillageJobs { get; set; } = true;
@@ -46,7 +48,11 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal Func<Vector2I, bool> Walkable { get; } = walkable;
     internal Func<HumanResource, Vector2I, bool> HasResource { get; init; } = (_, _) => false;
     internal Func<HumanAgent, bool> CanGatherMaterials { get; init; } = _ => true;
-    // A successful take returns a nonempty marker; forage yields one food unit.
+    internal HumanFood Food { get; set; } = HumanFood.Current;
+    internal bool PriorDistributionRules { get; set; }
+    internal bool PredatorsAvoidVillages { get; set; } = true;
+    internal bool NearVillage(Vector2I tile) => PredatorsAvoidVillages && _groups.NearVillage(tile);
+    // A successful take returns a nonempty marker for one resource site.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
     internal Func<int, Vector2, int, bool> RepelPredator { get; init; }
@@ -146,6 +152,8 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal Action<HumanTickPhase, long> RecordTickTime { get; set; }
     // Optional pre-birth observer. A null village marks a check with no settled members.
     internal Action<HumanFamilies, HumanVillage, HumanAgent[], double> RecordFamilyCheck { get; set; }
+    // One observation per village check with a spare bed and elapsed cooldown.
+    internal Action<HumanFamilies.PairStage, int> RecordSelection { get; set; }
     internal Action<string, HumanAgent, HumanAgent> RecordFamilyEvent { get; set; }
     internal Action<HumanAgent, HumanExchange.Visit, HumanExchange.Barrier?> RecordVisit { get; set; }
 

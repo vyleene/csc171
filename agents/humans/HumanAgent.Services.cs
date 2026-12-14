@@ -117,9 +117,11 @@ internal sealed partial class HumanAgent
     // household and let its residents withdraw even while a visitor is en route.
     private void AddEmergencyPantry(List<Plan> options, HumanReachability search, HumanVillage group)
     {
-        if (!group.UseLocalPantries || Needs.Hunger < 0.65 || Inventory.Food != 0) return;
+        bool vulnerable = !PriorDistributionRules && (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt);
+        if ((!group.UseLocalPantries && !vulnerable) || Needs.Hunger < (vulnerable ? 0.45 : 0.65)
+            || Inventory.Food != 0) return;
         HumanVillage.Shelter nearest = null;
-        const int range = 8;
+        const int range = HumanVillage.NearbyFoodRange;
         int best = range * range + 1;
         foreach (var home in group.Homes)
         {

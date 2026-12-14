@@ -45,14 +45,31 @@ internal sealed partial class HumanAgent
 
         var best = Motion.Tile;
         double clearance = Clearance(Motion.Position);
+        // Maximizing distance alone can send a tired resident back and forth
+        // between predators. Prefer a clear landing closer to shelter.
+        bool seekShelter = _world.PredatorsAvoidVillages && Village != null
+            && (Needs.Hunger >= GatherAt || Needs.Fatigue >= RestAt);
+        var shelter = Motion.Tile;
+        int homeDistance = seekShelter ? Village.DistanceSquaredToCenter(shelter) : 0;
         foreach (var tile in search.Within(6)[1..])
         {
             double candidate = Clearance(HumanMotion.Anchor(tile));
+            if (seekShelter && candidate > HumanEnvironment.ThreatSightRadius * HumanEnvironment.ThreatSightRadius
+                && Motion.IsSafe(tile))
+            {
+                int distance = Village.DistanceSquaredToCenter(tile);
+                if (distance < homeDistance)
+                {
+                    shelter = tile;
+                    homeDistance = distance;
+                }
+            }
             if (candidate <= clearance)
                 continue;
             best = tile;
             clearance = candidate;
         }
+        if (shelter != Motion.Tile) best = shelter;
         if (best != Motion.Tile)
             options.Add(new(Kind.Flee, best, 1));
 
@@ -114,7 +131,7 @@ internal sealed partial class HumanAgent
         }
 
         int endTask = options.Count;
-        bool priorityHandoff = AddFoodOffers(options);
+        bool priorityHandoff = AddFoodOffers(options, search);
         // Apply preferences once to both personal and village motivation. Keep
         // discretionary tasks below a dependent or emergency handoff.
         if (Needs.Hunger < Urgent && Needs.Fatigue < Urgent)
@@ -126,15 +143,20 @@ internal sealed partial class HumanAgent
                     task.Score = Math.Min(task.Score, 0.79);
             }
 
-        if (Needs.Hunger >= Urgent && options.Any(UrgentFood))
+        bool needsHelp = !PriorDistributionRules && (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt);
+        double foodPriority = needsHelp ? 0.45 : PriorFoodRules ? Urgent : HumanVillage.HouseholdHunger;
+        if (Needs.Hunger >= foodPriority && options.Any(UrgentFood))
         {
-            bool preferNearby = _world.UseVillageJobs && group is { Jobs.LargeVillage: true };
+            bool preferNearby = !PriorFoodRules || (_world.UseVillageJobs && group is { Jobs.LargeVillage: true });
             for (int index = 0; index < options.Count; index++)
             {
                 var plan = options[index];
                 double score = plan.Kind switch
                 {
                     Kind.Eat => 0.86 + 0.13 * Needs.Hunger,
+                    Kind.StockpileWithdraw or Kind.HomeWithdraw when needsHelp && plan.Transfer == HumanTransfer.WithdrawFood
+                        && Motion.Tile.DistanceTo(plan.Target) <= HumanVillage.NearbyFoodRange =>
+                        0.86 + 0.13 * Needs.Hunger,
                     Kind.StockpileWithdraw or Kind.HomeWithdraw when plan.Transfer == HumanTransfer.WithdrawFood =>
                         (plan.Target == Motion.Tile ? 0.84 : 0.80) + 0.17 * Needs.Hunger,
                     Kind.Gather or Kind.Harvest or Kind.HarvestLivestock or Kind.CollectEggs or Kind.MilkCow =>
@@ -305,8 +327,8 @@ internal sealed partial class HumanAgent
         double hunger = Needs.Hunger;
         if (Inventory.Food > 0 && hunger >= 0.45)
             options.Add(new(Kind.Eat, Motion.Tile, hunger, 1.5));
-        bool seekFood = volunteerFood || (Inventory.HasFoodSpace && hunger >= GatherAt
-            && (Inventory.Food == 0 || Village is not { UseLocalPantries: true })
+        bool seekFood = volunteerFood || (hunger >= GatherAt
+            && (Inventory.Food == 0 || (PriorFoodRules && Village is not { UseLocalPantries: true }))
             && (guardian == null || (Inventory.Food == 0 && hunger >= Urgent)));
         bool canWork = Life.Stage == HumanStage.Adult && hunger < GatherAt && Needs.Fatigue < RestAt;
         var shared = Village?.Shared;
@@ -318,7 +340,7 @@ internal sealed partial class HumanAgent
         bool seekTree = canGatherMaterials && needWood
             && Inventory.HasAxe && Inventory.HasWoodSpace(HumanInventory.ChopYield);
         double foodFloor = Village is { Beds: > 0 } && shared.Food < HumanVillage.FoodReserve ? 0.44 : 0.18;
-        if (seekFood)
+        if (seekFood && Inventory.CanStoreFood(_world.Food.Forage))
             FindResource(HumanResource.Food, Kind.Gather, 0.85 * (volunteerFood ? Math.Max(hunger, foodFloor) : hunger));
         if (canWork && Inventory.CanCraft)
             options.Add(new(Kind.CraftAxe, Motion.Tile, 0.5, 1));
@@ -451,7 +473,7 @@ internal sealed partial class HumanAgent
                 continue;
             double effort = Math.Clamp(0.55 * distance / range + 0.25 * Needs.Fatigue, 0, 1);
             double motivation = volunteerFood ? Math.Max(Needs.Hunger, 0.25) : Needs.Hunger;
-            double preference = forage && prey.FoodUnits == 1 ? 0.30 : 1;
+            double preference = forage && prey.FoodUnits <= _world.Food.Forage ? 0.30 : 1;
             double value = 1 + (prey.FoodUnits - 1) * 0.10;
             options.Add(new(Kind.Hunt, HumanMotion.Cell(prey.Position), 0.85 * motivation * (1 - effort) * preference * value)
             {
@@ -481,8 +503,14 @@ internal sealed partial class HumanAgent
                 bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood;
                 // A trip to collect or deliver food need not lock the whole store.
                 // Commit rechecks stock and capacity when each carrier arrives.
-                bool sharedAccess = group.UseLocalPantries
-                    && transfer is HumanTransfer.DepositFood or HumanTransfer.WithdrawFood;
+                bool pickup = transfer == HumanTransfer.WithdrawFood;
+                bool sharedAccess = group.UseLocalPantries && (pickup || transfer == HumanTransfer.DepositFood)
+                    || (!PriorDistributionRules && pickup);
+                if (!PriorDistributionRules && pickup)
+                {
+                    if (Needs.Fatigue >= Urgent && !search.Within(HumanVillage.NearbyFoodRange).Contains(storage)) continue;
+                    if (Life.Stage != HumanStage.Adult && Needs.Hunger < GatherAt && !search.Within(2).Contains(storage)) continue;
+                }
                 if (!sharedAccess && !_world.SiteOpen(storage, this)) continue;
                 options.Add(new(withdraw ? Kind.StockpileWithdraw : Kind.StockpileDeposit, storage, score, 16.0 / 12)
                 {
@@ -549,7 +577,7 @@ internal sealed partial class HumanAgent
             return;
         foreach (var transfer in group.HomeTransfers(this, home, members, caring))
         {
-            if (!open && !(group.UseLocalPantries && transfer == HumanTransfer.WithdrawFood)) continue;
+            if (!open && !((!PriorDistributionRules || group.UseLocalPantries) && transfer == HumanTransfer.WithdrawFood)) continue;
             if (!search.Within(10).Contains(home.Access))
                 return;
             bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood or HumanTransfer.WithdrawStone;

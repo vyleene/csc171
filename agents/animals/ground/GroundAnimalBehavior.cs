@@ -19,6 +19,8 @@ public sealed partial class GroundAnimalBehavior
     private const double StallPause = 4;
 
     private GroundAnimalNavigation _navigation;
+    private readonly GroundAnimalNavigation? _terrain;
+    private HumanEnvironment? _humans;
     private readonly GroundAnimalMotion _motion;
     private readonly Random _random;
     private readonly Random _routeRandom;
@@ -62,7 +64,11 @@ public sealed partial class GroundAnimalBehavior
         _navigation = navigation;
         _motion = new(start, Rates.TilesPerSecond);
         if (profile.Hunt is { } hunt)
-            _hunt = new(navigation, _motion, hunt);
+        {
+            _terrain = navigation;
+            _navigation = navigation.Excluding(NearVillage);
+            _hunt = new(_navigation, _motion, hunt);
+        }
         Hunger = Rates.InitialHunger;
         Fatigue = Rates.InitialFatigue;
         _random = random;
@@ -78,6 +84,8 @@ public sealed partial class GroundAnimalBehavior
     public string DisplayName => Profile.Name;
     public AnimalLife Life { get; }
     internal GroundAnimalNavigation Navigation => _navigation;
+    // Each newborn gets its own village filter, never a chain of its parents' filters.
+    internal GroundAnimalNavigation SpawnNavigation => _terrain ?? _navigation;
     internal LivestockPasture? Pasture { get; private set; }
     public Vector2 Position => _motion.Position;
     public Vector2I Tile => _motion.Tile;
@@ -130,6 +138,7 @@ public sealed partial class GroundAnimalBehavior
         if (Life.DeathCause != null)
             return;
         _canHunt = canHunt;
+        _humans = humans;
         if (_herdTarget != herdTarget)
         {
             _herdTarget = herdTarget;
@@ -155,10 +164,15 @@ public sealed partial class GroundAnimalBehavior
                 _outsideSeconds = 0;
             if (Current is GrazeState graze && !hasForage(graze.Choice.Target))
                 Finish();
-            if (Danger >= EmergencyDanger && Action != GroundAnimalAction.Flee && Escape(threats, nearestThreatSquared) is { } escape)
-                Start(new(GroundAnimalAction.Flee, escape, Danger, [escape]));
-            if (_decisionRemaining <= 0)
-                Decide(threats, nearestThreatSquared, hasForage, animals, foragePenalty, humans);
+            if (_terrain != null && NearVillage(Tile))
+                LeaveVillage(_terrain);
+            else
+            {
+                if (Danger >= EmergencyDanger && Action != GroundAnimalAction.Flee && Escape(threats, nearestThreatSquared) is { } escape)
+                    Start(new(GroundAnimalAction.Flee, escape, Danger, [escape]));
+                if (_decisionRemaining <= 0)
+                    Decide(threats, nearestThreatSquared, hasForage, animals, foragePenalty, humans);
+            }
         }
 
         _consumeForage = tryConsumeForage;
@@ -167,6 +181,25 @@ public sealed partial class GroundAnimalBehavior
     }
 
     internal bool CanHunt(AnimalSpecies species) => _canHunt?.Invoke(species) != false;
+
+    internal bool NearVillage(Vector2I tile) => _humans?.NearVillage(tile) == true;
+
+    private void LeaveVillage(GroundAnimalNavigation terrain)
+    {
+        // A new settlement can surround an animal mid-route. Only the trip
+        // out uses the underlying terrain, including its corner restrictions.
+        if (Current is FleeState flee && !NearVillage(flee.Choice.Target)) return;
+        if (Current is null or IdleState && _returnRetry > 0) return;
+        var exit = terrain.FindRoute(Tile, tile => !NearVillage(tile), 48);
+        if (exit is { Count: > 0 })
+            Start(new(GroundAnimalAction.Flee, exit[^1], 1, exit));
+        else
+        {
+            // A small island can be entirely inside the buffer.
+            _returnRetry = StallPause;
+            Start(new(GroundAnimalAction.Idle, Tile, 1, []));
+        }
+    }
 
     private void UpdateNeeds(double delta, float nearestThreatSquared)
     {

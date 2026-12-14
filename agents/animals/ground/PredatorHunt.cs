@@ -86,6 +86,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
                 || (prey.Animal is { } animal && !hunter.CanHunt(animal.Species)))
                 return;
             var preyTile = (Vector2I)position.Round();
+            if (hunter.NearVillage(preyTile)) return;
             var route = FindRoute(position, preyTile, penalty);
             if (route == null)
                 return;
@@ -145,6 +146,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
             return false;
 
         var currentPreyTile = (Vector2I)preyPosition.Round();
+        if (hunter.NearVillage(currentPreyTile)) return false;
         if (Stage == PredatorHuntStage.Attack)
         {
             if (_stageTime < profile.AttackSeconds)

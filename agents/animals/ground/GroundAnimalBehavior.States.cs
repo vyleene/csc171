@@ -111,7 +111,9 @@ public sealed partial class GroundAnimalBehavior
             var destination = route[_step];
             if (agent.IsAtTile)
             {
-                if (!agent._navigation.CanMove(agent.Tile, destination))
+                var navigation = this is FleeState && agent._terrain != null && agent.NearVillage(agent.Tile)
+                    ? agent._terrain : agent._navigation;
+                if (!navigation.CanMove(agent.Tile, destination))
                 {
                     agent.Finish();
                     return;

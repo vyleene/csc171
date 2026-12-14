@@ -33,7 +33,7 @@ public sealed partial class WorldHumans : RefCounted
     private Vector2[] _renderPositions = [];
     private int[] _renderPoses = [];
 
-    public bool IsGeneticAlgorithmEnabled() => _environment.Families.Mode == GeneticMode.GA;
+    public bool IsGeneticAlgorithmEnabled() => _environment.Families.Mode is GeneticMode.GA or GeneticMode.LegacyGA;
     public double SimulationSeconds() => _environment.Time;
     public int WorldYear() => 1 + (int)(_environment.Time / HumanLife.SecondsPerYear);
 
@@ -59,7 +59,7 @@ public sealed partial class WorldHumans : RefCounted
 
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
         PopulationLedger ledger, int founderCount, bool legacyHousing, FamilyPolicy policy, bool groupFounders,
-        GeneticMode mode, bool legacyTraits)
+        GeneticMode mode, bool legacyTraits, bool priorBirthRules)
     {
         _animals = animals;
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
@@ -68,6 +68,7 @@ public sealed partial class WorldHumans : RefCounted
         {
             Ledger = ledger,
             LegacyHousing = legacyHousing,
+            PriorBirthRules = priorBirthRules,
             LegacyTraits = legacyTraits,
             // Until a group has a stockpile, leave founders free to meet and forage.
             CanGatherMaterials = human => human.Village != null,
@@ -319,9 +320,11 @@ public sealed partial class WorldHumans : RefCounted
         if (record != null)
         {
             data["fitness"] = record.Fitness;
+            data["legacy_fitness"] = _environment.Families.UsesLegacyGenetics;
             data["probability"] = record.Probability;
             data["pairs"] = record.Pairs;
             data["father_mask"] = (int)record.FatherAttributes;
+            data["mutation_mask"] = (int)record.MutatedAttributes;
         }
         Batch traits = new(), icons = new();
         foreach (var entry in HumanTraits.Catalog)
@@ -683,7 +686,7 @@ public sealed partial class WorldHumans : RefCounted
             if (animal.Life.DeathCause != null || animal.Pasture != null)
                 continue;
             bool threat = HumanEntityProfile.IsThreat(animal.Species);
-            int food = HumanEntityProfile.HuntFood(animal.Species);
+            int food = _environment.Food.Meat(animal.Species);
             if (!threat && food == 0)
                 continue;
             int id = _wildlifeIds.GetValue(animal, _ => new WildlifeIdentity(++_nextWildlifeId)).Id;
@@ -747,8 +750,8 @@ public sealed partial class WorldHumans : RefCounted
     private AnimalMember<GroundAnimalBehavior> LivePrey(int id) =>
         _preyById.TryGetValue(id, out var prey) && prey.Agent is { Pasture: null, Life.DeathCause: null } ? prey : null;
 
-    private static HumanPrey Sighting(int id, AnimalMember<GroundAnimalBehavior> prey) =>
-        new(id, WorldPosition(prey.Agent), HumanEntityProfile.HuntFood(prey.Agent.Species), prey.Agent.Species, prey.IsFemale);
+    private HumanPrey Sighting(int id, AnimalMember<GroundAnimalBehavior> prey) =>
+        new(id, WorldPosition(prey.Agent), _environment.Food.Meat(prey.Agent.Species), prey.Agent.Species, prey.IsFemale);
 
     private HuntResult StrikePrey(int id, Vector2 hunter, int damage)
     {

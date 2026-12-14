@@ -16,6 +16,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
 {
     internal const int FoodReserve = 1;
     internal const double HouseholdHunger = 0.60;
+    internal const int NearbyFoodRange = 8;
     private static readonly int[] TierBeds = [0, 3, 4, 5];
     private static readonly int FoodCapacity = ConstructionProfiles.TownHalls.Max(profile => profile.RequiredFood);
     private static readonly int WoodCapacity = ConstructionProfiles.TownHalls.Concat(ConstructionProfiles.Houses)
@@ -433,18 +434,34 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
 
     internal IEnumerable<(HumanTransfer Transfer, double Score)> Transfers(HumanAgent agent, int members, bool caring)
     {
-        if (agent.HasThreat || agent.Needs.Fatigue >= 0.8)
+        // Exhausted residents can still pick up a nearby meal. Planning checks
+        // the walking route and commit rechecks the stock on arrival.
+        bool exhausted = agent.Needs.Fatigue >= 0.8;
+        bool prior = agent.PriorDistributionRules;
+        if (agent.HasThreat) yield break;
+        if (exhausted && (prior ? agent.PriorFoodRules || !IsStorage(agent.Motion.Tile)
+            : DistanceToStorage(agent) > NearbyFoodRange))
             yield break;
         var personal = agent.Inventory;
         double hunger = agent.Needs.Hunger;
+        // Let slower residents pack a meal while passing a stocked depot.
+        // Don't drain the village's central reserve for a future need.
+        if (!prior && agent.Life.Stage != HumanStage.Adult && personal.Food == 0
+            && hunger < 0.40 && Shared.Food > CentralReserve(members) && DistanceToStorage(agent) <= 2)
+        {
+            yield return (HumanTransfer.WithdrawFood, 0.54);
+            yield break;
+        }
         if (agent.Life.Stage == HumanStage.Child)
         {
-            if (UseLocalPantries && hunger >= HouseholdHunger && personal.Food == 0 && Shared.Food > 0)
-                yield return (HumanTransfer.WithdrawFood, hunger);
+            if ((prior ? UseLocalPantries && hunger >= HouseholdHunger : hunger >= 0.40)
+                && personal.Food == 0 && Shared.Food > 0)
+                yield return (HumanTransfer.WithdrawFood, prior ? hunger : Math.Max(hunger, 0.55));
             yield break;
         }
         // Offer the store as soon as a hungry resident would set out to forage.
-        double withdrawal = Beds > 0 && members >= 2 && Shared.Food <= FoodReserve ? 0.65
+        double withdrawal = !prior && (exhausted || agent.Life.Stage == HumanStage.Elder) ? 0.40
+            : Beds > 0 && members >= 2 && Shared.Food <= FoodReserve ? 0.65
             : UseLocalPantries ? 0.40 : 0.45;
         int careReserve = hunger >= 0.2 ? FoodReserve : 0;
         if (caring && personal.HasFoodSpace && personal.Food <= careReserve && Shared.Food > 0)
@@ -454,9 +471,10 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
             double distance = DistanceToStorage(agent);
             yield return (HumanTransfer.WithdrawFood, hunger * Math.Clamp(1.06 - 0.02 * distance, 0.65, 1.06));
         }
-        if (hunger >= 0.75)
+        if (exhausted || hunger >= 0.75)
             yield break;
-        if (!caring && personal.Food > FoodReserve && Shared.HasFoodSpace)
+        if (!caring && personal.Food > FoodReserve && Shared.HasFoodSpace
+            && (prior || hunger < 0.40 || personal.Food > FoodReserve + 1))
             yield return (HumanTransfer.DepositFood, 0.44);
         if (agent.Life.Stage != HumanStage.Adult || hunger >= 0.40)
             yield break;
@@ -500,10 +518,11 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         }
     }
 
-    internal static int TransferAtHome(HumanInventory personal, Shelter home, HumanTransfer operation) => operation switch
+    internal static int TransferAtHome(HumanInventory personal, Shelter home, HumanTransfer operation,
+        bool packMeal = false) => operation switch
     {
         HumanTransfer.DepositFood => -personal.GiveFood(home.Stored, FoodReserve + 1, personal.Food),
-        HumanTransfer.WithdrawFood => home.Stored.GiveFood(personal, 0),
+        HumanTransfer.WithdrawFood => home.Stored.GiveFood(personal, 0, packMeal && home.Stored.Food >= 3 ? 2 : 1),
         HumanTransfer.DepositWood => personal.GiveWood(home.Stored, 1) ? -1 : 0,
         HumanTransfer.WithdrawWood => home.Stored.GiveWood(personal, 1) ? 1 : 0,
         HumanTransfer.DepositStone => personal.GiveStone(home.Stored) ? -1 : 0,
@@ -530,15 +549,26 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         };
     }
 
-    internal int Transfer(HumanInventory personal, HumanTransfer operation, int members) => operation switch
+    internal int Transfer(HumanAgent agent, HumanTransfer operation, int members)
     {
-        HumanTransfer.DepositFood => -personal.GiveFood(Shared, FoodReserve, personal.Food),
-        HumanTransfer.WithdrawFood => Shared.GiveFood(personal, 0),
-        HumanTransfer.DepositStone => personal.GiveStone(Shared) ? -1 : 0,
-        HumanTransfer.WithdrawWood => Shared.GiveWood(personal, 1) ? 1 : 0,
-        HumanTransfer.DepositWood => DepositWood(personal, members),
-        _ => 0,
-    };
+        var personal = agent.Inventory;
+        if (operation == HumanTransfer.WithdrawFood)
+        {
+            // A second portion must leave the central reserve intact. Adults
+            // also leave supplies for the next hall unless storage is full.
+            bool extra = agent.PackMeal && Shared.Food >= CentralReserve(members) + 2
+                && (agent.Life.Stage != HumanStage.Adult || !Shared.HasFoodSpace || SpareProvisions(members) >= 2);
+            return Shared.GiveFood(personal, 0, extra ? 2 : 1);
+        }
+        return operation switch
+        {
+            HumanTransfer.DepositFood => -personal.GiveFood(Shared, FoodReserve, personal.Food),
+            HumanTransfer.DepositStone => personal.GiveStone(Shared) ? -1 : 0,
+            HumanTransfer.WithdrawWood => Shared.GiveWood(personal, 1) ? 1 : 0,
+            HumanTransfer.DepositWood => DepositWood(personal, members),
+            _ => 0,
+        };
+    }
 
     private int DepositWood(HumanInventory personal, int members)
     {

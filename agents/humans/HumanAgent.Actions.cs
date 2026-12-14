@@ -67,8 +67,10 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.OfferFood)
         {
-            state.Phase = Phase.Work;
-            if (!CanOffer(plan.Recipient, starting: true))
+            bool approach = !PriorDistributionRules && plan.Target != Motion.Tile;
+            state.Phase = approach ? Phase.Move : Phase.Work;
+            if (!CanOffer(plan.Recipient, starting: true, approach: approach)
+                || (approach && !Motion.Travel(plan.Target, Pace, search)))
                 Finish(Status.Failure);
             else
             {
@@ -197,9 +199,10 @@ internal sealed partial class HumanAgent
         var plan = state.Plan;
         if (ResourceFor(plan.Kind) is { } resource)
         {
+            int units = resource == HumanResource.Food ? _world.Food.Forage : 1;
             bool hasSpace = resource switch
             {
-                HumanResource.Food => Inventory.HasFoodSpace,
+                HumanResource.Food => Inventory.CanStoreFood(units),
                 HumanResource.Wood => Inventory.HasWoodSpace(1),
                 _ => Inventory.Stone < Inventory.StoneCapacity,
             };
@@ -212,11 +215,11 @@ internal sealed partial class HumanAgent
                 return false;
             bool bonus = _luck?.Next(5) == 0 && (resource switch
             {
-                HumanResource.Food => Inventory.CanStoreFood(2),
+                HumanResource.Food => Inventory.CanStoreFood(units + 1),
                 HumanResource.Wood => Inventory.HasWoodSpace(2),
                 _ => Inventory.Stone + 2 <= Inventory.StoneCapacity,
             });
-            state.InventoryDelta = bonus ? 2 : 1;
+            state.InventoryDelta = bonus ? units + 1 : units;
             if (resource == HumanResource.Food)
                 Inventory.StoreFood(state.InventoryDelta);
             else if (resource == HumanResource.Wood)
@@ -241,7 +244,7 @@ internal sealed partial class HumanAgent
             case Kind.Eat:
                 if (!Inventory.TakeMeal())
                     return false;
-                Needs.Eat();
+                Needs.Eat(_world.Food);
                 if (!_world.LegacyTraits && Traits.Has(HumanTrait.Glutton)) Needs.Rest(0.08);
                 state.InventoryDelta = -1;
                 return true;
@@ -262,7 +265,7 @@ internal sealed partial class HumanAgent
                 if (!group.IsStorage(plan.Target)
                     || !group.Transfers(this, members, HasHungryDependent()).Any(option => option.Transfer == plan.Transfer))
                     return false;
-                state.InventoryDelta = group.Transfer(Inventory, plan.Transfer.Value, members);
+                state.InventoryDelta = group.Transfer(this, plan.Transfer.Value, members);
                 if (state.InventoryDelta < 0)
                     plan.Group.RecordSupplies(this, plan.Transfer.Value, -state.InventoryDelta);
                 return state.InventoryDelta != 0;
@@ -275,7 +278,7 @@ internal sealed partial class HumanAgent
                 if (plan.Home != Home || !plan.Group.HomeTransfers(this, Home, Members(plan.Group), HasHungryDependent())
                     .Contains(plan.Transfer.Value))
                     return false;
-                state.InventoryDelta = HumanVillage.TransferAtHome(Inventory, Home, plan.Transfer.Value);
+                state.InventoryDelta = HumanVillage.TransferAtHome(Inventory, Home, plan.Transfer.Value, PackMeal);
                 return state.InventoryDelta != 0;
             case Kind.BuildStructure:
                 if (!plan.Group.BuildStage(plan.Construction))
@@ -299,7 +302,7 @@ internal sealed partial class HumanAgent
                     }
                 return true;
             case Kind.Harvest:
-                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory,
+                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory, _world.Food,
                     replantWeeded: Traits.Has(HumanTrait.SeedSaver));
                 return state.InventoryDelta > 0;
             case Kind.BuildPasture:
@@ -314,7 +317,7 @@ internal sealed partial class HumanAgent
                 state.InventoryDelta = plan.Pasture.Collect(Inventory);
                 return state.InventoryDelta > 0;
             case Kind.HarvestLivestock:
-                state.InventoryDelta = plan.Pasture.Harvest(Inventory);
+                state.InventoryDelta = plan.Pasture.Harvest(Inventory, _world.Food);
                 return state.InventoryDelta > 0;
             case Kind.TreatWounds:
                 return Treat(plan.Recipient);
@@ -325,6 +328,8 @@ internal sealed partial class HumanAgent
                 return true;
         }
     }
+
+    internal bool PackMeal => !PriorDistributionRules && Inventory.Food == 0 && Needs.Hunger >= GatherAt;
 
     private void StoreSurplusAtHome(ActionState state)
     {
@@ -409,11 +414,19 @@ internal sealed partial class HumanAgent
     private Status? TickOffer(ActionState state)
     {
         var recipient = state.Plan.Recipient;
+        if (state.Phase == Phase.Move)
+        {
+            if (recipient._incomingFood != this || !NeedsDelivery(recipient)) return Status.Cancelled;
+            if (Motion.IsMoving) return null;
+            if (Motion.Tile != state.Target) return Status.Failure;
+            state.Phase = Phase.Work;
+            state.PhaseTime = 0;
+        }
         if (state.InventoryDelta == 0)
         {
             if (recipient._incomingFood != this || !CanOffer(recipient, starting: false))
                 return Status.Failure;
-            if (state.Elapsed < 8.0 / 12)
+            if (state.PhaseTime < 8.0 / 12)
                 return null;
             if (Inventory.GiveFood(recipient.Inventory, HandoffReserve(recipient)) == 0)
                 return Status.Failure;
@@ -424,7 +437,7 @@ internal sealed partial class HumanAgent
             recipient.Memory.Record(new(Kind.ReceiveFood, Status.Success, Motion.Tile, recipient.Memory.Now, state.Elapsed, 0, 1, 0));
             state.InventoryDelta = -1;
         }
-        return state.Elapsed >= 16.0 / 12 ? Status.Success : null;
+        return state.PhaseTime >= 16.0 / 12 ? Status.Success : null;
     }
 
     private void Finish(Status status)
