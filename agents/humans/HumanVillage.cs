@@ -88,6 +88,20 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
     internal Vector2I FoundingSite => stockpile;
     internal Vector2I Stockpile => TownHall is { Complete: true } hall ? hall.Access : FoundingSite;
     internal List<Vector2I> Depots { get; } = [];
+    internal int Radius { get; private set; } = VillageLayout.Radius;
+    internal double NextDistrictSearch { get; set; }
+
+    // Keep developed land in bounds through deaths, departures and mergers.
+    internal void ExpandBoundary(int residents)
+    {
+        Radius = Math.Max(Radius, VillageLayout.Radius + Math.Min(4, residents / 50));
+    }
+
+    internal void AddDistrict(Vector2I center)
+    {
+        _centers.Add(center);
+        Depots.Add(center);
+    }
     internal bool IsStorage(Vector2I tile) => tile == Stockpile || Depots.Contains(tile);
 
     internal Vector2I NearestStorage(HumanAgent person) => NearestStorage(person.Motion.Position);
@@ -304,6 +318,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
     {
         // Retire the second hall, but keep local access to the combined inventory.
         _centers.AddRange(other._centers);
+        Radius = Math.Max(Radius, other.Radius);
         Depots.Add(other.Stockpile);
         Depots.AddRange(other.Depots);
         var refund = Vector2I.Zero;

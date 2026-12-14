@@ -38,6 +38,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal bool LegacyHousing { get; init; }
     internal bool PriorHousingPlans { get; set; }
     internal bool PriorForestryRules { get; set; }
+    internal bool PriorDistrictRules { get; set; }
     internal Func<Vector2I, bool> CanPlantTree { get; init; } = _ => false;
     internal Func<Vector2I, HumanAgent, bool> PlantTree { get; init; } = (_, _) => false;
     internal bool LocalHousing => !LegacyHousing && !PriorHousingPlans;
@@ -126,7 +127,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     private bool AgriculturalGroundOpen(Vector2I cell, HumanVillage village, Func<Vector2I, bool> groundOpen)
     {
         int distance = village.DistanceSquaredToCenter(cell);
-        return distance is >= 9 and <= VillageLayout.Radius * VillageLayout.Radius
+        return distance >= 9 && distance <= village.Radius * village.Radius
             && !IsVillageSite(cell) && !IsAgriculturalSite(cell) && !Layout.IsRoad(cell)
             && groundOpen?.Invoke(cell) == true
             && !VillageLayout.HasNeighbor(cell, IsVillageSite);

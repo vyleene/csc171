@@ -23,10 +23,12 @@ internal sealed class HumanGroups
     {
         // Every founding center survives mergers. Include the outer fields
         // and a sight radius beyond them so residents can work at the edge.
-        const float radius = VillageLayout.Radius + HumanEnvironment.ThreatSightRadius + 1;
         foreach (var village in _inhabited)
+        {
+            float radius = village.Radius + HumanEnvironment.ThreatSightRadius + 1;
             if (village.DistanceSquaredToCenter(tile) <= radius * radius)
                 return true;
+        }
         return false;
     }
 
@@ -180,12 +182,16 @@ internal sealed class HumanGroups
         foreach (var residents in humans.Where(human => human.Village != null).GroupBy(human => human.Village))
         {
             var village = residents.Key;
+            int count = residents.Count();
+            if (!world.PriorDistrictRules)
+                village.ExpandBoundary(count);
             Layout.EnsureHub(world, village);
             if (world.LocalHousing)
                 village.ScheduleHomes(world);
             if (village.Pending != null)
                 continue;
-            int count = residents.Count();
+            if (village.Beds - count < HumanFamilies.MaxBirthSize)
+                TryOpenDistrict(world, village, count);
             if (village.PlanLoft(count))
                 continue;
             // Once residents have beds, let a reserve project create demand for
@@ -210,6 +216,8 @@ internal sealed class HumanGroups
             var routes = Layout.FindRoutes(world, village);
             if (Layout.FindLot(world, village, routes, house: !needsTownHall) is not { } lot)
             {
+                if (!needsTownHall && TryOpenDistrict(world, village, count, routes))
+                    continue;
                 // A cramped site can still increase capacity by upgrading existing buildings.
                 if (forFamily)
                     village.PlanUpgrade();
@@ -225,6 +233,28 @@ internal sealed class HumanGroups
             if (!needsTownHall)
                 Layout.Connect(village, routes, lot.RoadEnd, lot.Access);
         }
+    }
+
+    private bool TryOpenDistrict(HumanEnvironment world, HumanVillage village, int residents,
+        VillageLayout.Routes blockedRoutes = null)
+    {
+        // Merged settlements already provide additional centers. A village that
+        // cannot site a house may open its next district at half the usual size.
+        int perDistrict = blockedRoutes == null ? 100 : 50;
+        if (world.PriorDistrictRules || village.TownHall is not { Complete: true }
+            || residents < perDistrict * (village.Depots.Count + 1) || world.Time < village.NextDistrictSearch)
+            return false;
+
+        village.NextDistrictSearch = world.Time + 12;
+        var routes = blockedRoutes ?? Layout.FindRoutes(world, village);
+        if (Layout.FindDistrict(world, village, routes) is not { } center)
+            return false;
+
+        // Connect before registering the depot as a new road root.
+        Layout.Connect(village, routes, center);
+        _buildingSites.Add(center);
+        village.AddDistrict(center);
+        return true;
     }
 
     private void Associate(HumanEnvironment world, HumanAgent[] humans, HumanAgent human, double now)
@@ -340,9 +370,9 @@ internal sealed class HumanGroups
         int range = JoinRange;
         if (group.DistanceToStorage(human) > JoinRange)
         {
-            if (group.DistanceSquaredToCenter(human.Motion.Tile) > VillageLayout.Radius * VillageLayout.Radius)
+            if (group.DistanceSquaredToCenter(human.Motion.Tile) > group.Radius * group.Radius)
                 return false;
-            range = 2 * VillageLayout.Radius;
+            range = 2 * group.Radius;
         }
         var reachable = human.Motion.Search().Within(range);
         if (reachable.Contains(group.Stockpile))

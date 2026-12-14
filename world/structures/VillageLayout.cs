@@ -13,7 +13,7 @@ internal sealed class VillageLayout
     private const int HubSpacing = 2 * Radius;
     // Leave space for full-size roofs and a street in front of each row.
     private const int HouseSpacing = 3;
-    private const int RowSpacing = 4;
+    private static int RowSpacing(HumanVillage village) => village.Radius > Radius ? 3 : 4;
     private readonly Dictionary<Vector2I, HumanVillage> _roads = [];
     private readonly Dictionary<Vector2I, int> _links = [];
 
@@ -114,7 +114,7 @@ internal sealed class VillageLayout
 
         bool Extend(Vector2I from, Vector2I tile)
         {
-            if (village.DistanceSquaredToCenter(tile) > Radius * Radius || !world.Walkable(tile)
+            if (village.DistanceSquaredToCenter(tile) > village.Radius * village.Radius || !world.Walkable(tile)
                 || world.IsVillageSite(tile) || world.IsAgriculturalSite(tile) || !world.SiteOpen(tile, null)
                 || !_roads.TryAdd(tile, village))
                 return false;
@@ -132,6 +132,54 @@ internal sealed class VillageLayout
     }
 
     internal readonly record struct Lot(Vector2I Access, Vector2I RoadEnd, bool ClearTree);
+
+    internal Vector2I? FindDistrict(HumanEnvironment world, HumanVillage village, Routes routes)
+    {
+        Vector2I? best = null;
+        int bestScore = int.MinValue;
+        foreach (var (tile, route) in routes.Cells)
+        {
+            // Only use connected ground near the edge of an existing district.
+            int distance = village.DistanceSquaredToCenter(tile);
+            if (route.Steps == 0 || distance < 9 * 9 || world.HasTraffic(tile)
+                || !world.SiteOpen(tile, null) || !world.StockpileSiteOpen(tile)
+                || HasNeighbor(tile, world.IsAgriculturalSite) || HasNeighbor(tile, world.IsVillageSite)
+                || !HasRoomForHub(tile, world.Villages, village))
+                continue;
+
+            // Prefer short roads with space to extend streets outwards.
+            int open = 0;
+            foreach (var side in Sides)
+            {
+                var next = tile + side;
+                if (world.Walkable(next) && !world.IsAgriculturalSite(next)
+                    && village.DistanceSquaredToCenter(next) > distance)
+                    open++;
+            }
+            int score = distance + 20 * open - 3 * route.Steps;
+            if (open == 0 || score <= bestScore || !village.HasLocalBuilder(world, tile, false))
+                continue;
+            best = tile;
+            bestScore = score;
+        }
+        return best;
+    }
+
+    private static bool TooCloseToBuilding(HumanEnvironment world, HumanVillage village, Vector2I tile)
+    {
+        if (village.Radius == Radius)
+            return HasNeighbor(tile, world.IsVillageSite);
+        // Houses may share corners. Keep the buffer around other structures.
+        for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+        {
+            var neighbor = tile + new Vector2I(x, y);
+            if (!world.IsVillageSite(neighbor)) continue;
+            if (x == 0 || y == 0 || !village.Homes.Exists(h => h.Access == neighbor))
+                return true;
+        }
+        return false;
+    }
 
     internal Lot? FindLot(HumanEnvironment world, HumanVillage village, Routes routes, bool house)
     {
@@ -172,12 +220,12 @@ internal sealed class VillageLayout
         {
             var tile = lot.Access;
             int radiusSquared = house ? village.DistanceSquaredToCenter(tile) : (tile - village.FoundingSite).LengthSquared();
-            if (radiusSquared > Radius * Radius || IsRoad(tile) || world.IsVillageSite(tile)
+            if (radiusSquared > village.Radius * village.Radius || IsRoad(tile) || world.IsVillageSite(tile)
                 || world.IsAgriculturalSite(tile) || !world.SiteOpen(tile, null) || world.HasTraffic(tile))
                 return;
             // Leave a grass strip around fields and room between larger house sprites.
             if (HasNeighbor(tile, world.IsAgriculturalSite)
-                || (house ? HasNeighbor(tile, world.IsVillageSite) : !HasRoomForHub(tile, world.Villages, village)))
+                || (house ? TooCloseToBuilding(world, village, tile) : !HasRoomForHub(tile, world.Villages, village)))
                 return;
             var hub = village.NearestStorage(HumanMotion.Anchor(tile));
             double score = house ? HouseCost(village, lot, tile - hub, steps) : HallCost(world, routes, tile, steps);
@@ -226,26 +274,27 @@ internal sealed class VillageLayout
 
     private static double HouseCost(HumanVillage village, Lot lot, Vector2I offset, int steps)
     {
+        int spacing = village.Radius > Radius ? 2 : HouseSpacing;
         double distance = offset.Length();
         // Long extensions cost more once they start consuming the farming fringe.
         double cost = steps * 0.45 + distance * 0.7 + Math.Max(0, distance - 7);
         if (lot.RoadEnd != lot.Access + Vector2I.Down)
             cost += 3;
-        if (offset.LengthSquared() < HouseSpacing * HouseSpacing)
+        if (offset.LengthSquared() < spacing * spacing)
             cost += 4;
         // Keep the central lane open and extend a row before starting a new one.
         if (offset.X == 0)
             cost += 6;
-        else if (offset.X % HouseSpacing != 0)
+        else if (offset.X % spacing != 0)
             cost += 1.8;
-        if (offset.Y % RowSpacing != 0)
+        if (offset.Y % RowSpacing(village) != 0)
             cost += 2.4;
         foreach (var home in village.Homes)
         {
             var gap = (home.Access - lot.Access).Abs();
-            if (gap.LengthSquared() < HouseSpacing * HouseSpacing)
+            if (gap.LengthSquared() < spacing * spacing)
                 cost += 3;
-            else if (gap.Y == 0 && gap.X == HouseSpacing)
+            else if (gap.Y == 0 && gap.X == spacing)
                 cost -= 1;
         }
         return cost;
@@ -267,7 +316,7 @@ internal sealed class VillageLayout
             foreach (var side in Sides)
             {
                 var tile = from + side;
-                if (village.DistanceSquaredToCenter(tile) > Radius * Radius || routes.Cells.ContainsKey(tile)
+                if (village.DistanceSquaredToCenter(tile) > village.Radius * village.Radius || routes.Cells.ContainsKey(tile)
                     || world.IsVillageSite(tile) || world.IsAgriculturalSite(tile) || IsRoad(tile) || !world.Walkable(tile))
                     continue;
                 routes.Cells.Add(tile, (from, steps));
@@ -277,7 +326,7 @@ internal sealed class VillageLayout
                 if (village.TownHall is { Complete: true })
                 {
                     var offset = tile - village.NearestStorage(HumanMotion.Anchor(tile));
-                    if (offset.X != 0 && (offset.Y - 1) % RowSpacing != 0)
+                    if (offset.X != 0 && (offset.Y - 1) % RowSpacing(village) != 0)
                         cost = 4;
                 }
                 frontier.Enqueue(tile, (priority.Cost + cost, routes.Cells.Count));

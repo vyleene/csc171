@@ -87,7 +87,8 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
         }
     }
 
-    internal static bool VillageCooldownPassed(HumanVillage village, double now) => now - village.LastBirth >= 12;
+    // One less three-second check per hundred residents, down to one check.
+    internal static int BirthCooldown(int residents) => 12 - 3 * Math.Min(3, residents / 100);
 
     // Furthest restriction passed by any pair in this village check.
     internal enum PairStage { None, Ready, Ancestry, Bond, Proximity, Dependents, Home, Tiles }
@@ -154,7 +155,8 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
                 (person.Female ? mothers : partners).Add(new(person, dependents));
         }
 
-        bool canBirth = beds > members.Length && VillageCooldownPassed(village, now);
+        int cooldown = world.PriorDistrictRules ? 12 : BirthCooldown(members.Length);
+        bool canBirth = beds > members.Length && now - village.LastBirth >= cooldown;
         var stage = PairStage.None;
         BirthSites sites = null;
         List<(Pair Pair, double Weight)> candidates = [];
