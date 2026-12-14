@@ -186,6 +186,8 @@ internal sealed class HumanGroups
             if (village.Pending != null)
                 continue;
             int count = residents.Count();
+            if (village.PlanLoft(count))
+                continue;
             // Once residents have beds, let a reserve project create demand for
             // missing materials instead of waiting for an accidental surplus.
             bool requestMaterials = world.LocalHousing && village.Beds > count;
@@ -272,7 +274,7 @@ internal sealed class HumanGroups
         {
             if (FindFoundingSite(world, first, second) is not { } site)
                 return false;
-            group = new HumanVillage(site, legacyWork: !world.UseVillageJobs);
+            group = new HumanVillage(site, legacyWork: !world.UseVillageJobs, environment: world);
             _sites.Add(site, group);
         }
         else if (members.Any(member => member.Village == group))

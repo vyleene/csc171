@@ -21,7 +21,7 @@ internal sealed class HumanSkills(HumanTrait traits = HumanTrait.None)
     internal static HumanSkill? WorkSkill(Kind action) => action switch
     {
         Kind.Gather or Kind.GatherStone => HumanSkill.Gathering,
-        Kind.GatherWood or Kind.Chop or Kind.CraftAxe => HumanSkill.Woodcraft,
+        Kind.GatherWood or Kind.Chop or Kind.CraftAxe or Kind.PlantTree => HumanSkill.Woodcraft,
         Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest => HumanSkill.Farming,
         Kind.BuildStructure or Kind.BuildPasture => HumanSkill.Construction,
         Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock

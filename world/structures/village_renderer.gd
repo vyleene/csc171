@@ -1,7 +1,8 @@
 extends Node2D
 
 const STOCKPILE := preload("res://assets/resource/stockpile/stockpile_base.svg")
-const FIRST_HALL_STAGE := 9
+const FIRST_HALL_STAGE := 12
+const LOFT_STAGE := FIRST_HALL_STAGE - 1
 # Mature forest trees are roughly 2–2.8 tiles tall. Finished houses run
 # from 1.26 to 1.86 tiles, with wider town halls marking the village center.
 const HOUSE_SCALE := 2.125
@@ -16,6 +17,10 @@ const BUILDINGS: Array[Texture2D] = [
 	preload("res://assets/structures/houses/tier3/house_tier_3_site.svg"),
 	preload("res://assets/structures/houses/tier3/house_tier_3_frame.svg"),
 	preload("res://assets/structures/houses/tier3/house_tier_3_complete.svg"),
+	# The loft adds dormers to the existing roof.
+	preload("res://assets/structures/houses/tier3/house_tier_3_complete.svg"),
+	preload("res://assets/structures/houses/tier3/house_tier_3_frame.svg"),
+	preload("res://assets/structures/houses/tier3/house_tier_3_complete.svg"),
 	preload("res://assets/structures/townhalls/tier1/town_hall_tier_1_site.svg"),
 	preload("res://assets/structures/townhalls/tier1/town_hall_tier_1_frame.svg"),
 	preload("res://assets/structures/townhalls/tier1/town_hall_tier_1_complete.svg"),
@@ -28,6 +33,15 @@ const BUILDINGS: Array[Texture2D] = [
 ]
 
 var _sites: Dictionary[Vector2i, Sprite2D] = {}
+
+
+class Dormers extends Node2D:
+	func _draw() -> void:
+		for x in [-5, 2]:
+			draw_rect(Rect2(x - 1, -20, 5, 5), Color("#1f1510"))
+			draw_rect(Rect2(x, -21, 3, 5), Color("#cca06c"))
+			draw_rect(Rect2(x - 1, -20, 5, 1), Color("#422717"))
+			draw_rect(Rect2(x + 1, -19, 1, 2), Color("#ffbd63"))
 
 
 func clear() -> void:
@@ -47,6 +61,10 @@ func sync(sites: Dictionary[Vector2i, int], tile_size: float) -> void:
 			sprite.position = (Vector2(tile) + Vector2(0.5, 0.625)) * tile_size
 			_sites[tile] = sprite
 			add_child(sprite)
+		if stage == LOFT_STAGE and sprite.get_child_count() == 0:
+			sprite.add_child(Dormers.new())
+		elif stage != LOFT_STAGE and sprite.get_child_count() > 0:
+			sprite.get_child(0).free()
 		if sprite.texture != texture:
 			sprite.texture = texture
 			sprite.scale = Vector2.ONE * (tile_size / 32.0)

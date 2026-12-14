@@ -18,6 +18,15 @@ internal sealed partial class VegetationKernel
     private readonly HashSet<Vector2I> _changedChunks = [];
     private readonly Dictionary<int, double> _fallStartedAt = [];
     private double _treeTime;
+    // Only original woodland sites regrow, preserving the map's open passages
+    // and the seeded species and appearance of each tree.
+    private const double SeedDelay = 8 * HumanLife.SecondsPerYear;
+    private const double Maturation = 4 * HumanLife.SecondsPerYear;
+    private readonly HashSet<int> _saplings = [];
+    private readonly PriorityQueue<int, (double Time, int Index)> _growth = new();
+    private readonly Dictionary<int, double> _due = [];
+    private Func<Vector2I, HumanAgent, bool> _siteAvailable;
+    private Action<Vector2I> _restorePerch;
     private const int FirstFallFrame = 8; // Skip the wind-up; the chop has already connected.
     private const int FallFrameCount = 16;
     private const double FallFps = 12;
@@ -26,7 +35,7 @@ internal sealed partial class VegetationKernel
     {
         int index = _grid.Index(cell);
         byte props = _placements[index];
-        if (_harvested.Contains(index))
+        if (_harvested.Contains(index) && !_saplings.Contains(index))
             props &= unchecked((byte)~(Tree | Wood));
         return props == 0 && (allowForage || _forage[index] == 0);
     }
@@ -54,6 +63,8 @@ internal sealed partial class VegetationKernel
             return "stone";
         int index = _grid.Index(cell);
         _harvested.Add(index);
+        if (_siteAvailable != null)
+            Schedule(index, SeedDelay);
         if (resource == HumanResource.Tree)
             _fallStartedAt[index] = _treeTime;
         _changedChunks.Add(FloorCell((Vector2)cell / ChunkSize));
@@ -70,6 +81,72 @@ internal sealed partial class VegetationKernel
             _fallStartedAt.Remove(index);
             _changedChunks.Add(FloorCell((Vector2)_grid.CellAt(index) / ChunkSize));
         }
+        while (_growth.TryPeek(out int index, out var next) && next.Time <= _treeTime)
+        {
+            _growth.Dequeue();
+            // A planter may have superseded the natural germination date.
+            if (!_due.TryGetValue(index, out double due) || due != next.Time) continue;
+            _due.Remove(index);
+            var tile = _grid.CellAt(index);
+            if (_saplings.Remove(index))
+            {
+                _harvested.Remove(index);
+                _restorePerch(tile);
+            }
+            else if (!_siteAvailable(tile, null))
+            {
+                Schedule(index, HumanLife.SecondsPerYear);
+                continue;
+            }
+            else if ((_placements[index] & Tree) != 0)
+            {
+                Sprout(index);
+            }
+            else
+            {
+                // Fallen branches replenish the starter wood needed for axes.
+                _harvested.Remove(index);
+            }
+            _changedChunks.Add(FloorCell((Vector2)tile / ChunkSize));
+        }
+    }
+
+    internal void EnableRegrowth(Func<Vector2I, HumanAgent, bool> siteAvailable, Action<Vector2I> restorePerch)
+    {
+        _siteAvailable = siteAvailable;
+        _restorePerch = restorePerch;
+        // Start the clock for stumps inherited from a pre-forestry save.
+        foreach (int index in _harvested)
+            Schedule(index, SeedDelay);
+    }
+
+    private void Schedule(int index, double delay)
+    {
+        _due[index] = _treeTime + delay;
+        _growth.Enqueue(index, (_due[index], index));
+    }
+
+    private void Sprout(int index)
+    {
+        _saplings.Add(index);
+        Schedule(index, Maturation);
+    }
+
+    internal bool IsStump(Vector2I tile)
+    {
+        if (!_grid.Bounds.HasPoint(tile)) return false;
+        int index = _grid.Index(tile);
+        return (_placements[index] & Tree) != 0 && _harvested.Contains(index) && !_saplings.Contains(index);
+    }
+
+    internal bool PlantTree(Vector2I tile, HumanAgent planter)
+    {
+        if (!IsStump(tile) || _siteAvailable == null || !_siteAvailable(tile, planter)) return false;
+        int index = _grid.Index(tile);
+        _fallStartedAt.Remove(index);
+        Sprout(index);
+        _changedChunks.Add(FloorCell((Vector2)tile / ChunkSize));
+        return true;
     }
 
     internal Godot.Collections.Dictionary<Vector2I, int> GetFallingTreeFrames()

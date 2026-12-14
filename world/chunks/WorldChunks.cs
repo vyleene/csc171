@@ -74,6 +74,8 @@ public sealed partial class WorldChunks : RefCounted
 
     public void AdvanceSimulation(double delta)
     {
+        if (_tick == _forestryUpdateTick)
+            _vegetation.EnableRegrowth(_humans.RegrowthSiteOpen, _animals.RestorePerch);
         if (_steps.Count == 0 || _steps[^1].Delta != delta)
             _steps.Add(new(_tick, delta));
         _tick++;

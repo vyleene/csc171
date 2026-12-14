@@ -53,7 +53,8 @@ internal sealed partial class VegetationKernel
     internal bool BlocksGroundTravel(Vector2I cell)
     {
         int index = _grid.Index(cell);
-        return (_placements[index] & (Stone | Ore)) != 0 || HasTreeAtIndex(index);
+        return (_placements[index] & (Stone | Ore)) != 0 || HasTreeAtIndex(index)
+            || ((_placements[index] & Tree) != 0 && _saplings.Contains(index));
     }
 
     private void PlanRegions(TerrainKernel terrain, Profile[] profiles, FastNoiseLite patches)

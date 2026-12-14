@@ -14,13 +14,14 @@ public sealed partial class WorldChunks
 {
     // Version the simulation rules along with the format. Each player action takes
     // place after exactly Tick steps, including multiple placements while paused.
-    private const int SaveVersion = 8;
+    private const int SaveVersion = 9;
     private readonly record struct Step(long Tick, double Delta);
     private readonly record struct Placement(long Tick, int Species, int X, int Y);
     private sealed record Save(int Version, string Seed, int Size, bool Genetics, long Ticks,
         Step[] Steps, Placement[] Placements, string LedgerHash, float X, float Y, float Zoom,
         int Speed, bool Paused, int Following, int Year, int? Founders = null, long? FoodUpdateTick = null,
-        long? DistributionUpdateTick = null, long? PredatorUpdateTick = null, long? HousingUpdateTick = null);
+        long? DistributionUpdateTick = null, long? PredatorUpdateTick = null, long? HousingUpdateTick = null,
+        long? ForestryUpdateTick = null);
 
     private string _seed;
     private int _size;
@@ -30,6 +31,7 @@ public sealed partial class WorldChunks
     private long _distributionUpdateTick;
     private long _predatorUpdateTick;
     private long _housingUpdateTick;
+    private long _forestryUpdateTick;
     private readonly List<Step> _steps = [];
     private readonly List<Placement> _placements = [];
     private Save _pendingSave;
@@ -46,6 +48,7 @@ public sealed partial class WorldChunks
         _distributionUpdateTick = 0;
         _predatorUpdateTick = 0;
         _housingUpdateTick = 0;
+        _forestryUpdateTick = 0;
         _steps.Clear();
         _placements.Clear();
     }
@@ -68,7 +71,7 @@ public sealed partial class WorldChunks
             var save = new Save(version, _seed, _size, _humans.IsGeneticAlgorithmEnabled(), _tick,
                 [.. _steps], [.. _placements], LedgerHash(), camera.X, camera.Y, zoom, speed, paused,
                 following, _humans.WorldYear(), _founders, _foodUpdateTick, _distributionUpdateTick, _predatorUpdateTick,
-                _housingUpdateTick);
+                _housingUpdateTick, _forestryUpdateTick);
             var data = JsonSerializer.SerializeToUtf8Bytes(save);
             // Only replace the previous save after a complete, flushed write.
             using (var file = File.Create(path + ".tmp"))
@@ -106,6 +109,7 @@ public sealed partial class WorldChunks
                 || save.DistributionUpdateTick < (save.FoodUpdateTick ?? save.Ticks) || save.DistributionUpdateTick > save.Ticks
                 || save.PredatorUpdateTick < (save.DistributionUpdateTick ?? save.Ticks) || save.PredatorUpdateTick > save.Ticks
                 || save.HousingUpdateTick < (save.PredatorUpdateTick ?? save.Ticks) || save.HousingUpdateTick > save.Ticks
+                || save.ForestryUpdateTick < (save.HousingUpdateTick ?? save.Ticks) || save.ForestryUpdateTick > save.Ticks
                 || string.IsNullOrWhiteSpace(save.Seed)
                 || (save.Ticks > 0 && (save.Steps.Length == 0 || save.Steps[0].Tick != 0)))
                 return new();
@@ -155,6 +159,8 @@ public sealed partial class WorldChunks
         _distributionUpdateTick = save.DistributionUpdateTick ?? save.Ticks;
         _predatorUpdateTick = save.PredatorUpdateTick ?? save.Ticks;
         _housingUpdateTick = save.HousingUpdateTick ?? save.Ticks;
+        _forestryUpdateTick = save.ForestryUpdateTick ?? save.Ticks;
+        _humans.Environment.PriorForestryRules = _forestryUpdateTick > 0;
         _humans.Environment.PriorHousingPlans = _housingUpdateTick > 0;
         _humans.Environment.PredatorsAvoidVillages = _predatorUpdateTick == 0;
         _humans.Environment.PriorDistributionRules = _distributionUpdateTick > 0;
@@ -167,6 +173,7 @@ public sealed partial class WorldChunks
             if (_tick == _distributionUpdateTick) _humans.Environment.PriorDistributionRules = false;
             if (_tick == _predatorUpdateTick) _humans.Environment.PredatorsAvoidVillages = true;
             if (_tick == _housingUpdateTick) _humans.Environment.PriorHousingPlans = false;
+            if (_tick == _forestryUpdateTick) _humans.Environment.PriorForestryRules = false;
             while (placement < save.Placements.Length && save.Placements[placement].Tick == _tick)
             {
                 var action = save.Placements[placement++];

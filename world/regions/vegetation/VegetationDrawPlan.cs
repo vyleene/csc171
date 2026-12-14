@@ -71,10 +71,11 @@ internal sealed partial class VegetationKernel
                     continue;
                 }
                 // A falling tree is already harvested in the simulation, but still needs a sprite.
-                bool hideHarvest = _harvested.Contains(index) && !_fallStartedAt.ContainsKey(index);
+                bool sapling = _saplings.Contains(index);
+                bool hideHarvest = !sapling && _harvested.Contains(index) && !_fallStartedAt.ContainsKey(index);
                 if (!fullDetail)
                 {
-                    AddLargeProps(plan, local, regionType, flags, canopyRng, hideHarvest);
+                    AddLargeProps(plan, local, regionType, flags, canopyRng, hideHarvest, sapling);
                     continue;
                 }
 
@@ -96,19 +97,20 @@ internal sealed partial class VegetationKernel
                 }
                 else if (flags != 0)
                 {
-                    AddLargeProps(plan, local, regionType, flags, canopyRng, hideHarvest);
+                    AddLargeProps(plan, local, regionType, flags, canopyRng, hideHarvest, sapling);
                 }
             }
         }
         return plan.ToArray();
     }
 
-    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng, bool hideHarvest)
+    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng, bool hideHarvest, bool sapling)
     {
         if ((flags & Tree) != 0)
         {
             int start = plan.Count;
-            AddProp(plan, local, PropKind.Tree, regionType, Palette(PropKind.Tree, regionType), rng);
+            AddProp(plan, local, PropKind.Tree, regionType, Palette(PropKind.Tree, regionType), rng,
+                sizeScale: sapling ? 0.35f : 1f);
             // Keep consuming the original seeded draws so neighboring plants don't change.
             if (hideHarvest)
                 plan.RemoveRange(start, plan.Count - start);

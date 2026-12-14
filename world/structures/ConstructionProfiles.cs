@@ -16,6 +16,7 @@ internal static class ConstructionProfiles
         new(Wood: 4, Stone: 2),
         new(Wood: 8, Stone: 4),
         new(Wood: 16, Stone: 8),
+        new(Wood: 12, Stone: 6), // Loft, three additional beds in the existing footprint.
     ];
 
     // RequiredFood is a stockpile threshold. RequiredHouses counts finished houses

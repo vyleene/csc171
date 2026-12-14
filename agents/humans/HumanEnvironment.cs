@@ -37,6 +37,9 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     // Only the headless control runs opt into the pre-capacity rules.
     internal bool LegacyHousing { get; init; }
     internal bool PriorHousingPlans { get; set; }
+    internal bool PriorForestryRules { get; set; }
+    internal Func<Vector2I, bool> CanPlantTree { get; init; } = _ => false;
+    internal Func<Vector2I, HumanAgent, bool> PlantTree { get; init; } = (_, _) => false;
     internal bool LocalHousing => !LegacyHousing && !PriorHousingPlans;
     // Versions 1–3 required three clear tiles and drew numeric steps conditionally.
     internal bool PriorBirthRules { get; init; }

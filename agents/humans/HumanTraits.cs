@@ -140,7 +140,7 @@ internal static class HumanTraits
 
     internal static double Productivity(this T traits, Kind action) => action switch
     {
-        Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.Harvest when traits.Has(T.GreenThumb) => 1.25,
+        Kind.Till or Kind.Plant or Kind.PlantTree or Kind.Water or Kind.Weed or Kind.Harvest when traits.Has(T.GreenThumb) => 1.25,
         Kind.FeedLivestock or Kind.TameLivestock or Kind.HarvestLivestock
             or Kind.MilkCow or Kind.CollectEggs when traits.Has(T.BeastFriend) => 1.25,
         Kind.GatherWood or Kind.Chop or Kind.CraftAxe when traits.Has(T.Woodworker) => 1.25,

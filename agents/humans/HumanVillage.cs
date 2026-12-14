@@ -12,12 +12,13 @@ internal enum HumanPriority { FoodSecurity, Safety, Construction, Supplies }
 
 // A village supplies physical sites; these rules own material/food accounting
 // and the agent-side utility of work. No scene or land-use system is required.
-internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
+internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, HumanEnvironment environment = null)
 {
+    private bool PriorForestryRules => environment?.PriorForestryRules == true;
     internal const int FoodReserve = 1;
     internal const double HouseholdHunger = 0.60;
     internal const int NearbyFoodRange = 8;
-    private static readonly int[] TierBeds = [0, 3, 4, 5];
+    private static readonly int[] TierBeds = [0, 3, 4, 5, 8];
     private static readonly int FoodCapacity = ConstructionProfiles.TownHalls.Max(profile => profile.RequiredFood);
     private static readonly int WoodCapacity = ConstructionProfiles.TownHalls.Concat(ConstructionProfiles.Houses)
         .Max(profile => profile.Wood);
@@ -183,6 +184,18 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         var home = new Shelter(access);
         Homes.Add(home);
         Pending = new(home, ConstructionProfiles.Houses[0]);
+        return true;
+    }
+
+    // A loft adds the same capacity as a starter house without using a new lot.
+    internal bool PlanLoft(int residents)
+    {
+        if (PriorForestryRules || Pending != null || TownHall?.Tier != ConstructionProfiles.TownHalls.Count
+            || Beds - residents >= HumanFamilies.MaxBirthSize)
+            return false;
+        var home = Homes.FirstOrDefault(h => h.Tier == 3 && ProjectFor(h) == null);
+        if (home == null) return false;
+        Pending = new(home, ConstructionProfiles.Houses[home.Tier]);
         return true;
     }
 
@@ -511,6 +524,13 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
             yield break;
         var personal = agent.Inventory;
         double hunger = agent.Needs.Hunger;
+        // Offer a partial load even to retired workers before the optional
+        // meal pickup below. Essential food and rest still come first.
+        if (!PriorForestryRules && agent.Life.Stage != HumanStage.Child && personal.Wood > 0
+            && !(agent.Job == HumanWork.Materials && personal.Stone >= 3 && !personal.HasAxe && personal.Wood <= 2
+                && !Jobs.HasWoodcutter)
+            && Shortfall.X > 0 && Shared.HasWoodSpace(1) && hunger < 0.40 && agent.Needs.Fatigue < 0.55)
+            yield return (HumanTransfer.DepositWood, 0.92);
         // Let slower residents pack a meal while passing a stocked depot.
         // Don't drain the village's central reserve for a future need.
         if (!prior && agent.Life.Stage != HumanStage.Adult && personal.Food == 0
@@ -545,12 +565,14 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
             yield return (HumanTransfer.DepositFood, 0.44);
         if (agent.Life.Stage != HumanStage.Adult || hunger >= 0.40)
             yield break;
-        if (personal.Wood > AxeReserve(personal, members) && Shared.HasWoodSpace(1))
+        if ((PriorForestryRules || Shortfall.X == 0) && personal.Wood > AxeReserve(personal, members) && Shared.HasWoodSpace(1))
             yield return (HumanTransfer.DepositWood, personal.HasAxe && !personal.HasWoodSpace(HumanInventory.ChopYield)
                 && Clearing.Count > 0 ? 0.70 : 0.46);
         if (personal.HasAxe && personal.Stone > 0 && Shared.Stone < Shared.StoneCapacity)
             yield return (HumanTransfer.DepositStone, 0.47);
-        if (!personal.HasAxe && personal.Wood < 2 && Shared.Wood > 0 && (!BuildingWoodPriority(members) || personal.Stone >= 3))
+        if (!personal.HasAxe && personal.Wood < 2 && Shared.Wood > 0
+            && (PriorForestryRules ? !BuildingWoodPriority(members) || personal.Stone >= 3
+                : Shared.Wood > RemainingCost.X && personal.Stone >= 3))
             yield return (HumanTransfer.WithdrawWood, agent.Motion.Tile == Stockpile ? 0.62 : 0.48);
     }
 
@@ -571,6 +593,9 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
             yield break;
         if (personal.HasAxe)
         {
+            // Put idle household supplies back into circulation via a real hauling trip.
+            if (!PriorForestryRules && personal.Wood == 0 && stored.Wood > 0 && Shortfall.X > 0)
+                yield return HumanTransfer.WithdrawWood;
             if (personal.Wood > 0 && stored.HasWoodSpace(1) && Shortfall.X == 0)
                 yield return HumanTransfer.DepositWood;
             if (personal.Stone > 0 && stored.Stone < stored.StoneCapacity && Shortfall.Y == 0)
@@ -598,7 +623,8 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
     };
 
     private int AxeReserve(HumanInventory inventory, int members) =>
-        inventory.HasAxe || (BuildingWoodPriority(members) && inventory.Stone < 3) ? 0 : 2;
+        inventory.HasAxe || (!PriorForestryRules && Shortfall.X > 0)
+            || (BuildingWoodPriority(members) && inventory.Stone < 3) ? 0 : 2;
 
     // Prioritize the next stage, even if later stages need more supplies.
     internal bool PriorityDelivery(HumanTransfer transfer, HumanInventory inventory, int members)
@@ -610,7 +636,8 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false)
         var needed = Pending.StageCost - new Vector2I(Shared.Wood, Shared.Stone);
         return transfer switch
         {
-            HumanTransfer.DepositWood => needed.X > 0 && inventory.Wood - AxeReserve(inventory, members) >= needed.X,
+            HumanTransfer.DepositWood => needed.X > 0 && inventory.Wood - AxeReserve(inventory, members)
+                >= (PriorForestryRules ? needed.X : 1),
             HumanTransfer.DepositStone => needed.Y > 0 && inventory.Stone >= needed.Y,
             _ => false,
         };

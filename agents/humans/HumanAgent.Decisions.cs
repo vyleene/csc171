@@ -337,6 +337,16 @@ internal sealed partial class HumanAgent
         bool supply = Job == null || !Village.Specialization || Village.WorkOpen(HumanWork.Materials);
         bool needWood = supply && (shared == null || (shared.HasWoodSpace(1) && (shortage.X > 0 || shared.Wood < 2)));
         bool canGatherMaterials = canWork && _world.CanGatherMaterials(this);
+        // Replant from a neighboring stand, including immediately after a cut.
+        // Cleared construction sites remain reserved for their intended use.
+        if (canGatherMaterials && !_world.PriorForestryRules && Inventory.HasAxe)
+            foreach (var side in Cardinal)
+            {
+                var stump = Motion.Tile + side;
+                if (!_world.CanPlantTree(stump)) continue;
+                options.Add(new(Kind.PlantTree, Motion.Tile, 0.88, 1.6) { Site = stump, Group = Village });
+                break;
+            }
         bool seekTree = canGatherMaterials && needWood
             && Inventory.HasAxe && Inventory.HasWoodSpace(HumanInventory.ChopYield);
         double foodFloor = Village is { Beds: > 0 } && shared.Food < HumanVillage.FoodReserve ? 0.44 : 0.18;
@@ -501,11 +511,12 @@ internal sealed partial class HumanAgent
             foreach (var (transfer, score) in group.Transfers(this, members, caring))
             {
                 bool withdraw = transfer is HumanTransfer.WithdrawFood or HumanTransfer.WithdrawWood;
-                // A trip to collect or deliver food need not lock the whole store.
+                // Food trips and parallel wood deliveries need no exclusive lock.
                 // Commit rechecks stock and capacity when each carrier arrives.
                 bool pickup = transfer == HumanTransfer.WithdrawFood;
                 bool sharedAccess = group.UseLocalPantries && (pickup || transfer == HumanTransfer.DepositFood)
-                    || (!PriorDistributionRules && pickup);
+                    || (!PriorDistributionRules && pickup)
+                    || (!_world.PriorForestryRules && transfer == HumanTransfer.DepositWood && group.Shortfall.X > 0);
                 if (!PriorDistributionRules && pickup)
                 {
                     if (Needs.Fatigue >= Urgent && !search.Within(HumanVillage.NearbyFoodRange).Contains(storage)) continue;
@@ -584,6 +595,7 @@ internal sealed partial class HumanAgent
             double score = transfer switch
             {
                 HumanTransfer.WithdrawFood => caring ? 0.79 : Needs.Hunger + 0.06,
+                HumanTransfer.WithdrawWood when !_world.PriorForestryRules && group.Shortfall.X > 0 => 0.78,
                 HumanTransfer.WithdrawWood or HumanTransfer.WithdrawStone => 0.49,
                 _ => 0.46,
             };

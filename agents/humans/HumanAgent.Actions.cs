@@ -250,6 +250,8 @@ internal sealed partial class HumanAgent
                 return true;
             case Kind.CraftAxe:
                 return Inventory.Craft();
+            case Kind.PlantTree:
+                return Life.Stage == HumanStage.Adult && _world.PlantTree(plan.Site.Value, this);
             case Kind.Chop:
                 if (!Inventory.HasAxe || !Inventory.HasWoodSpace(HumanInventory.ChopYield)
                     || !CanChop(plan.Site.Value)

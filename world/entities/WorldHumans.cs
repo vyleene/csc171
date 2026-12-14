@@ -72,6 +72,8 @@ public sealed partial class WorldHumans : RefCounted
             LegacyTraits = legacyTraits,
             // Until a group has a stockpile, leave founders free to meet and forage.
             CanGatherMaterials = human => human.Village != null,
+            CanPlantTree = tile => vegetation.IsStump(tile) && RegrowthSiteOpen(tile, null),
+            PlantTree = vegetation.PlantTree,
             HasResource = (kind, tile) => kind switch
             {
                 HumanResource.Food => animals.Ground.HasForage(tile),
@@ -125,6 +127,12 @@ public sealed partial class WorldHumans : RefCounted
     }
 
     internal HumanEnvironment Environment => _environment;
+
+    internal bool RegrowthSiteOpen(Vector2I tile, HumanAgent planter) =>
+        !_environment.IsVillageSite(tile) && !_environment.IsAgriculturalSite(tile)
+        && !_environment.Layout.IsRoad(tile) && !_environment.HasTraffic(tile)
+        && _environment.SiteOpen(tile, planter) && !_environment.HasRoamTarget(tile)
+        && !_animals.Ground.IsOccupied(tile);
 
     internal bool IsOccupied(Vector2I tile) => _environment.HasTraffic(tile) || !_environment.SiteOpen(tile, null)
         || _environment.IsVillageSite(tile) || _environment.IsAgriculturalSite(tile);
@@ -414,7 +422,7 @@ public sealed partial class WorldHumans : RefCounted
                 HumanWork.Foraging => "Gathers wild food and hunts to replenish village stores.",
                 HumanWork.Farming => "Plants, tends and harvests village crops.",
                 HumanWork.Livestock => "Cares for livestock and collects milk and eggs.",
-                HumanWork.Materials => "Collects wood and stone for building projects.",
+                HumanWork.Materials => "Collects wood and stone for construction and replants trees.",
                 HumanWork.Construction => "Builds and upgrades homes and town halls.",
                 HumanWork.Provisioning => "Brings surplus food to empty home pantries.",
                 HumanWork.Medicine => "Treats wounded neighbors while the village needs care.",
@@ -520,7 +528,7 @@ public sealed partial class WorldHumans : RefCounted
             Kind.MilkCow when human.IsWorking => HumanClip.Milk,
             Kind.TreatWounds when human.IsWorking => HumanClip.Treat,
             Kind.ReceiveCare => HumanClip.Receive,
-            Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.Harvest or Kind.TameLivestock
+            Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.PlantTree or Kind.Harvest or Kind.TameLivestock
                 or Kind.FeedLivestock or Kind.HarvestLivestock when human.IsWorking => HumanClip.Gather,
             Kind.Water when human.IsWorking => HumanClip.Water,
             Kind.Fight => HumanClip.Fight,

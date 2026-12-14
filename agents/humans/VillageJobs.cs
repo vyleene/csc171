@@ -67,6 +67,7 @@ internal sealed class VillageJobs
     }
 
     internal int Assigned(HumanWork job) => _assigned[(int)job];
+    internal bool HasWoodcutter => _adults.Exists(adult => adult.Inventory.HasAxe);
     internal HumanWork? ClaimedBy(HumanAgent adult) =>
         _claims.TryGetValue(adult, out var task) ? task : null;
 

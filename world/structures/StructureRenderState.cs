@@ -25,13 +25,13 @@ internal static class StructureRenderState
     internal static Godot.Collections.Dictionary<Vector2I, int> Villages(IEnumerable<HumanVillage> villages)
     {
         Godot.Collections.Dictionary<Vector2I, int> sites = new();
-        // A stockpile is -1. Houses use 0–8 and town halls 9–17, with three textures per tier.
+        // A stockpile is -1. Houses use 0–11 and town halls 12–20.
         foreach (var village in villages)
         {
             if (village.TownHall is not { Complete: true })
                 sites.Add(village.FoundingSite, -1);
             if (village.TownHall is { } hall)
-                sites.Add(hall.Access, 9 + BuildingTexture(hall, village.Pending));
+                sites.Add(hall.Access, ConstructionProfiles.Houses.Count * 3 + BuildingTexture(hall, village.Pending));
             foreach (var depot in village.Depots)
                 sites.Add(depot, -1);
             foreach (var home in village.Homes)
