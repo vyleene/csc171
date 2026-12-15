@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Godot;
 using static Kinfield.Terrain.TerrainMath;
 
@@ -112,7 +113,6 @@ internal sealed class TerrainLandforms
         _mountainSampleStep = new Vector2I(Round(7 / grid.SampleScale.X), Round(7 / grid.SampleScale.Y));
         _surfaceSamples = new double[grid.CellCount];
         _uplandSamples = new double[grid.CellCount];
-        Array.Fill(_uplandSamples, double.PositiveInfinity);
 
         int Seed(int offset) => BinaryPrimitives.ReadInt32LittleEndian(digest.AsSpan(offset));
 
@@ -130,11 +130,16 @@ internal sealed class TerrainLandforms
         _landOffset = new Vector2(BinaryPrimitives.ReadInt16LittleEndian(digest.AsSpan(24)),
             BinaryPrimitives.ReadInt16LittleEndian(digest.AsSpan(26))) * 0.125f;
         ShapeCoast(BinaryPrimitives.ReadUInt64LittleEndian(digest.AsSpan(8)));
-        for (int index = 0; index < _surfaceSamples.Length; index++)
-            _surfaceSamples[index] = SurfaceHeight(grid.Sample(grid.CellAt(index)));
+        // Coast geometry and noise settings are read-only from here on. Each
+        // parallel pass finishes before the next pass reads neighboring cells.
+        Parallel.For(0, grid.CellCount, index =>
+            _surfaceSamples[index] = SurfaceHeight(grid.Sample(grid.CellAt(index))));
         RemoveLandSpurs();
         RefineShoreline();
         ShapeSeafloor();
+        // Mountain classification samples overlapping neighborhoods. Populate
+        // the whole cache once instead of racing on lazy writes.
+        Parallel.For(0, grid.CellCount, index => _uplandSamples[index] = SampleUpland(index));
     }
 
     private void ShapeCoast(ulong placementSeed)
@@ -467,21 +472,21 @@ internal sealed class TerrainLandforms
         const double depthPerUnit = 0.10;
         double shelfLimit = Math.Ceiling(-EdgeSeafloorHeight * maxShelfWidth / depthPerUnit);
         float halfTile = Math.Min(horizontal, vertical) * 0.5f;
-        for (int index = 0; index < distances.Length; index++)
+        Parallel.For(0, distances.Length, index =>
         {
             if (distances[index] == 0)
-                continue;
+                return;
             float shoreDistance = Math.Max(1, distances[index] - halfTile);
             // Past the shelf, relief and rim blending are already zero and depth is clamped.
             if (shoreDistance >= shelfLimit)
             {
                 _surfaceSamples[index] = EdgeSeafloorHeight;
-                continue;
+                return;
             }
             var point = _grid.Sample(_grid.CellAt(index));
             float radius = point.Length();
             if (radius >= DeepOceanRadius)
-                continue;
+                return;
             double shelf = Lerp(10, maxShelfWidth, ShelfWidth(point));
             // Underwater terrain cuts through the bands in deeper channels and raises broad shoals.
             var currentPoint = RotateWithRidge(point) * new Vector2(0.68f, 1.15f);
@@ -505,7 +510,7 @@ internal sealed class TerrainLandforms
             double outerFalloff = SmoothStep(442 + bankRelief * 12, DeepOceanRadius, radius);
             depth = Math.Max(depth, -EdgeSeafloorHeight * outerFalloff);
             _surfaceSamples[index] = -depth;
-        }
+        });
 
         void Sweep(int firstRow, int endRow, int firstColumn, int endColumn, int step)
         {
@@ -605,20 +610,12 @@ internal sealed class TerrainLandforms
         !_grid.Bounds.HasPoint(cell) || _surfaceSamples[_grid.Index(cell)] < 0;
 
     internal double UplandHeight(Vector2I cell) =>
-        _grid.Bounds.HasPoint(cell) ? UplandHeightAt(_grid.Index(cell)) : EdgeSeafloorHeight * 0.34;
-
-    internal double UplandHeightAt(int index)
-    {
-        ref double height = ref _uplandSamples[index];
-        if (double.IsPositiveInfinity(height))
-            height = SampleUpland(index);
-        return height;
-    }
+        _grid.Bounds.HasPoint(cell) ? _uplandSamples[_grid.Index(cell)] : EdgeSeafloorHeight * 0.34;
 
     internal double MountainHeightAt(int index)
     {
         if (_mountainSampleStep == Vector2I.Zero)
-            return UplandHeightAt(index);
+            return _uplandSamples[index];
 
         int width = _grid.Size.X;
         int column = index % width;
@@ -628,10 +625,10 @@ internal sealed class TerrainLandforms
         int south = Math.Min(_grid.Size.Y - 1, index / width + _mountainSampleStep.Y) * width + column;
         // A weighted neighborhood keeps the broad ridge while softening tile-sized notches.
         double smoothed = (Row(north) + 2 * Row(index) + Row(south)) / 16;
-        return Lerp(UplandHeightAt(index), smoothed, 0.7);
+        return Lerp(_uplandSamples[index], smoothed, 0.7);
 
         double Row(int center) =>
-            UplandHeightAt(center - west) + 2 * UplandHeightAt(center) + UplandHeightAt(center + east);
+            _uplandSamples[center - west] + 2 * _uplandSamples[center] + _uplandSamples[center + east];
     }
 
     private double SampleUpland(int index)

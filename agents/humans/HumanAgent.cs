@@ -71,7 +71,7 @@ internal sealed partial class HumanAgent
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
         _random.NextDouble(); // formerly endurance
         Life = new(age);
-        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: seed);
+        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), seed, world.Routes);
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
         Name = world.Names.Assign(profileSeed, female, Parents);

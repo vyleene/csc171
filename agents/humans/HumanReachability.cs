@@ -1,22 +1,27 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Godot;
 using Kinfield.Simulation;
 using Kinfield.Terrain;
 
 namespace Kinfield.People;
 
-// Shared only by sequential, terrain-only decisions. Cache the navigator's
-// exact neighbor order so shortest-path ties and random streams stay unchanged.
-internal sealed class HumanRouteGrid(TerrainGrid grid)
+// Workers share immutable neighbor lists, never visitation stamps or parents.
+internal sealed class HumanRouteGrid(TerrainGrid grid, HumanRouteGrid.Edge[][] neighbors = null)
 {
-    private readonly int[][] _neighbors = new int[grid.CellCount][];
+    internal readonly record struct Edge(int Index, Vector2I Tile);
+    private readonly Edge[][] _neighbors = neighbors ?? new Edge[grid.CellCount][];
     private readonly int[] _visited = new int[grid.CellCount];
     private readonly Vector2I[] _parents = new Vector2I[grid.CellCount];
     private int _stamp;
+    internal int Revision { get; private set; }
+
+    internal HumanRouteGrid Fork() => new(grid, _neighbors);
 
     internal void Invalidate(Vector2I tile)
     {
+        Revision++;
         // A changed tile also affects diagonal corner checks from adjacent tiles.
         for (int y = -1; y <= 1; y++)
             for (int x = -1; x <= 1; x++)
@@ -41,23 +46,44 @@ internal sealed class HumanRouteGrid(TerrainGrid grid)
 
     internal Vector2I Parent(Vector2I tile) => _parents[grid.Index(tile)];
 
+    private Edge[] Adjacent(Vector2I from, GroundAnimalNavigation navigation)
+    {
+        ref var slot = ref _neighbors[grid.Index(from)];
+        var adjacent = Volatile.Read(ref slot);
+        if (adjacent == null)
+        {
+            adjacent = Build(from, navigation);
+            // Two workers can discover the same cell. Publish only complete lists.
+            Volatile.Write(ref slot, adjacent);
+        }
+        return adjacent;
+    }
+
+    internal int Neighbors(Vector2I from, GroundAnimalNavigation navigation, Span<Vector2I> tiles)
+    {
+        var adjacent = Adjacent(from, navigation);
+        for (int i = 0; i < adjacent.Length; i++)
+            tiles[i] = adjacent[i].Tile;
+        return adjacent.Length;
+    }
+
     internal void Visit(Vector2I from, GroundAnimalNavigation navigation, List<Vector2I> cells)
     {
-        var neighbors = _neighbors[grid.Index(from)] ??= Build(from, navigation);
-        foreach (int next in neighbors)
+        foreach (var edge in Adjacent(from, navigation))
         {
+            int next = edge.Index;
             if (_visited[next] == _stamp) continue;
             _visited[next] = _stamp;
             _parents[next] = from;
-            cells.Add(grid.CellAt(next));
+            cells.Add(edge.Tile);
         }
     }
 
-    private int[] Build(Vector2I from, GroundAnimalNavigation navigation)
+    private Edge[] Build(Vector2I from, GroundAnimalNavigation navigation)
     {
         Span<Vector2I> tiles = stackalloc Vector2I[8];
-        int[] result = new int[navigation.Neighbors(from, tiles)];
-        for (int i = 0; i < result.Length; i++) result[i] = grid.Index(tiles[i]);
+        var result = new Edge[navigation.Neighbors(from, tiles)];
+        for (int i = 0; i < result.Length; i++) result[i] = new(grid.Index(tiles[i]), tiles[i]);
         return result;
     }
 }
@@ -71,8 +97,14 @@ internal sealed class HumanReachability
     private int _cursor;
     private bool _exhausted;
     private HumanRouteGrid _grid;
+    private HumanRouteGrid _terrain;
+    internal bool UsesGrid => _grid != null;
 
-    internal HumanReachability(Vector2I origin, GroundAnimalNavigation navigation) => Reset(origin, navigation);
+    internal HumanReachability(Vector2I origin, GroundAnimalNavigation navigation, HumanRouteGrid terrain = null)
+    {
+        Reset(origin, navigation);
+        _terrain = terrain;
+    }
 
     internal Vector2I Origin { get; private set; }
     internal GroundAnimalNavigation Navigation { get; private set; }
@@ -80,6 +112,7 @@ internal sealed class HumanReachability
     internal void Reset(Vector2I origin, GroundAnimalNavigation navigation)
     {
         _grid = null;
+        _terrain = null;
         Origin = origin;
         Navigation = navigation;
         _cursor = 0;
@@ -136,9 +169,13 @@ internal sealed class HumanReachability
                 if (_grid != null)
                     _grid.Visit(from, Navigation, _cells);
                 else
-                    foreach (var next in neighbors[..Navigation.Neighbors(from, neighbors)])
+                {
+                    // Nested searches can reuse edges but need private parents.
+                    int count = _terrain?.Neighbors(from, Navigation, neighbors) ?? Navigation.Neighbors(from, neighbors);
+                    foreach (var next in neighbors[..count])
                         if (_parents.TryAdd(next, from))
                             _cells.Add(next);
+                }
                 // Finish visiting siblings before stopping so this search can be resumed.
                 if (destination is { } target && Contains(target))
                     break;

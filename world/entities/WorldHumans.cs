@@ -32,6 +32,7 @@ public sealed partial class WorldHumans : RefCounted
     private int[] _renderIds = [];
     private Vector2[] _renderPositions = [];
     private int[] _renderPoses = [];
+    private int _renderCount = -1;
 
     public double SimulationSeconds() => _environment.Time;
     public int WorldYear() => 1 + (int)(_environment.Time / HumanLife.SecondsPerYear);
@@ -40,6 +41,17 @@ public sealed partial class WorldHumans : RefCounted
     public Vector2 HumanPosition(int index) =>
         (uint)index < _environment.Humans.Count && _environment.Humans[index].Death == HumanDeath.None
             ? _environment.Humans[index].Motion.Position : Vector2.Inf;
+
+    // The simulation can be one batch ahead of the sprites. Render IDs are
+    // packed in family-index order; indoor residents have no sprite to follow.
+    public Vector2 DisplayedHumanPosition(int index)
+    {
+        var current = HumanPosition(index);
+        if (_renderCount <= 0 || !current.IsFinite())
+            return current;
+        int slot = Array.BinarySearch(_renderIds, 0, _renderCount, index);
+        return slot >= 0 ? _renderPositions[slot] : current;
+    }
 
     public int NextLivingHuman(int index, int direction)
     {
@@ -179,11 +191,16 @@ public sealed partial class WorldHumans : RefCounted
     {
         HumanAgent closest = null;
         float best = radius * radius;
-        foreach (var human in _environment.Humans)
+        // Headless callers may not have requested a render snapshot yet.
+        bool displayed = _renderCount >= 0;
+        int count = displayed ? _renderCount : _environment.Humans.Count;
+        for (int slot = 0; slot < count; slot++)
         {
-            if (human.Death != HumanDeath.None || human.IsIndoors)
+            var human = _environment.Humans[displayed ? _renderIds[slot] : slot];
+            if (human.Death != HumanDeath.None || (!displayed && human.IsIndoors))
                 continue;
-            var center = human.Motion.Position + Vector2.Up * (0.25f * human.BodyScale);
+            var position = displayed ? _renderPositions[slot] : human.Motion.Position;
+            var center = position + Vector2.Up * (0.25f * human.BodyScale);
             float distance = point.DistanceSquaredTo(center);
             if (distance >= best)
                 continue;
@@ -194,7 +211,7 @@ public sealed partial class WorldHumans : RefCounted
     }
 
     public Vector2 HoverHuman(Vector2 point, float radius) =>
-        HumanAt(point, radius)?.Motion.Position ?? Vector2.Inf;
+        HumanAt(point, radius) is { } human ? DisplayedHumanPosition(human.Id) : Vector2.Inf;
 
     public string HumanNameAt(Vector2 point, float radius) =>
         HumanAt(point, radius)?.Name.Full ?? "";
@@ -476,7 +493,8 @@ public sealed partial class WorldHumans : RefCounted
     {
         int count = 0;
         Godot.Collections.Dictionary<Vector2I, int> treeHits = [];
-        var humans = _environment.Humans;
+        // The living roster retains family-ID order without scanning past generations.
+        var humans = _environment.Living;
         for (int index = 0; index < humans.Count; index++)
         {
             var human = humans[index];
@@ -524,6 +542,7 @@ public sealed partial class WorldHumans : RefCounted
                 | (size << 14) | (speed << 16);
             count++;
         }
+        _renderCount = count;
         // Godot copies these buffers into packed arrays; count excludes spare capacity.
         using var health = Variant.CreateFrom(_renderHealth);
         using var ids = Variant.CreateFrom(_renderIds);

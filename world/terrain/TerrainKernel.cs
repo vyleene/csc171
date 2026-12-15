@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading.Tasks;
 using Godot;
 using SHA256 = System.Security.Cryptography.SHA256;
 using static Kinfield.Terrain.TerrainGrid;
@@ -127,24 +128,27 @@ internal sealed class TerrainKernel
     private void BuildRegions(int seed)
     {
         using var warp = TerrainLandforms.MakeNoise(seed, 0.014f, 2);
-        Dictionary<Vector2I, Vector2[]> neighborhoods = [];
         var sites = new Vector2I[Grid.CellCount];
         var rock = new bool[Grid.CellCount];
-        var heights = _landforms.SurfaceSamples;
-        for (int index = 0; index < sites.Length; index++)
-        {
-            var cell = Grid.CellAt(index);
-            double height = heights[index];
-            _regionTypes[index] = ClassifyTerrain(cell, height);
-            if (_regionTypes[index] != (byte)RegionType.Forest)
-                continue;
-            sites[index] = RegionSiteAt(Grid.Sample(cell));
-            rock[index] = height >= 0.17 && MountainHeightAt(index) >= TerrainTerraces.MountainBaseHeight;
-        }
+        // Each worker caches its own Voronoi centers. Province growth and patch
+        // painting still visit the completed map in their original order.
+        Parallel.For(0, sites.Length, static () => new Dictionary<Vector2I, Vector2[]>(),
+            (index, _, neighborhoods) =>
+            {
+                var cell = Grid.CellAt(index);
+                double height = _landforms.SurfaceSamples[index];
+                _regionTypes[index] = ClassifyTerrain(cell, height);
+                if (_regionTypes[index] == (byte)RegionType.Forest)
+                {
+                    sites[index] = RegionSiteAt(Grid.Sample(cell), neighborhoods);
+                    rock[index] = height >= 0.17 && MountainHeightAt(index) >= TerrainTerraces.MountainBaseHeight;
+                }
+                return neighborhoods;
+            }, static _ => { });
         TerrainProvinces.Paint(Grid, _regionTypes, sites, seed);
         PaintMountainPatches(rock);
 
-        Vector2I RegionSiteAt(Vector2 point)
+        Vector2I RegionSiteAt(Vector2 point, Dictionary<Vector2I, Vector2[]> neighborhoods)
         {
             var sample = point + new Vector2(warp.GetNoise2Dv(point), warp.GetNoise2Dv(point + WarpOffset)) * RegionEdgeWarp;
             var first = FloorCell(sample / RegionSpacing) - Vector2I.One;

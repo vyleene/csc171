@@ -32,6 +32,7 @@ var _humans: WorldHumans
 var _map := Rect2()
 var _view_dirty := false
 var _simulation_speed := 1
+var _last_presented_frame := -1
 
 
 func _ready() -> void:
@@ -69,13 +70,15 @@ func _process(_delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	# Entities keep moving even when the camera and chunk streamer are idle.
-	# Keep the same step size at higher speeds so behavior does not change.
-	for step in _simulation_speed:
-		_world.AdvanceSimulation(delta)
-	for chunk in _world.TakeChangedPropChunks():
-		_chunks.refresh_props(chunk)
-	_sync_entities()
+	# A slow frame can trigger several physics callbacks before the next draw.
+	# Don't rebuild hundreds of sprites for intermediate states nobody sees.
+	if Engine.is_in_physics_frame():
+		var frame := Engine.get_process_frames()
+		if frame == _last_presented_frame:
+			_world.AdvanceSteps(delta, _simulation_speed)
+			return
+		_last_presented_frame = frame
+	_sync_entities(delta)
 
 
 func _set_simulation_speed(speed: int) -> void:
@@ -86,15 +89,32 @@ func _set_simulation_speed(speed: int) -> void:
 	_sync_entities()
 
 
-func _sync_entities() -> void:
-	_animal_renderer.sync(_animals, TILE_SIZE, float(_simulation_speed))
-	var humans: Dictionary = _humans.GetRenderState()
-	_human_renderer.sync(humans, TILE_SIZE, float(_simulation_speed))
-	_chunks.sync_tree_animations(humans.tree_hits, _world.GetFallingTreeFrames())
-	_village_renderer.sync(_humans.GetVillageRenderState(), TILE_SIZE)
+func _sync_entities(delta := 0.0) -> void:
+	# Finish all live-world reads before giving the worker exclusive access.
+	for chunk in _world.TakeChangedPropChunks():
+		_chunks.refresh_props(chunk)
 	_farm_renderer.sync(_humans, TILE_SIZE)
 	_pasture_renderer.sync(_humans, TILE_SIZE)
 	_path_renderer.sync(_humans, TILE_SIZE)
+	var ground := _animals.GetGroundRenderState()
+	var flying := _animals.GetFlyingRenderState()
+	var eggs := _animals.GetEggRenderState()
+	var humans := _humans.GetRenderState()
+	var falls := _world.GetFallingTreeFrames()
+	var villages := _humans.GetVillageRenderState()
+
+	# Draw the last completed batch while the next runs. Pause, placement and
+	# initial presentation use the same snapshots without advancing time.
+	var task := -1
+	if delta > 0.0 and _simulation_speed > 0:
+		task = WorkerThreadPool.add_task(_world.AdvanceSteps.bind(delta, _simulation_speed), true, "Simulation")
+	_animal_renderer.sync(ground, flying, eggs, TILE_SIZE, float(_simulation_speed))
+	_human_renderer.sync(humans, TILE_SIZE, float(_simulation_speed))
+	_chunks.sync_tree_animations(humans.tree_hits, falls)
+	_village_renderer.sync(villages, TILE_SIZE)
+	# Never carry a writer into input, HUD queries, chunk streaming or teardown.
+	if task != -1:
+		WorkerThreadPool.wait_for_task_completion(task)
 
 
 func _update_chunk_view() -> void:

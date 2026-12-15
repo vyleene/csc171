@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 using Kinfield.Simulation;
 using Kinfield.Structures;
@@ -49,19 +50,41 @@ internal sealed class HumanVillage(Vector2I stockpile)
 
     internal void InvalidateTrust(HumanAgent candidate) => _trust.Remove(candidate);
 
+    // Births, deaths and mergers invalidate the whole village at once. Split
+    // candidates, not voters: each sum must keep its original floating-point order.
+    private double[] _scores = [];
+
+    private void RebuildTrust()
+    {
+        if (_residents.Count < 96 || _trust.Count != 0 || System.Environment.ProcessorCount < 2)
+            return;
+        if (_scores.Length < _residents.Count)
+            Array.Resize(ref _scores, _residents.Count * 2);
+        Parallel.For(0, _residents.Count, ComputeTrust);
+        for (int i = 0; i < _residents.Count; i++)
+            _trust.Add(_residents[i], _scores[i]);
+    }
+
+    private void ComputeTrust(int index) => _scores[index] = SumTrust(_residents[index], Residents);
+
     private double Trust(HumanAgent candidate, ReadOnlySpan<HumanAgent> members)
     {
         // A merger reviews a temporary, differently ordered roster. Never reuse
         // its sums: floating-point addition must follow the original voter order.
         bool cache = members == Residents;
         if (cache && _trust.TryGetValue(candidate, out double trust)) return trust;
-        trust = 0;
+        trust = SumTrust(candidate, members);
+        if (cache) _trust[candidate] = trust;
+        return trust;
+    }
+
+    private static double SumTrust(HumanAgent candidate, ReadOnlySpan<HumanAgent> members)
+    {
+        double trust = 0;
         foreach (var member in members)
             if (member != candidate)
                 trust += member.AffinityWith(candidate);
-        trust /= Math.Max(1, members.Length - 1);
-        if (cache) _trust[candidate] = trust;
-        return trust;
+        return trust / Math.Max(1, members.Length - 1);
     }
     private readonly Dictionary<HumanAgent, int> _completed = [];
     private readonly Dictionary<HumanAgent, Vector2I> _contributions = [];
@@ -421,6 +444,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
             }
         }
         if (Specialization) Jobs.Review(members, hasHomes, shortOnFood, waiting, now);
+        if (members == Residents) RebuildTrust();
         HumanAgent best = null;
         double bestScore = -1;
         bool incumbentEligible = false;

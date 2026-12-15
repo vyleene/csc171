@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 
 namespace Kinfield.People;
@@ -17,6 +18,7 @@ internal sealed class HumanFamilies(int seed)
     internal const int MaxBirthSize = 3;
     private readonly Random _random = new(seed);
     private readonly Dictionary<HumanAgent, Pedigree> _pedigrees = [];
+    private bool[] _compatible = [];
     private double _nextCheck;
 
     internal void Advance(HumanEnvironment world, double now)
@@ -151,12 +153,28 @@ internal sealed class HumanFamilies(int seed)
         BirthSites sites = null;
         List<Pair> candidates = [];
         double total = 0;
+        // Resolve the mutable pedigree cache before splitting large family checks.
+        // Keep pair selection, ties, birth sites and RNG on the simulation thread.
+        int pairs = mothers.Count * partners.Count;
+        bool parallel = pairs >= 4096 && System.Environment.ProcessorCount > 1;
+        if (parallel)
+        {
+            if (_compatible.Length < pairs) Array.Resize(ref _compatible, pairs * 2);
+            var left = mothers.ConvertAll(m => Lineage(m.Person));
+            var right = partners.ConvertAll(p => Lineage(p.Person));
+            Parallel.For(0, mothers.Count, i =>
+            {
+                for (int j = 0; j < partners.Count; j++)
+                    _compatible[i * partners.Count + j] = Unrelated(mothers[i].Person, partners[j].Person, left[i], right[j]);
+            });
+        }
+        int pairIndex = 0;
         foreach (var mother in mothers)
         foreach (var partner in partners)
         {
             var a = mother.Person;
             var b = partner.Person;
-            if (!Compatible(a, b)) continue;
+            if (!(parallel ? _compatible[pairIndex++] : Compatible(a, b))) continue;
 
             bool bonded = Bonded(a, b);
             double distance = a.Motion.Position.DistanceSquaredTo(b.Motion.Position);
@@ -331,8 +349,11 @@ internal sealed class HumanFamilies(int seed)
     {
         if (first.Female == second.Female)
             return false;
-        var a = Lineage(first);
-        var b = Lineage(second);
+        return Unrelated(first, second, Lineage(first), Lineage(second));
+    }
+
+    private static bool Unrelated(HumanAgent first, HumanAgent second, Pedigree a, Pedigree b)
+    {
         // Exclude direct relatives, siblings and first cousins.
         return !a.All.Contains(second) && !b.All.Contains(first) && !a.Close.Overlaps(b.Close);
     }

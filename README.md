@@ -2,6 +2,16 @@
 
 A civilization simulation game using genetic algorithm for trait system.
 
+## Multithreading
+
+Terrain generation splits independent height and region calculations across CPU cores. Shoreline sweeps and province growth still run in order.
+
+During play, a Godot worker advances the simulation while the main thread draws the last completed frame. Each batch runs 1, 2 or 4 fixed steps in the same order as save replay. The worker finishes before the physics callback returns, so input, saves and the HUD never read a partially updated world. Pausing displays the latest state without advancing time.
+
+At 128 living humans, groups of pending route searches can use up to eight workers. Each search keeps its own visited cells and parents. If a tree changes walkability, later decisions discard stale searches. Large villages also split trust calculations and family compatibility checks across workers. Claims, elections, births and random draws still run in order. Catch-up physics steps skip redundant sprite updates.
+
+After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and replay consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks the final positions against the serial baseline.
+
 ## Human traits
 
 Humans can have multiple traits, but opposite traits cannot occur together. The [trait catalog](agents/humans/HumanTraits.cs) defines all 48 traits.

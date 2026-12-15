@@ -13,6 +13,23 @@ internal sealed partial class HumanAgent
 
     private const double FightReach = 1.5;
 
+    internal bool CanReachStorage(HumanVillage group, int range)
+    {
+        var search = _world.RentDecisionSearch(Motion, avoidDanger: true);
+        try
+        {
+            var reachable = search.Within(range);
+            if (reachable.Contains(group.Stockpile)) return true;
+            foreach (var depot in group.Depots)
+                if (reachable.Contains(depot)) return true;
+            return false;
+        }
+        finally
+        {
+            _world.ReturnDecisionSearch(search);
+        }
+    }
+
     private HumanSighting? FightTarget()
     {
         if (_world.RepelPredator == null || Life.Stage != HumanStage.Adult || Memory.Now < _fightRetryAt

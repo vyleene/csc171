@@ -369,13 +369,7 @@ internal sealed class HumanGroups
                 return false;
             range = 2 * group.Radius;
         }
-        var reachable = human.Motion.Search().Within(range);
-        if (reachable.Contains(group.Stockpile))
-            return true;
-        foreach (var depot in group.Depots)
-            if (reachable.Contains(depot))
-                return true;
-        return false;
+        return human.CanReachStorage(group, range);
     }
     private static double Distance(HumanAgent first, HumanAgent second) =>
         first.Motion.Position.DistanceTo(second.Motion.Position);

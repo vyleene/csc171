@@ -13,6 +13,7 @@ internal sealed class HumanMotion
     private readonly GroundAnimalNavigation _safeTerrain;
     private readonly Action<Vector2I, Vector2I> _onStepChanged;
     private readonly Random _routeRandom;
+    private readonly HumanRouteGrid _grid;
     private IReadOnlyList<Vector2> _danger = [];
     private List<Vector2I> _route = [];
     private int _next;
@@ -21,10 +22,11 @@ internal sealed class HumanMotion
     private GroundAnimalNavigation _routeTerrain;
 
     internal HumanMotion(Vector2I start, Func<Vector2I, bool> walkable,
-        Action<Vector2I, Vector2I> onStepChanged = null, int? routeSeed = null)
+        Action<Vector2I, Vector2I> onStepChanged = null, int? routeSeed = null, HumanRouteGrid grid = null)
     {
         Position = Anchor(start);
         Tile = start;
+        _grid = grid;
         _terrain = new(walkable, _ => true);
         _safeTerrain = new(cell => walkable(cell) && (!HasAvoidance || IsSafe(cell)), _ => true);
         _routeTerrain = _terrain;
@@ -71,7 +73,7 @@ internal sealed class HumanMotion
     }
 
     internal HumanReachability SearchFrom(Vector2I tile, bool avoidDanger = true) =>
-        new(tile, avoidDanger ? _safeTerrain : _terrain);
+        new(tile, avoidDanger ? _safeTerrain : _terrain, avoidDanger && HasAvoidance ? null : _grid);
 
     internal bool Travel(Vector2I destination, float pace, HumanReachability search)
     {

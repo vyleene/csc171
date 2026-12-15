@@ -60,6 +60,14 @@ public sealed partial class WorldChunks : RefCounted
     public Godot.Collections.Array<Profile> GetPopulationCensus() => Population?.Snapshot() ?? [];
     public int GetPopulationRevision() => Population?.Revision ?? 0;
 
+    // One worker owns the entire batch. Keep fixed steps and agent order intact
+    // so claims, random draws and population events match save replay.
+    public void AdvanceSteps(double delta, int steps)
+    {
+        for (int step = 0; step < steps; step++)
+            AdvanceSimulation(delta);
+    }
+
     public void AdvanceSimulation(double delta)
     {
         if (_tick == 0)

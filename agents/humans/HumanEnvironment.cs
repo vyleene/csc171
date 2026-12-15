@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 using Godot;
 using Kinfield.Entities;
@@ -32,9 +33,25 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     private HumanReachability _decisionSearch;
     internal HumanRouteGrid Routes { get; init; }
     private HumanReachability _gridOwner;
+    private readonly RouteJob[] _jobs = new RouteJob[Math.Min(8, System.Environment.ProcessorCount)];
+    private RouteJob _prepared;
     private double _time;
 
+    private sealed class RouteJob(HumanRouteGrid grid)
+    {
+        internal HumanMotion Motion;
+        internal HumanReachability Search;
+
+        internal void Prepare()
+        {
+            Search = Motion.Search(reuse: Search);
+            Search.UseGrid(grid);
+            Search.Within(16); // Common roaming and farming radius; extend on demand.
+        }
+    }
+
     internal IReadOnlyList<HumanAgent> Humans => _humans;
+    internal IReadOnlyList<HumanAgent> Living => _living;
     internal HumanFamilies Families { get; } = new(seed);
 
     internal Func<Vector2I, bool> CanPlantTree { get; init; } = _ => false;
@@ -168,8 +185,11 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
             return;
         _time += delta;
         Farms.Advance(_time);
-        foreach (var human in _living)
-            human.Advance(delta);
+        if (Routes != null && _living.Count >= 128 && _jobs.Length > 1)
+            AdvanceBatches(delta);
+        else
+            foreach (var human in _living)
+                human.Advance(delta);
 
         // Death can occur during iteration or in the preceding wildlife tick.
         // Compact in order, leaving the permanent family index untouched.
@@ -183,6 +203,45 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
             _groups.Advance(this, Families, _time);
         Families.Advance(this, _time);
     }
+
+    // Predict only terrain searches. Observe, choose, move and claim in the
+    // original order, including decisions that weren't predictable at tick start.
+    private void AdvanceBatches(double delta)
+    {
+        int start = 0;
+        while (start < _living.Count)
+        {
+            int end = start, count = 0;
+            while (end < _living.Count && count < _jobs.Length)
+            {
+                var human = _living[end++];
+                if (human.Action != null || human.Motion.IsMoving || human.Motion.HasAvoidance
+                    || human.Death != HumanDeath.None || human.IsIndoors)
+                    continue;
+                var job = _jobs[count++] ??= new RouteJob(Routes.Fork());
+                job.Motion = human.Motion;
+            }
+
+            int revision = Routes.Revision;
+            if (count >= Math.Min(6, _jobs.Length))
+                Parallel.For(0, count, PrepareRoute);
+            else
+                count = 0;
+
+            int next = 0;
+            for (; start < end; start++)
+            {
+                var human = _living[start];
+                // An earlier villager can chop or plant a tree in this batch.
+                if (next < count && Routes.Revision == revision && _jobs[next].Motion == human.Motion)
+                    _prepared = _jobs[next++];
+                human.Advance(delta);
+                _prepared = null;
+            }
+        }
+    }
+
+    private void PrepareRoute(int index) => _jobs[index].Prepare();
 
     internal bool SiteOpen(Vector2I cell, HumanAgent actor) =>
         !_sites.TryGetValue(cell, out var owner) || owner == actor;
@@ -199,6 +258,12 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     // Route lists outlive the decision; the incremental search itself does not.
     internal HumanReachability RentDecisionSearch(HumanMotion motion, bool avoidDanger)
     {
+        if (_prepared is { } job && job.Motion == motion && avoidDanger && !motion.HasAvoidance
+            && job.Search.Origin == motion.Tile)
+        {
+            _prepared = null;
+            return job.Search;
+        }
         var reuse = _decisionSearch;
         _decisionSearch = null;
         var search = motion.Search(avoidDanger, reuse);
@@ -215,6 +280,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal void ReturnDecisionSearch(HumanReachability search)
     {
         if (_gridOwner == search) _gridOwner = null;
+        else if (search.UsesGrid) return; // Retained by its worker slot.
         _decisionSearch ??= search;
     }
 

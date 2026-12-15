@@ -77,7 +77,7 @@ func _process(delta: float) -> void:
 		_camera.position += direction.normalized() * PAN_SPEED * delta / _camera.zoom
 		_world._constrain_camera()
 	elif is_following():
-		var point := _world._humans.HumanPosition(following_index)
+		var point := _world._humans.DisplayedHumanPosition(following_index)
 		if not point.is_finite():
 			stop_following()
 		elif _camera.position != point * _world.TILE_SIZE:
@@ -131,7 +131,7 @@ func cycle(direction: int) -> void:
 func follow(index: int) -> void:
 	if not _world or index < 0:
 		return
-	var point := _world._humans.HumanPosition(index)
+	var point := _world._humans.DisplayedHumanPosition(index)
 	if not point.is_finite():
 		return
 	follow_started.emit()
@@ -230,7 +230,7 @@ func _draw() -> void:
 	if _markers:
 		_draw_people(self, canvas, 5)
 	if is_following() and not _covered:
-		var point := _world._humans.HumanPosition(following_index)
+		var point := _world._humans.DisplayedHumanPosition(following_index)
 		if not point.is_finite():
 			return
 		var tip := (canvas * (point * _world.TILE_SIZE)).round()
