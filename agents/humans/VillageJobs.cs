@@ -128,7 +128,22 @@ internal sealed class VillageJobs
         Place(replacement, vacancy);
     }
 
-    private static int Fit(HumanAgent adult, HumanWork job)
+    internal static string FitHint(HumanTrait trait) => trait switch
+    {
+        HumanTrait.BerryNose or HumanTrait.Tracker => " Foraging fit +35.",
+        HumanTrait.GreenThumb => " Farming fit +50.",
+        HumanTrait.SeedSaver or HumanTrait.Rainmaker => " Farming fit +25.",
+        HumanTrait.BeastFriend => " Livestock fit +50.",
+        HumanTrait.Woodworker or HumanTrait.Prospector => " Materials fit +35.",
+        HumanTrait.MasterBuilder => " Construction fit +50.",
+        HumanTrait.PackRat => " Provisioning fit +35.",
+        HumanTrait.Quartermaster => " Provisioning fit +50.",
+        HumanTrait.Kindhearted => " Medicine fit +35.",
+        HumanTrait.Herbalist => " Medicine fit +50.",
+        _ => "",
+    };
+
+    internal static int Fit(HumanAgent adult, HumanWork job)
     {
         var a = adult.Attributes;
         var s = adult.Skills;

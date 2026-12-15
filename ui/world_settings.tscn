@@ -148,6 +148,7 @@ theme_type_variation = &"SizeButton"
 toggle_mode = true
 button_pressed = true
 button_group = SubResource("ButtonGroup_traits")
+metadata/condition = "classic"
 text = "Non-GA"
 accessibility_name = "Trait system without a genetic algorithm"
 script = ExtResource("3")
@@ -160,8 +161,34 @@ size_flags_horizontal = 3
 theme_type_variation = &"SizeButton"
 toggle_mode = true
 button_group = SubResource("ButtonGroup_traits")
+metadata/condition = "classic-ga"
 text = "GA"
 accessibility_name = "Genetic algorithm trait system"
+script = ExtResource("3")
+
+[node name="StudyGA" type="Button" parent="Center/Card/Form/TraitField/Modes"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SizeButton"
+toggle_mode = true
+button_group = SubResource("ButtonGroup_traits")
+metadata/condition = "ga"
+text = "Study GA"
+script = ExtResource("3")
+
+[node name="Uniform" type="Button" parent="Center/Card/Form/TraitField/Modes"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SizeButton"
+toggle_mode = true
+button_group = SubResource("ButtonGroup_traits")
+metadata/condition = "uniform"
+text = "Uniform"
+accessibility_name = "Non-GA (uniform selection)"
 script = ExtResource("3")
 
 [node name="TraitHint" type="Label" parent="Center/Card/Form/TraitField"]

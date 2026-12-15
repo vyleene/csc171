@@ -1,6 +1,6 @@
 extends Control
 
-signal world_requested(seed_text: String, size: Vector2i, use_ga: bool)
+signal world_requested(seed_text: String, size: Vector2i, condition: String)
 signal continue_requested
 signal cancel_requested
 
@@ -37,7 +37,7 @@ func show_title(save: Dictionary, message := "") -> void:
 	_play.theme_type_variation = &"" if _continue.visible else &"PrimaryButton"
 	if message.is_empty() and _continue.visible:
 		message = "Seed %s   ·   Year %d   ·   %d × %d   ·   %s" % [
-			save.seed, save.year, save.size, save.size, "GA" if save.ga else "Non-GA"]
+			save.seed, save.year, save.size, save.size, WorldSettings.LABELS[save.condition]]
 	_save_info.text = message
 	_save_info.visible = not message.is_empty()
 	_show_menu()
@@ -81,7 +81,7 @@ func _show_settings() -> void:
 	_fade_in(_settings)
 
 
-func _show_loading(seed_text: String, map_size: Vector2i, use_ga: bool) -> void:
+func _show_loading(seed_text: String, map_size: Vector2i, condition: String) -> void:
 	if not _settings.visible:
 		return
 	if _screen_fade != null:
@@ -90,7 +90,7 @@ func _show_loading(seed_text: String, map_size: Vector2i, use_ga: bool) -> void:
 	_status.text = "Generating world…"
 	_cancel.hide()
 	_loading.show()
-	world_requested.emit(seed_text, map_size, use_ga)
+	world_requested.emit(seed_text, map_size, condition)
 
 
 func _fade_in(screen: Control) -> void:

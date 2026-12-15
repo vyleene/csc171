@@ -67,7 +67,7 @@ func _return_to_title() -> void:
 
 func _continue_game() -> void:
 	_cancelled = false
-	_load_world(_save.seed, Vector2i(_save.size, _save.size), _save.ga, true)
+	_load_world(_save.seed, Vector2i(_save.size, _save.size), _save.condition, true)
 
 
 func _cancel_restore() -> void:
@@ -75,11 +75,11 @@ func _cancel_restore() -> void:
 	_world.CancelRestore()
 
 
-func _load_world(seed_text: String, size: Vector2i, use_ga: bool, restoring := false) -> void:
+func _load_world(seed_text: String, size: Vector2i, condition: String, restoring := false) -> void:
 	# The generator owns the world data until it finishes. Scene and GPU
 	# resources (including the overview texture) stay on the main thread.
 	var bounds: Rect2i
-	var generate := _world.RestoreGame if restoring else _world.GenerateWithGenetics.bind(seed_text, size, use_ga)
+	var generate := _world.RestoreGame if restoring else _world.GenerateCondition.bind(seed_text, size, condition)
 	if _generator.start(generate) == OK:
 		while _generator.is_alive():
 			if restoring:

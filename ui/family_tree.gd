@@ -149,8 +149,8 @@ func _branch(preserve_scroll := false) -> void:
 	offset_top = -floorf((height + 118) / 2.0) - (46 if expanded else 0)
 	offset_bottom = offset_top + height + 118
 	if expanded:
-		var mode := "GA" if _humans.IsGeneticAlgorithmEnabled() else "Non-GA"
-		$Summary.text = "%s   /   %d alive   /   %d births   /   Deepest G%d" % [
+		var mode: String = _humans.PolicyLabel().split(" · ")[0]
+		$Summary.text = "%s  ·  %d alive  ·  %d births  ·  G%d" % [
 			mode, _summary.alive, _summary.births, _summary.depth]
 	$Previous.disabled = _person.index == 0
 	$Next.disabled = _person.index == _summary.count - 1
@@ -366,6 +366,12 @@ func _details() -> void:
 		$Description.text = {"Founder": "Founder  /  Original attributes", "Placement": "Placed  /  Original attributes",
 			"Birth": "Non-GA  /  Independently rolled"}[_person.origin]
 		$Description.tooltip_text = ""
+		if _person.has("pairs"):
+			$Description.text = "Fresh rolls  /  Uniform selection\n%d eligible %s  /  %.1f%% chance" % [
+				_person.pairs, "pair" if _person.pairs == 1 else "pairs", _person.probability * 100]
+			$Description.tooltip_text = "Each eligible pair has equal probability. Children roll their own profile."
+	if _person.has("birth_size"):
+		$Description.tooltip_text += "\nChildren in this birth group: %d" % _person.birth_size
 	_label($Numbers, "Attribute", Rect2(10, 5, 144, 22), GOLD, false)
 	if inherited:
 		_label($Numbers, "Mother", Rect2(155, 5, 77, 22), MOTHER)
@@ -392,8 +398,11 @@ func _details() -> void:
 			var label := _label($Numbers, change, Rect2(374, y, 98, 20),
 				MINT if delta != 0 else (MOTHER if source == 0 else FATHER))
 			label.tooltip_text = origin if delta == 0 else "%s / Mutation %+d" % [origin, delta]
-			if delta == 0 and (_person.mutation_mask >> i) & 1:
-				label.tooltip_text = "%s / Mutation stopped at the score limit" % origin
+			if (_person.mutation_mask >> i) & 1:
+				var step: int = _person.steps[i]
+				if delta != step:
+					label.text = "%s%+d*" % [origin, delta]
+					label.tooltip_text = "%s / Mutation %+d limited to %+d at the score boundary" % [origin, step, delta]
 			label.mouse_filter = Control.MOUSE_FILTER_PASS
 		else:
 			_bar($Numbers, y, score, 235)
@@ -417,6 +426,11 @@ func _details() -> void:
 		row.add_child(name_label)
 		row.add_child(source)
 		$Traits/Rows.add_child(row)
+	for locus in _person.absent_redraws:
+		var absent := Label.new()
+		absent.text = "%s  /  Redraw to absence" % locus
+		absent.add_theme_color_override("font_color", MUTED)
+		$Traits/Rows.add_child(absent)
 
 
 func _bar(panel: Control, y: int, score: float, width: int, baseline := -1.0) -> void:

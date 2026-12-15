@@ -44,8 +44,9 @@ internal sealed partial class HumanAgent
     {
         _world = world;
         _random = new(seed);
-        // Founders keep their original rolls. A profile seed never drives movement or decisions.
+        // Founders keep their original rolls. Newborn and placement profiles have separate streams.
         int profileSeed = characteristicSeed ?? seed;
+        ProfileSeed = profileSeed;
         Attributes = attributes ?? HumanAttributes.Generate(profileSeed);
         Traits = traits ?? HumanTraits.Generate(profileSeed, Attributes);
         // New rolls and inheritance loci come last, so the low bits replay exactly.
@@ -74,7 +75,7 @@ internal sealed partial class HumanAgent
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
         _random.NextDouble(); // formerly endurance
         Life = new(age);
-        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: seed);
+        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: world.Study == null ? seed : StudyStreams.RouteSeed(seed));
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
         Name = world.Names.Assign(profileSeed, female, Parents);
@@ -96,6 +97,7 @@ internal sealed partial class HumanAgent
             world.Time, start, age, female, mother, father) ?? 0;
     }
 
+    internal int ProfileSeed { get; }
     internal HumanAttributes Attributes { get; }
     internal HumanLife Life { get; }
     internal HumanMotion Motion { get; }
@@ -121,6 +123,7 @@ internal sealed partial class HumanAgent
     internal IReadOnlyList<HumanAgent> Parents { get; }
     internal EntryOrigin Origin { get; }
     internal int Generation { get; }
+    internal HumanFamilies.BirthSelection Selection { get; init; }
     internal HumanGenetics.Inheritance Inheritance { get; init; }
     internal double LastBirth { get; set; } = double.NegativeInfinity;
     internal HumanWork? Job { get; set; }
@@ -317,6 +320,11 @@ internal sealed partial class HumanAgent
             var selected = UtilitySelector.SelectBest(options, option => Math.Clamp(option.Score, 0, 1), idle, Compare);
             if (selected.Kind is not (HumanActionKind.Idle or HumanActionKind.Rest or HumanActionKind.Flee or HumanActionKind.Fight))
                 _resume = null;
+#if DEBUG
+            if (InspectOption != null)
+                foreach (var option in options)
+                    InspectOption(option.Kind, option.Score, option == selected);
+#endif
             Start(selected, search);
         }
         finally

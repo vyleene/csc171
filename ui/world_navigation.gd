@@ -48,7 +48,7 @@ func bind(world: WorldScene, seed_text: String) -> void:
 	_terrain.texture = world._renderer.get_node("Overview").texture
 	$MapToggle.icon = _terrain.texture
 	$WorldInfo/Seed.text = "Seed " + seed_text
-	$WorldInfo/Mode.text = "GA" if world._humans.IsGeneticAlgorithmEnabled() else "Non-GA"
+	$WorldInfo/Mode.text = world._humans.PolicyLabel()
 	var tiles := Vector2i(world._map.size / world.TILE_SIZE)
 	$WorldInfo.tooltip_text = "Seed %s\n%d x %d tiles  /  %s\nElapsed simulation time" % [
 		seed_text, tiles.x, tiles.y, $WorldInfo/Mode.text]

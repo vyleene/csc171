@@ -273,6 +273,7 @@ internal sealed partial class HumanAgent
             var reciprocal = other.RelationshipWith(this);
             if (!GreetingDue(bond, Memory.Now, childhood) || !GreetingDue(reciprocal, other.Memory.Now, childhood))
                 continue;
+            if (!_world.MeetingAllowed("greeting", this, other.Motion.Tile)) continue;
             Greet(other, bond, childhood);
             other.Greet(this, reciprocal, childhood);
             if (Village != null && other.Village != null && Village != other.Village

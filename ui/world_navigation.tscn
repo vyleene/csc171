@@ -13,8 +13,8 @@ script = ExtResource("nav")
 layout_mode = 1
 offset_left = 14.0
 offset_top = 14.0
-offset_right = 278.0
-offset_bottom = 90.0
+offset_right = 358.0
+offset_bottom = 108.0
 
 [node name="Clock" type="TextureRect" parent="WorldInfo"]
 layout_mode = 1
@@ -36,9 +36,9 @@ theme_type_variation = &"Heading"
 
 [node name="Elapsed" type="Label" parent="WorldInfo"]
 layout_mode = 1
-offset_left = 149.0
+offset_left = 229.0
 offset_top = 12.0
-offset_right = 250.0
+offset_right = 330.0
 offset_bottom = 34.0
 text = "00:00:00"
 horizontal_alignment = 2
@@ -56,25 +56,26 @@ mouse_filter = 2
 layout_mode = 1
 offset_left = 44.0
 offset_top = 40.0
-offset_right = 174.0
+offset_right = 250.0
 offset_bottom = 62.0
 text_overrun_behavior = 3
 
 [node name="Mode" type="Label" parent="WorldInfo"]
 layout_mode = 1
-offset_left = 177.0
-offset_top = 40.0
-offset_right = 250.0
-offset_bottom = 62.0
-horizontal_alignment = 2
+offset_left = 8.0
+offset_top = 64.0
+offset_right = 336.0
+offset_bottom = 88.0
+theme_override_font_sizes/font_size = 13
+horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.54, 0.91, 0.67, 1)
 
 [node name="Out" type="Button" parent="."]
 layout_mode = 1
 offset_left = 14.0
-offset_top = 96.0
+offset_top = 114.0
 offset_right = 62.0
-offset_bottom = 132.0
+offset_bottom = 150.0
 mouse_default_cursor_shape = 2
 text = "-"
 tooltip_text = "Zoom out  (-)"
@@ -83,9 +84,9 @@ accessibility_name = "Zoom out  (-)"
 [node name="Fit" type="Button" parent="."]
 layout_mode = 1
 offset_left = 68.0
-offset_top = 96.0
+offset_top = 114.0
 offset_right = 182.0
-offset_bottom = 132.0
+offset_bottom = 150.0
 mouse_default_cursor_shape = 2
 text = "Fit map"
 tooltip_text = "Return to the whole map  (Home)"
@@ -94,9 +95,9 @@ accessibility_name = "Return to the whole map  (Home)"
 [node name="In" type="Button" parent="."]
 layout_mode = 1
 offset_left = 188.0
-offset_top = 96.0
+offset_top = 114.0
 offset_right = 236.0
-offset_bottom = 132.0
+offset_bottom = 150.0
 mouse_default_cursor_shape = 2
 text = "+"
 tooltip_text = "Zoom in  (+)"
@@ -105,9 +106,9 @@ accessibility_name = "Zoom in  (+)"
 [node name="MapToggle" type="Button" parent="."]
 layout_mode = 1
 offset_left = 242.0
-offset_top = 96.0
+offset_top = 114.0
 offset_right = 278.0
-offset_bottom = 132.0
+offset_bottom = 150.0
 mouse_default_cursor_shape = 2
 text = ""
 tooltip_text = "Show or hide the minimap  (M)"
@@ -119,9 +120,9 @@ theme_override_constants/icon_max_width = 22
 [node name="Map" type="PanelContainer" parent="."]
 layout_mode = 1
 offset_left = 14.0
-offset_top = 138.0
+offset_top = 156.0
 offset_right = 214.0
-offset_bottom = 338.0
+offset_bottom = 356.0
 visible = false
 
 [node name="Terrain" type="TextureRect" parent="Map"]

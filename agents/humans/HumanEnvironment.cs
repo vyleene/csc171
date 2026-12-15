@@ -153,13 +153,31 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
         Farms.Till(cell, village, elevation, field);
         return true;
     }
-    // Optional stress instrumentation; values are Stopwatch ticks.
+    internal StudyStreams Study { get; init; }
+    internal Action<string, bool> RecordAccess { get; set; }
+
+    // Match the six-step terrain limit on village negotiations. Ignore temporary danger.
+    internal bool MeetingAllowed(string kind, HumanAgent person, Vector2I destination)
+    {
+        if (Study == null && RecordAccess == null) return true;
+        var search = RentDecisionSearch(person.Motion, avoidDanger: false);
+        bool reachable = search.Within(6).Contains(destination);
+        ReturnDecisionSearch(search);
+        RecordAccess?.Invoke(kind, reachable);
+        return Study == null || reachable;
+    }
+
+    internal Action<HumanActionKind, HumanActionStatus> RecordOutcome { get; set; }
+    internal Action<FamilyObservation> RecordOpportunity { get; set; }
+    internal bool DetailedChecks { get; set; }
+    // Optional stress instrumentation. Values are Stopwatch ticks.
     internal Action<long> RecordDecisionTime { get; set; }
     internal Action<HumanTickPhase, long> RecordTickTime { get; set; }
     // Optional pre-birth observer. A null village marks a check with no settled members.
     internal Action<HumanFamilies, HumanVillage, HumanAgent[], double> RecordFamilyCheck { get; set; }
     // One observation per village check with a spare bed and elapsed cooldown.
     internal Action<HumanFamilies.PairStage, int> RecordSelection { get; set; }
+    internal Action<HumanAgent, HumanAgent, int, double, int> RecordBirth { get; set; }
     internal Action<string, HumanAgent, HumanAgent> RecordFamilyEvent { get; set; }
     internal Action<HumanAgent, HumanExchange.Visit, HumanExchange.Barrier?> RecordVisit { get; set; }
 

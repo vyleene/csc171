@@ -36,9 +36,9 @@ internal static class HumanTraits
 
         internal string Description(bool legacy) => legacy ? Effect : Trait switch
         {
-            T.Tiny => Effect + " Travel costs 10% less energy.",
-            T.Sluggish => Effect + " Travel costs 15% less energy.",
-            T.Glutton => Effect + " Eating restores 8 energy points.",
+            T.Tiny => Effect + " Walking adds 10% less fatigue per tile.",
+            T.Sluggish => Effect + " Walking adds 15% less fatigue per tile.",
+            T.Glutton => Effect + " Eating also restores up to 8 energy points.",
             _ => Effect,
         };
 
@@ -61,14 +61,14 @@ internal static class HumanTraits
         new(T.Brave, "Brave", Rarity.Common, "Can defend against predators at 55% health instead of 65% as an adult.", a => a.Courage, T.Coward),
         new(T.Coward, "Coward", Rarity.Common, "Avoids fighting and reacts to passing predators one tile sooner as an adult.", a => 100 - a.Courage, T.Brave),
         new(T.Kindhearted, "Kindhearted", Rarity.Common, "Gives voluntary food offers 30% more priority. Dependent care comes first.", a => (a.Empathy + a.Generosity) / 2.0, T.Greedy),
-        new(T.Greedy, "Greedy", Rarity.Common, "Lowers voluntary sharing priority by 35% and stockpile deposits by 20%.", a => 100 - a.Generosity, T.Kindhearted),
+        new(T.Greedy, "Greedy", Rarity.Common, "Reduces priority for voluntary offers by 35% and routine central deposits by 20%.", a => 100 - a.Generosity, T.Kindhearted),
         new(T.Workaholic, "Workaholic", Rarity.Uncommon, "Gives optional work 15% more priority while fed and rested.", a => a.Diligence, T.Lazy),
         new(T.Lazy, "Lazy", Rarity.Common, "Gives optional work 15% less priority and leisure roaming 15% more.", a => 100 - a.Diligence, T.Workaholic),
         new(T.Adventurous, "Adventurous", Rarity.Common, "Explores up to 20 steps during leisure, even after joining a village.", a => a.Curiosity, T.Homebody),
         new(T.Homebody, "Homebody", Rarity.Common, "Roams up to 5 steps during leisure and favors their own home.", a => 100 - a.Curiosity, T.Adventurous),
         new(T.Genius, "Genius", Rarity.Rare, "Gains 50% more practice in every skill. Lessons from mentors are unchanged.", a => (a.Intelligence + a.Recall) / 2.0),
         new(T.NaturalLeader, "Natural Leader", Rarity.Rare, "Adds 0.12 to leadership. Leading others grants at least 30 Diplomacy and 3 practice gains per year.", a => (a.Sociability + a.Intelligence + a.Courage) / 3.0),
-        new(T.GreenThumb, "Green Thumb", Rarity.Uncommon, "Tills, plants, waters, weeds and harvests crops 25% faster.", a => (a.Diligence + a.Dexterity) / 2.0),
+        new(T.GreenThumb, "Green Thumb", Rarity.Uncommon, "Works 25% faster on crops and tree planting.", a => (a.Diligence + a.Dexterity) / 2.0),
         new(T.BeastFriend, "Beast Friend", Rarity.Uncommon, "Tames, feeds and harvests livestock, milks cows and collects eggs 25% faster.", a => (a.Empathy + a.Courage) / 2.0),
         new(T.LongLived, "Long-Lived", Rarity.Rare, "Can live to 117 years instead of 90. Elderhood still begins at 60.", a => a.Vitality),
         new(T.Lucky, "Lucky", Rarity.Rare, "Gathering wild food, wood or stone has a 20% chance to yield one extra if it fits.", a => 50),
@@ -100,8 +100,8 @@ internal static class HumanTraits
         new(T.Tracker, "Tracker", Rarity.Uncommon, "Spots prey up to 8 tiles away instead of 6. Hunting takes 20% less effort at contact.", a => (a.Courage + a.Recall) / 2.0),
         new(T.DeepSleeper, "Deep Sleeper", Rarity.Common, "Recovers energy 25% faster at home and 10% slower outdoors.", a => a.Vitality, T.Camper),
         new(T.Camper, "Camper", Rarity.Common, "Recovers energy 25% faster outdoors and 10% slower at home.", a => (a.Curiosity + a.Endurance) / 2.0, T.DeepSleeper),
-        new(T.Outgoing, "Outgoing", Rarity.Common, "Gains 30% more trust on the first greeting with each person.", a => a.Sociability, T.Reserved),
-        new(T.Reserved, "Reserved", Rarity.Common, "Gains 20% less trust on first greetings and 30% more on later ones.", a => 100 - a.Sociability, T.Outgoing),
+        new(T.Outgoing, "Outgoing", Rarity.Common, "Their trust in each person grows 30% faster on the first greeting.", a => a.Sociability, T.Reserved),
+        new(T.Reserved, "Reserved", Rarity.Common, "Their trust in others grows 20% less on first greetings and 30% more on later ones.", a => 100 - a.Sociability, T.Outgoing),
         new(T.QuickStudy, "Quick Study", Rarity.Uncommon, "Gains 25% more practice when starting below 30 in a skill.", a => (a.Intelligence + a.Curiosity) / 2.0, T.LateBloomer),
         new(T.LateBloomer, "Late Bloomer", Rarity.Uncommon, "Gains 25% more practice once a skill reaches 30.", a => (a.Diligence + a.Endurance) / 2.0, T.QuickStudy),
     };

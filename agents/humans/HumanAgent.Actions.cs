@@ -436,6 +436,7 @@ internal sealed partial class HumanAgent
             var bond = recipient.RelationshipWith(this);
             bond.FoodReceived++;
             bond.Affinity = Math.Min(1, bond.Affinity + 0.2);
+            _world.RecordOutcome?.Invoke(Kind.ReceiveFood, Status.Success);
             recipient.Memory.Record(new(Kind.ReceiveFood, Status.Success, Motion.Tile, recipient.Memory.Now, state.Elapsed, 0, 1, 0));
             state.InventoryDelta = -1;
         }
@@ -486,6 +487,7 @@ internal sealed partial class HumanAgent
             Motion.Cancel();
         if (status == Status.Success)
             Skills.Practice(plan.Kind, Attributes, legacyWork: !_world.UseVillageJobs);
+        _world.RecordOutcome?.Invoke(plan.Kind, status);
         Memory.Record(new(plan.Kind, status, state.Target, Memory.Now, state.Elapsed,
             state.Distance, state.InventoryDelta, state.AttemptFatigue));
     }

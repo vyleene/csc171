@@ -10,7 +10,7 @@ internal enum FamilyPolicy { Control, Visits, Kinship, Exchange, Meetings, Route
 
 // Population-side family checks. The environment supplies settled members and
 // unobstructed sites; newborns become ordinary agents on the following tick.
-internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy.Exchange,
+internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy.Exchange,
     GeneticMode genetics = GeneticMode.NonGA)
 {
     internal GeneticMode Mode => genetics;
@@ -35,7 +35,10 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
         var groups = world.Humans.Where(human => human.Death == HumanDeath.None && human.Village != null)
             .GroupBy(human => human.Village).ToArray();
         if (groups.Length == 0)
+        {
             world.RecordFamilyCheck?.Invoke(this, null, [], now);
+            world.RecordOpportunity?.Invoke(new(null, [], now, 0, false));
+        }
         foreach (var group in groups)
         {
             var village = group.Key;
@@ -157,6 +160,8 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
 
         int cooldown = world.PriorDistrictRules ? 12 : BirthCooldown(members.Length);
         bool canBirth = beds > members.Length && now - village.LastBirth >= cooldown;
+        var observation = world.RecordOpportunity == null ? null
+            : new FamilyObservation(village, members, now, cooldown, world.DetailedChecks);
         var stage = PairStage.None;
         BirthSites sites = null;
         List<(Pair Pair, double Weight)> candidates = [];
@@ -167,7 +172,9 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
             var a = mother.Person;
             var b = partner.Person;
             if (stage < PairStage.Ready) stage = PairStage.Ready;
-            if (!Compatible(a, b)) continue;
+            bool related = !Compatible(a, b);
+            observation?.Pair(a, b, related, mother.HasCapacityWith(partner), canBirth);
+            if (related) continue;
             bool bonded = Bonded(a, b);
             double distance = a.Motion.Position.DistanceSquaredTo(b.Motion.Position);
             double cost = distance * (bonded ? 0.5 : 1);
@@ -188,7 +195,11 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
             sites ??= new(world, village);
             var reached = sites.Evaluate(a, b, out var home, out var tiles);
             if (reached > stage) stage = reached;
-            if (reached != PairStage.Tiles) continue;
+            if (reached != PairStage.Tiles)
+            {
+                observation?.RejectSite(reached, sites.Blocked);
+                continue;
+            }
 
             double fitness = UsesLegacyGenetics
                 ? HumanGenetics.LegacyPairFitness(a.Needs, b.Needs)
@@ -200,21 +211,28 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
                 GeneticMode.NonGA or GeneticMode.Inheritance or GeneticMode.RandomSelection => 1,
                 _ => throw new InvalidOperationException("Unknown selection mode."),
             };
+            observation?.Candidate(a, b, home, tiles, fitness, weight);
             total += weight;
             candidates.Add((new(a, b, home, tiles, fitness), weight));
         }
         foreach (var adult in mothers) adult.PlanVisit(village);
         foreach (var adult in partners) adult.PlanVisit(village);
         if (canBirth) world.RecordSelection?.Invoke(stage, candidates.Count);
-        if (candidates.Count == 0) return null;
-        if (candidates.Count == 1 || Mode == GeneticMode.NonGA) return candidates[0].Pair;
-        return SelectPair(candidates, total);
+        double? draw = candidates.Count > 1 && Mode != GeneticMode.NonGA ? _selection.NextDouble() : null;
+        Pair? chosen = draw.HasValue ? SelectPair(candidates, total, draw.Value)
+            : candidates.Count > 0 ? candidates[0].Pair : null;
+        if (observation != null)
+        {
+            observation.Finish(total, draw, chosen?.Mother, chosen?.Partner, chosen?.Probability);
+            world.RecordOpportunity(observation);
+        }
+        return chosen;
     }
 
     // Fitness-proportionate draw. Preserve the original summation and RNG order.
-    private Pair SelectPair(List<(Pair Pair, double Weight)> candidates, double total)
+    private static Pair SelectPair(List<(Pair Pair, double Weight)> candidates, double total, double draw)
     {
-        double roll = _selection.NextDouble() * total;
+        double roll = draw * total;
         double upper = 0;
         foreach (var (pair, weight) in candidates)
         {
@@ -243,9 +261,12 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
             _shared = new List<Vector2I>[village.Homes.Count];
         }
 
+        internal bool Blocked { get; private set; }
+
         internal PairStage Evaluate(HumanAgent mother, HumanAgent partner,
             out HumanVillage.Shelter home, out List<Vector2I> tiles)
         {
+            Blocked = false;
             home = null;
             tiles = null;
             // Mothers are visited in order. Reuse the nearby shelters for all
@@ -275,6 +296,12 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
                 // can fall back to another nearby shelter if this one is blocked.
                 var available = OpenTiles(index);
                 if (!_strict && available.Count == 0) continue;
+                if (!_world.MeetingAllowed("mother", mother, site.Access)
+                    || !_world.MeetingAllowed("partner", partner, site.Access))
+                {
+                    Blocked = true;
+                    continue;
+                }
                 home = site;
                 tiles = available;
                 best = priority;
@@ -299,13 +326,19 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
         }
     }
 
+    // One immutable selection shared by all siblings, including fresh-roll children.
+    internal sealed record BirthSelection(int FirstChild, int Size, int Pairs, double Probability);
+
     private void GiveBirth(HumanEnvironment world, Pair pair, int members, HumanVillage group, double now)
     {
         var (mother, partner, home, birthTiles, fitness, choices, probability) = pair;
         int spare = group.Beds - members;
         if (!home.Complete || spare <= 0)
             return;
-        int count = DrawLitter(_random, world.LegacyHousing ? MaxBirthSize : Math.Min(spare, birthTiles.Count));
+        int count = DrawLitter(world.Study?.Litter ?? _random, world.LegacyHousing ? MaxBirthSize : Math.Min(spare, birthTiles.Count));
+        var selection = world.Study == null ? null
+            : new BirthSelection(world.Humans.Count, count, choices, probability);
+        world.RecordBirth?.Invoke(mother, partner, choices, probability, count);
         var mutation = UsesLegacyGenetics ? HumanGenetics.Legacy :
             world.PriorBirthRules ? HumanGenetics.Version3 : HumanGenetics.Current;
         HumanAgent[] parents = [mother, partner];
@@ -323,8 +356,10 @@ internal sealed class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy
                 traits = HumanGenetics.InheritTraits(profileSeed, attributes.Value, mother.Traits, partner.Traits,
                     record, mutation);
             }
-            _ = new HumanAgent(world, birthTiles[index], _random.Next(), 0, _random.Next(2) == 0, parents,
-                attributes: attributes, traits: traits, characteristicSeed: profileSeed) { Village = group, Inheritance = record };
+            int decisionSeed = (world.Study?.Decisions ?? _random).Next();
+            bool female = (world.Study?.Sex ?? _random).Next(2) == 0;
+            _ = new HumanAgent(world, birthTiles[index], decisionSeed, 0, female, parents,
+                attributes: attributes, traits: traits, characteristicSeed: profileSeed) { Village = group, Inheritance = record, Selection = selection };
         }
         if (HomePriority(home, mother, partner, group) == 1
             && !group.Homes.Any(other => HomePriority(other, mother, partner, group) == 2))

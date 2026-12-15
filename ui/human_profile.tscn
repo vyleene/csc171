@@ -228,14 +228,14 @@ layout_mode = 2
 visible = false
 columns = 4
 theme_override_constants/h_separation = 22
-theme_override_constants/v_separation = 16
+theme_override_constants/v_separation = 9
 
 [node name="Skills" type="GridContainer" parent="Contents"]
 layout_mode = 2
 visible = false
 columns = 4
 theme_override_constants/h_separation = 22
-theme_override_constants/v_separation = 16
+theme_override_constants/v_separation = 9
 
 [node name="SkillRefresh" type="Timer" parent="."]
 wait_time = 0.5

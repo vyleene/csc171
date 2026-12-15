@@ -14,14 +14,15 @@ public sealed partial class WorldChunks
 {
     // Version the simulation rules along with the format. Each player action takes
     // place after exactly Tick steps, including multiple placements while paused.
-    private const int SaveVersion = 10;
+    private const int ClassicVersion = 10;
+    private const int SaveVersion = 11;
     private readonly record struct Step(long Tick, double Delta);
     private readonly record struct Placement(long Tick, int Species, int X, int Y);
     private sealed record Save(int Version, string Seed, int Size, bool Genetics, long Ticks,
         Step[] Steps, Placement[] Placements, string LedgerHash, float X, float Y, float Zoom,
         int Speed, bool Paused, int Following, int Year, int? Founders = null, long? FoodUpdateTick = null,
         long? DistributionUpdateTick = null, long? PredatorUpdateTick = null, long? HousingUpdateTick = null,
-        long? ForestryUpdateTick = null, long? DistrictUpdateTick = null);
+        long? ForestryUpdateTick = null, long? DistrictUpdateTick = null, string StudyCondition = null);
 
     private string _seed;
     private int _size;
@@ -67,13 +68,14 @@ public sealed partial class WorldChunks
         if (Population == null) return false;
         try
         {
+            string condition = _humans.Environment.Study == null ? null : RunSettings()["condition"].AsString();
             int version = _humans.Environment.LegacyTraits ? 1 :
                 _humans.Environment.Families.Mode == GeneticMode.LegacyGA ? 2 :
-                _humans.Environment.PriorBirthRules ? 3 : SaveVersion;
+                _humans.Environment.PriorBirthRules ? 3 : condition == null ? ClassicVersion : SaveVersion;
             var save = new Save(version, _seed, _size, _humans.IsGeneticAlgorithmEnabled(), _tick,
                 [.. _steps], [.. _placements], LedgerHash(), camera.X, camera.Y, zoom, speed, paused,
                 following, _humans.WorldYear(), _founders, _foodUpdateTick, _distributionUpdateTick, _predatorUpdateTick,
-                _housingUpdateTick, _forestryUpdateTick, _districtUpdateTick);
+                _housingUpdateTick, _forestryUpdateTick, _districtUpdateTick, condition);
             var data = JsonSerializer.SerializeToUtf8Bytes(save);
             // Only replace the previous save after a complete, flushed write.
             using (var file = File.Create(path + ".tmp"))
@@ -107,6 +109,8 @@ public sealed partial class WorldChunks
             var save = JsonSerializer.Deserialize<Save>(bytes.AsSpan(header));
             if (save is not { Version: >= 1 and <= SaveVersion, Size: 128 or 256 or 512, Speed: 1 or 2 or 4,
                     Ticks: >= 0, Steps: not null, Placements: not null, Zoom: > 0 }
+                || (save.Version == 11 ? save.StudyCondition != (save.Genetics ? "ga" : "uniform")
+                    : save.StudyCondition != null)
                 || save.FoodUpdateTick < 0 || save.FoodUpdateTick > save.Ticks
                 || save.DistributionUpdateTick < (save.FoodUpdateTick ?? save.Ticks) || save.DistributionUpdateTick > save.Ticks
                 || save.PredatorUpdateTick < (save.DistributionUpdateTick ?? save.Ticks) || save.PredatorUpdateTick > save.Ticks
@@ -122,6 +126,7 @@ public sealed partial class WorldChunks
             return new()
             {
                 ["seed"] = save.Seed, ["year"] = save.Year, ["size"] = save.Size, ["ga"] = save.Genetics,
+                ["condition"] = save.StudyCondition ?? (save.Genetics ? "classic-ga" : "classic"),
                 ["camera"] = new Vector2(save.X, save.Y), ["zoom"] = save.Zoom,
                 ["speed"] = save.Speed, ["paused"] = save.Paused, ["following"] = save.Following,
             };
@@ -152,10 +157,10 @@ public sealed partial class WorldChunks
 
     private Rect2I Replay(Save save, int founders)
     {
-        var mode = !save.Genetics ? GeneticMode.NonGA :
+        var mode = save.StudyCondition == "uniform" ? GeneticMode.RandomSelection : !save.Genetics ? GeneticMode.NonGA :
             save.Version < 3 ? GeneticMode.LegacyGA : GeneticMode.GA;
-        var bounds = GenerateForMode(save.Seed, new(save.Size, save.Size), mode,
-            legacyTraits: save.Version == 1, founderCount: founders, priorBirthRules: save.Version < 4);
+        var bounds = GenerateWorld(save.Seed, new(save.Size, save.Size), mode,
+            legacyTraits: save.Version == 1, founderCount: founders, priorBirthRules: save.Version < 4, study: save.StudyCondition != null);
         // Replay historical rules exactly. Preserve each changeover on later saves
         // so upgraded worlds switch to the new behavior at the same tick.
         _foodUpdateTick = save.FoodUpdateTick ?? save.Ticks;

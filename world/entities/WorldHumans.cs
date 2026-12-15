@@ -34,6 +34,15 @@ public sealed partial class WorldHumans : RefCounted
     private int[] _renderPoses = [];
 
     public bool IsGeneticAlgorithmEnabled() => _environment.Families.Mode is GeneticMode.GA or GeneticMode.LegacyGA;
+    public string PolicyLabel() => _environment.Families.Mode switch
+    {
+        GeneticMode.RandomSelection => "Non-GA (uniform selection) · fresh rolls",
+        GeneticMode.NonGA => "First pair · fresh rolls",
+        GeneticMode.Inheritance => "Uniform · inheritance",
+        GeneticMode.LegacyGA => "Legacy GA · inheritance",
+        _ => (_environment.Study == null ? "GA" : "Study GA") + " · weighted · inherit + mutate",
+    };
+
     public double SimulationSeconds() => _environment.Time;
     public int WorldYear() => 1 + (int)(_environment.Time / HumanLife.SecondsPerYear);
 
@@ -59,13 +68,15 @@ public sealed partial class WorldHumans : RefCounted
 
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
         PopulationLedger ledger, int founderCount, bool legacyHousing, FamilyPolicy policy, bool groupFounders,
-        GeneticMode mode, bool legacyTraits, bool priorBirthRules)
+        GeneticMode mode, bool legacyTraits, bool priorBirthRules, bool study = false)
     {
         _animals = animals;
         int humanSeed = unchecked((int)TerrainMath.TextSeed("humans:" + seed));
-        _placementRandom = new(humanSeed);
+        var streams = study ? new StudyStreams(humanSeed) : null;
+        _placementRandom = streams?.Placement ?? new(humanSeed);
         _environment = new(animals.IsWalkable, humanSeed, policy, mode)
         {
+            Study = streams,
             Ledger = ledger,
             LegacyHousing = legacyHousing,
             PriorBirthRules = priorBirthRules,
@@ -210,6 +221,14 @@ public sealed partial class WorldHumans : RefCounted
     public Batch InspectHuman(int index) =>
         (uint)index < _environment.Humans.Count ? Profile(_environment.Humans[index]) : new();
 
+    private static string Source(HumanAgent person, HumanTrait trait)
+    {
+        var record = person.Inheritance;
+        if (record == null) return "Fresh roll";
+        if (record.Rerolled.Has(trait)) return "Redraw";
+        return record.FatherTraits.Has(trait) ? "Father" : "Mother";
+    }
+
     private Batch Profile(HumanAgent closest)
     {
         if (closest == null || closest.Death != HumanDeath.None)
@@ -221,14 +240,30 @@ public sealed partial class WorldHumans : RefCounted
             var info = new Batch
             {
                 ["icon"] = entry.Icon, ["rarity"] = entry.Rarity.ToString(),
-                ["effect"] = entry.Description(_environment.LegacyTraits),
+                ["effect"] = entry.Description(_environment.LegacyTraits) + VillageJobs.FitHint(entry.Trait),
+                ["source"] = closest.Traits.Has(entry.Trait) ? Source(closest, entry.Trait) : "",
                 ["chance"] = entry.Chance(closest.Attributes), ["opposite"] = entry.OppositeName,
             };
             catalog[entry.Name] = info;
             if (closest.Traits.Has(entry.Trait)) traits[entry.Name] = info;
         }
+        Batch origins = new(), changes = new();
+        for (int i = 0; i < Attributes.Length; i++)
+        {
+            var r = closest.Inheritance;
+            string parent = r == null ? "Fresh roll" : (r.FatherAttributes & (1 << i)) == 0 ? "Mother" : "Father";
+            if (r != null && (r.MutatedAttributes & (1 << i)) != 0)
+            {
+                var (name, read) = Attributes[i];
+                int previous = read(closest.Parents[(r.FatherAttributes >> i) & 1].Attributes);
+                changes[name] = new Batch { ["before"] = previous, ["step"] = (int)r.Steps[i] };
+            }
+            origins[Attributes[i].Name] = r != null && (r.MutatedAttributes & (1 << i)) != 0
+                ? parent + " + mutation attempt" : parent;
+        }
         return new()
         {
+            ["sources"] = origins, ["changes"] = changes,
             ["id"] = closest.PopulationId,
             ["full_name"] = closest.Name.Full,
             ["index"] = closest.Id,
@@ -324,6 +359,13 @@ public sealed partial class WorldHumans : RefCounted
             if (child.Parents.Contains(person)) children.Add(FamilyCard(child));
         data["parents"] = parents;
         data["children"] = children;
+        if (person.Selection is { } selection)
+        {
+            data["first_child"] = selection.FirstChild;
+            data["birth_size"] = selection.Size;
+            data["pairs"] = selection.Pairs;
+            data["probability"] = selection.Probability;
+        }
         var record = person.Inheritance;
         if (record != null)
         {
@@ -333,15 +375,23 @@ public sealed partial class WorldHumans : RefCounted
             data["pairs"] = record.Pairs;
             data["father_mask"] = (int)record.FatherAttributes;
             data["mutation_mask"] = (int)record.MutatedAttributes;
+            data["steps"] = record.Steps?.Select(step => (int)step).ToArray() ?? new int[12];
         }
+        Godot.Collections.Array<string> absent = [];
         Batch traits = new(), icons = new();
         foreach (var entry in HumanTraits.Catalog)
             if (person.Traits.Has(entry.Trait))
             {
                 icons[entry.Name] = entry.Icon;
-                traits[entry.Name] = record == null ? "" : record.Rerolled.Has(entry.Trait) ? "Reroll"
-                    : record.FatherTraits.Has(entry.Trait) ? "Father" : "Mother";
+                traits[entry.Name] = Source(person, entry.Trait);
             }
+            else if (record != null && record.Rerolled.Has(entry.Trait)
+                && !person.Traits.Has(entry.Opposite)
+                && (entry.Opposite == HumanTrait.None || (ulong)entry.Trait < (ulong)entry.Opposite))
+            {
+                absent.Add(entry.Opposite == HumanTrait.None ? entry.Name : entry.Name + " / " + entry.OppositeName);
+            }
+        data["absent_redraws"] = absent;
         data["traits"] = traits;
         data["trait_icons"] = icons;
         return data;

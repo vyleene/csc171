@@ -21,7 +21,7 @@ const SCORE_HINTS := {
 	"Dexterity": "Speeds up crafting, planting, weeding and harvesting.",
 	"Empathy": "Encourages offering food to neighbors earlier.",
 	"Gathering": "Gather wild food and stone up to 15% faster.",
-	"Woodcraft": "Collect wood, chop trees and craft axes up to 15% faster.",
+	"Woodcraft": "Collect wood, chop and plant trees and craft axes up to 15% faster.",
 	"Construction": "Build and upgrade up to 15% faster.\nEach building stage or pasture earns double practice.",
 	"Farming": "Till, plant, water, weed and harvest up to 15% faster.",
 	"Husbandry": "Handle livestock up to 15% faster.\nFeed, milk, collect eggs or harvest livestock. Taming earns double practice.",
@@ -124,7 +124,7 @@ func display(person: Dictionary) -> void:
 	_spent = person.vitals.second_chance_spent
 	_fill_traits(false)
 	_update_vitals(person.vitals)
-	_fill_scores($Contents/Rows, person.scores, false)
+	_fill_scores($Contents/Rows, person.scores, false, person.sources, person.changes)
 	_fill_scores($Contents/Skills, person.skills, true)
 	$Contents/Tabs/Traits.button_pressed = true
 	_select_tab(0)
@@ -163,7 +163,9 @@ func _fill_traits(catalog: bool) -> void:
 		if key == "Second Chance" and _traits.has(key):
 			_second_chance = badge
 		badge.add_theme_color_override("font_color", Color(TRAIT_COLORS[entry.rarity]))
-		var detail := "%s / Roll %.1f%%" % [entry.rarity, 100 * entry.chance]
+		var detail := "%s / Fresh chance if eligible %.1f%%" % [entry.rarity, 100 * entry.chance]
+		if entry.source != "":
+			detail = entry.source + " / " + detail
 		if entry.opposite != "":
 			detail += " / Opposes " + entry.opposite
 		badge.tooltip_text = detail + "\n" + entry.effect
@@ -190,7 +192,7 @@ func refresh(humans) -> void:
 func _mark_spent() -> void:
 	if _second_chance:
 		_second_chance.text = "Second Chance (used)"
-		_second_chance.tooltip_text = "Rare\nAlready survived a fatal predator hit."
+		_second_chance.tooltip_text = _second_chance.tooltip_text.get_slice("\n", 0) + "\nAlready survived a fatal predator hit."
 		if _selected_badge == _second_chance:
 			_describe(_second_chance)
 
@@ -223,7 +225,7 @@ func _update_vitals(data: Dictionary) -> void:
 	_vitals.get_node("Energy/Bar").tooltip_text = "Energy %d%%" % roundi(data.energy * 100)
 
 
-func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool) -> void:
+func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool, sources := {}, changes := {}) -> void:
 	for child in rows.get_children():
 		rows.remove_child(child)
 		child.queue_free()
@@ -231,9 +233,30 @@ func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool) -> voi
 		var title := Label.new()
 		title.text = trait_name
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.tooltip_text = "Out of 100. " + SCORE_HINTS.get(trait_name, "")
+		var source := "Learned" if learned else String(sources[trait_name])
+		title.tooltip_text = source + " / Out of 100. " + SCORE_HINTS.get(trait_name, "")
 		title.mouse_filter = Control.MOUSE_FILTER_PASS
-		rows.add_child(title)
+		var heading := VBoxContainer.new()
+		heading.add_theme_constant_override("separation", 0)
+		heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		heading.add_child(title)
+		var origin := Label.new()
+		origin.add_theme_font_size_override("font_size", 14)
+		origin.add_theme_color_override("font_color", Color("8ae7ab") if learned else Color("ffcf65"))
+		origin.text = source
+		if changes.has(trait_name):
+			var change: Dictionary = changes[trait_name]
+			var delta: int = scores[trait_name] - change.before
+			var parent := source.get_slice(" ", 0)
+			origin.text = "%s %d %+d" % [parent, change.before, delta]
+			title.tooltip_text = "%s rolled a mutation of %+d from %d. Final score %d." % [
+				trait_name, change.step, change.before, scores[trait_name]] + "\n" + title.tooltip_text
+			if delta != change.step:
+				origin.text += " (limit)"
+		origin.mouse_filter = Control.MOUSE_FILTER_PASS
+		origin.tooltip_text = title.tooltip_text
+		heading.add_child(origin)
+		rows.add_child(heading)
 		var value := Label.new()
 		value.custom_minimum_size.x = SCORE_BAR_WIDTH + 44
 		if learned:

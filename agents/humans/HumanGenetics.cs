@@ -6,7 +6,7 @@ namespace Kinfield.People;
 // LinearGA is the historical linear control. LegacyGA replays version 1/2 saves.
 internal enum GeneticMode { NonGA, RandomSelection, Inheritance, GA, LinearGA, LegacyGA }
 
-// Derivations, assumptions and sources by operator: docs/Genetic-Algorithm.md.
+// Derivations, assumptions and sources by operator: docs/methodology.md#ga-operators.
 internal static class HumanGenetics
 {
     // Record the actual draws. Comparing values would be ambiguous when parents match.
@@ -17,13 +17,14 @@ internal static class HumanGenetics
         internal int Pairs => pairs;
         internal ushort FatherAttributes;
         internal ushort MutatedAttributes;
+        internal sbyte[] Steps;
         internal HumanTrait FatherTraits;
         internal HumanTrait Rerolled;
     }
 
     // A categorical locus has two or three states, including absence. Keep catalog
     // order and take the lower flag of each opposing pair for deterministic replay.
-    private static readonly HumanTrait[] TraitLoci = HumanTraits.Catalog
+    internal static readonly HumanTrait[] TraitLoci = HumanTraits.Catalog
         .Where(d => d.Opposite == HumanTrait.None || (ulong)d.Trait < (ulong)d.Opposite)
         .Select(d => d.Trait | d.Opposite).ToArray();
     internal const int AttributeCount = 12;
@@ -55,7 +56,7 @@ internal static class HumanGenetics
 
     internal static double LegacyWeight(double fitness) => 1 + 3 / (1 + Math.Exp(20 * (1.8 - fitness)));
 
-    // Uniform crossover and bounded integer creep (Eiben & Smith, 2015, ch. 4).
+    // Uniform crossover and a signed integer step of 1–10, clipped to [0, 100] (Eiben & Smith, 2015, ch. 4).
     internal static HumanAttributes InheritAttributes(int seed, HumanAttributes a, HumanAttributes b,
         Inheritance record = null, Mutation? mutation = null)
     {
@@ -83,7 +84,11 @@ internal static class HumanGenetics
                 return value;
             int step = random.Next(1, 11) * (random.Next(2) == 0 ? -1 : 1);
             if (!mutate) return value;
-            if (record != null) record.MutatedAttributes |= bit;
+            if (record != null)
+            {
+                record.MutatedAttributes |= bit;
+                (record.Steps ??= new sbyte[AttributeCount])[index - 1] = (sbyte)step;
+            }
             return (byte)Math.Clamp(value + step, 0, 100);
         }
     }

@@ -40,8 +40,40 @@ public sealed partial class WorldChunks : RefCounted
     public Rect2I GenerateWithGenetics(string seed, Vector2I size, bool useGA) =>
         GenerateForMode(seed, size, useGA ? GeneticMode.GA : GeneticMode.NonGA);
 
+    // Shared by the setup screen and unattended Godot runs. Keep the Boolean API historical.
+    public Rect2I GenerateCondition(string seed, Vector2I size, string condition) => condition switch
+    {
+        "ga" => GenerateWorld(seed, size, GeneticMode.GA, study: true),
+        "uniform" => GenerateWorld(seed, size, GeneticMode.RandomSelection, study: true),
+        "classic-ga" => GenerateWithGenetics(seed, size, true),
+        "classic" => GenerateWithGenetics(seed, size, false),
+        _ => throw new ArgumentException("Unknown condition.", nameof(condition)),
+    };
+
+    public Profile RunSettings()
+    {
+        var env = _humans.Environment;
+        bool study = env.Study != null;
+        bool ga = _humans.IsGeneticAlgorithmEnabled();
+        return new()
+        {
+            ["condition"] = study ? (ga ? "ga" : "uniform") : (ga ? "classic-ga" : "classic"),
+            ["conditionLabel"] = study && !ga ? "Non-GA (uniform selection)" : ga ? "GA" : "Non-GA (first eligible)",
+            ["mode"] = env.Families.Mode.ToString(), ["seed"] = _seed, ["size"] = _size,
+            ["selection"] = ga ? "weighted" : study ? "uniform" : "first",
+            ["transmission"] = ga ? "inheritance+mutation" : "fresh",
+            ["rules"] = study ? StudyStreams.Version : "historical",
+            ["profiles"] = HumanCharacteristicSeeds.Version, ["founders"] = _founders,
+            ["family"] = env.Families.Policy.ToString(), ["route_limit"] = study ? 6 : 0,
+        };
+    }
+
     internal Rect2I GenerateForMode(string seed, Vector2I size, GeneticMode mode, bool legacyTraits = false,
-        int? founderCount = null, bool priorBirthRules = false)
+        int? founderCount = null, bool priorBirthRules = false) =>
+        GenerateWorld(seed, size, mode, legacyTraits, founderCount, priorBirthRules);
+
+    private Rect2I GenerateWorld(string seed, Vector2I size, GeneticMode mode, bool legacyTraits = false,
+        int? founderCount = null, bool priorBirthRules = false, bool study = false)
     {
         var terrain = new TerrainKernel(seed, size);
         var tiles = new RegionTilePlanner(terrain, seed, _profiles);
@@ -53,7 +85,7 @@ public sealed partial class WorldChunks : RefCounted
         int founders = founderCount ?? HumanFounderCount;
         var humans = new WorldHumans(seed, terrain, animals, vegetation, population, founders,
             LegacyHousing, FamilyRules, GroupFounders, mode, legacyTraits,
-            priorBirthRules || legacyTraits || mode is GeneticMode.LegacyGA or GeneticMode.LinearGA);
+            priorBirthRules || legacyTraits || mode is GeneticMode.LegacyGA or GeneticMode.LinearGA, study);
 
         _terrain = terrain;
         _tiles = tiles;
