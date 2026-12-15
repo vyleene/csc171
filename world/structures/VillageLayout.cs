@@ -74,12 +74,15 @@ internal sealed class VillageLayout
         Revision++;
 
         // Fields can sustain a village before it has a permanent road hub.
-        // Connect each existing field once, after the hall opens.
+        // Only roads and gates change during this loop. Every new road is
+        // already reachable, so the set of traversable cells stays fixed.
+        HubRoutes routes = null;
         foreach (var field in world.Farms.Fields)
         {
             if (field.Village != village || field.Connected)
                 continue;
-            var routes = FindRoutes(world, village);
+            routes ??= new HubRoutes(this, world, village);
+            routes.Refresh();
             (Vector2I Road, Vector2I Plot)? entrance = null;
             int shortest = int.MaxValue;
             for (int y = field.Bounds.Position.Y; y < field.Bounds.End.Y; y++)
@@ -91,15 +94,16 @@ internal sealed class VillageLayout
                     foreach (var side in Sides)
                     {
                         var next = tile + side;
-                        if (routes.Cells.TryGetValue(next, out var route) && route.Steps < shortest)
+                        int steps = routes.StepsTo(next);
+                        if (steps < shortest)
                         {
                             entrance = (next, tile);
-                            shortest = route.Steps;
+                            shortest = steps;
                         }
                     }
                 }
             if (entrance is { } gate)
-                ConnectField(world, village, routes, gate.Road, gate.Plot);
+                ConnectField(world, village, routes.TakePath(gate.Road), gate.Road, gate.Plot);
         }
     }
 
@@ -300,45 +304,52 @@ internal sealed class VillageLayout
         return cost;
     }
 
+    private const int OffStreetCost = 4;
+
+    private static int EntryCost(HumanVillage village, Vector2I tile)
+    {
+        if (village.TownHall is not { Complete: true })
+            return 1;
+        var offset = tile - village.NearestStorage(HumanMotion.Anchor(tile));
+        return offset.X != 0 && (offset.Y - 1) % RowSpacing(village) != 0 ? OffStreetCost : 1;
+    }
+
+    private IEnumerable<Vector2I> RoadRoots(HumanEnvironment world, HumanVillage village)
+    {
+        yield return village.Stockpile;
+        foreach (var depot in village.Depots)
+            yield return depot;
+        foreach (var (tile, owner) in _roads)
+            if (owner == village && !world.IsVillageSite(tile) && world.Walkable(tile))
+                yield return tile;
+    }
+
+    private bool CanRoute(HumanEnvironment world, HumanVillage village, Vector2I tile) =>
+        village.DistanceSquaredToCenter(tile) <= village.Radius * village.Radius
+        && !world.IsVillageSite(tile) && !world.IsAgriculturalSite(tile) && !IsRoad(tile) && world.Walkable(tile);
+
     internal Routes FindRoutes(HumanEnvironment world, HumanVillage village)
     {
         var routes = new Routes();
         PriorityQueue<Vector2I, (int Cost, int Order)> frontier = new();
-        AddRoot(village.Stockpile);
-        foreach (var depot in village.Depots)
-            AddRoot(depot);
-        foreach (var (tile, owner) in _roads)
-            if (owner == village && !world.IsVillageSite(tile) && world.Walkable(tile))
-                AddRoot(tile);
+        foreach (var root in RoadRoots(world, village))
+            if (routes.Cells.TryAdd(root, (root, 0)))
+                frontier.Enqueue(root, (0, routes.Cells.Count));
         while (frontier.TryDequeue(out var from, out var priority))
         {
             int steps = routes.Cells[from].Steps + 1;
             foreach (var side in Sides)
             {
                 var tile = from + side;
-                if (village.DistanceSquaredToCenter(tile) > village.Radius * village.Radius || routes.Cells.ContainsKey(tile)
-                    || world.IsVillageSite(tile) || world.IsAgriculturalSite(tile) || IsRoad(tile) || !world.Walkable(tile))
+                if (routes.Cells.ContainsKey(tile) || !CanRoute(world, village, tile))
                     continue;
                 routes.Cells.Add(tile, (from, steps));
                 // Cost depends only on the tile being entered, so the first
                 // expansion to reach it is cheapest. Break ties in discovery order.
-                int cost = 1;
-                if (village.TownHall is { Complete: true })
-                {
-                    var offset = tile - village.NearestStorage(HumanMotion.Anchor(tile));
-                    if (offset.X != 0 && (offset.Y - 1) % RowSpacing(village) != 0)
-                        cost = 4;
-                }
-                frontier.Enqueue(tile, (priority.Cost + cost, routes.Cells.Count));
+                frontier.Enqueue(tile, (priority.Cost + EntryCost(village, tile), routes.Cells.Count));
             }
         }
         return routes;
-
-        void AddRoot(Vector2I tile)
-        {
-            if (routes.Cells.TryAdd(tile, (tile, 0)))
-                frontier.Enqueue(tile, (0, routes.Cells.Count));
-        }
     }
 
     internal void Connect(HumanVillage village, Routes routes, Vector2I end, Vector2I? entrance = null)
@@ -382,6 +393,111 @@ internal sealed class VillageLayout
         int side = Array.IndexOf(Sides, to - from);
         _links[from] = PathMask(from) | (1 << side);
         _links[to] = PathMask(to) | (1 << ((side + 2) % Sides.Length));
+    }
+
+    // One hall opening can connect dozens of fields. Index the reachable area
+    // once, then update distances without querying terrain or hashing each edge.
+    private sealed class HubRoutes
+    {
+        private readonly Dictionary<Vector2I, int> _index = [];
+        private readonly List<Vector2I> _tiles = [];
+        private readonly int[] _neighbors;
+        private readonly int[] _cost;
+        private readonly int[] _parent;
+        private readonly int[] _steps;
+        private readonly List<int> _roots = [];
+        private readonly Queue<int>[] _buckets = new Queue<int>[OffStreetCost + 1];
+        private readonly Routes _path = new();
+        private bool _dirty = true;
+
+        internal HubRoutes(VillageLayout layout, HumanEnvironment world, HumanVillage village)
+        {
+            foreach (var root in layout.RoadRoots(world, village))
+            {
+                if (!_index.TryAdd(root, _tiles.Count)) continue;
+                _roots.Add(_tiles.Count);
+                _tiles.Add(root);
+            }
+
+            // The growing list doubles as a flood-fill queue. Cache blocked
+            // cells as well, so each terrain check runs at most once.
+            List<int> neighbors = [];
+            for (int i = 0; i < _tiles.Count; i++)
+            {
+                foreach (var side in Sides)
+                {
+                    var tile = _tiles[i] + side;
+                    if (!_index.TryGetValue(tile, out int next))
+                    {
+                        next = layout.CanRoute(world, village, tile) ? _tiles.Count : -1;
+                        _index.Add(tile, next);
+                        if (next >= 0) _tiles.Add(tile);
+                    }
+                    neighbors.Add(next);
+                }
+            }
+            _neighbors = neighbors.ToArray();
+            _cost = new int[_tiles.Count];
+            _parent = new int[_tiles.Count];
+            _steps = new int[_tiles.Count];
+            for (int i = _roots.Count; i < _tiles.Count; i++)
+                _cost[i] = EntryCost(village, _tiles[i]);
+            for (int i = 0; i < _buckets.Length; i++)
+                _buckets[i] = new();
+        }
+
+        internal int StepsTo(Vector2I tile) => _index.TryGetValue(tile, out int i) && i >= 0 ? _steps[i] : int.MaxValue;
+
+        internal Routes TakePath(Vector2I end)
+        {
+            // Connect adds roads from the gate back to the network. Append
+            // new roots in that same order to preserve subsequent tie breaks.
+            _path.Cells.Clear();
+            int i = _index[end];
+            while (_steps[i] > 0)
+            {
+                _path.Cells.Add(_tiles[i], (_tiles[_parent[i]], _steps[i]));
+                _roots.Add(i);
+                _dirty = true;
+                i = _parent[i];
+            }
+            _path.Cells.Add(_tiles[i], (_tiles[i], 0));
+            return _path;
+        }
+
+        internal void Refresh()
+        {
+            if (!_dirty) return;
+            _dirty = false;
+            Array.Fill(_steps, -1);
+            foreach (int root in _roots)
+            {
+                _steps[root] = 0;
+                _buckets[0].Enqueue(root);
+            }
+
+            // Costs are 1 or 4. Five cyclic FIFO buckets give the same
+            // (cost, discovery order) priority as the general route search.
+            int pending = _roots.Count;
+            for (int cost = 0; pending > 0; cost++)
+            {
+                var bucket = _buckets[cost % _buckets.Length];
+                while (bucket.TryDequeue(out int from))
+                {
+                    pending--;
+                    int start = from * Sides.Length;
+                    for (int edge = start; edge < start + Sides.Length; edge++)
+                    {
+                        int next = _neighbors[edge];
+                        if (next < 0 || _steps[next] >= 0) continue;
+                        _steps[next] = _steps[from] + 1;
+                        _parent[next] = from;
+                        _buckets[(cost + _cost[next]) % _buckets.Length].Enqueue(next);
+                        pending++;
+                    }
+                }
+            }
+        }
     }
 
     internal sealed class Routes

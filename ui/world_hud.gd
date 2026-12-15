@@ -22,7 +22,7 @@ const CONTROLS := [
 	["Esc", "Cancel, close or open the game menu"],
 	["F1   /   H", "Controls   /   Hide or show HUD"],
 ]
-const WorldChunks = preload("res://world/chunks/WorldChunks.cs")
+const WorldScene = preload("res://world/scene.gd")
 const SPEED_ICONS := {0: Icon.PAUSE, 1: Icon.PLAY, 2: Icon.FAST, 4: Icon.FASTEST}
 const POPULATION_FIELDS := ["alive", "introduced", "born", "died"]
 
@@ -52,7 +52,7 @@ var _entity_group := ButtonGroup.new()
 var _selection: Dictionary = {}
 var _placed := 0
 var _paused := false
-var _population_world: WorldChunks
+var _scene: WorldScene
 var _population_revision := -1
 
 
@@ -329,14 +329,14 @@ func _toggle_family() -> void:
 
 
 func _open_family(index: int) -> void:
-	if _population_world == null:
+	if _scene == null:
 		return
 	_close_panels()
-	$FamilyTree.open(_population_world.GetHumans(), index)
+	$FamilyTree.open(_scene, index)
 
 
 func _show_profile(index: int) -> void:
-	show_traits(_population_world.GetHumans().InspectHuman(index))
+	show_traits(_scene._humans.InspectHuman(index))
 
 
 func show_traits(person: Dictionary) -> void:
@@ -349,13 +349,13 @@ func show_traits(person: Dictionary) -> void:
 
 
 func _refresh_skills() -> void:
-	if _population_world != null and $Traits.visible:
-		$Traits.refresh(_population_world.GetHumans())
+	if _scene != null and $Traits.visible and not _scene.simulation_busy():
+		$Traits.refresh(_scene._humans)
 
 
-func bind_population(world: WorldChunks) -> void:
+func bind_population(scene: WorldScene) -> void:
 	_close_panels()
-	_population_world = world
+	_scene = scene
 	$FamilyTree/More.button_pressed = false
 	_population_revision = -1
 	_delivery.hide()
@@ -374,15 +374,15 @@ func _toggle_population(open: bool) -> void:
 
 
 func _refresh_population() -> void:
-	if _population_world == null:
+	if _scene == null or _scene.simulation_busy():
 		return
 	if $FamilyTree.visible:
 		$FamilyTree.refresh()
-	var revision := _population_world.GetPopulationRevision()
+	var revision := _scene._world.GetPopulationRevision()
 	if revision == _population_revision:
 		return
 	_population_revision = revision
-	var census := _population_world.GetPopulationCensus()
+	var census := _scene._world.GetPopulationCensus()
 	var alive := 0
 	var humans := 0
 	for count: Dictionary in census:
@@ -411,7 +411,7 @@ func _refresh_population() -> void:
 
 
 func _refresh_journey() -> void:
-	var progress := _population_world.JourneyProgress()
+	var progress := _scene._world.JourneyProgress()
 	var generations: int = progress.generations
 	var goal := "Raise four generations   ·   %d / 4" % generations
 	var hint := "Settlers need food, spare beds and a partner to start a family. Each new generation earns a supply crate."
@@ -430,7 +430,8 @@ func _refresh_journey() -> void:
 
 
 func _send_supplies() -> void:
-	var delivered := _population_world.SendSupplies()
+	_scene._flush_simulation()
+	var delivered := _scene._world.SendSupplies()
 	_delivery.text = "Meals delivered: %d" % delivered if delivered else "No room for supplies yet."
 	_delivery.show()
 	_refresh_journey()

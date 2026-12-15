@@ -44,10 +44,14 @@ func _check_simulation(scene: WorldScene, path: String) -> bool:
 			continue
 		for frame in 120:
 			var before := scene._humans.GetRenderState()
-			# Drive separate presentations even though this test runs in one engine frame.
-			scene._sync_entities(STEP)
+			scene._physics_process(STEP)
+			scene._process(STEP)
+			# Drawing must not have joined the new task. Acquiring the live
+			# humans below must join it, even if it already completed.
+			if scene._simulation_task == -1:
+				return false
 			ticks += speed
-			if not is_equal_approx(scene._humans.SimulationSeconds(), ticks * STEP):
+			if not is_equal_approx(scene._humans.SimulationSeconds(), ticks * STEP) or scene._simulation_task != -1:
 				return false
 			if scene._human_renderer.positions != before.positions:
 				return false
@@ -56,9 +60,14 @@ func _check_simulation(scene: WorldScene, path: String) -> bool:
 	# Catch-up callbacks in one draw frame must still account for every tick.
 	scene._physics_process(STEP)
 	scene._physics_process(STEP)
+	if scene._queued_steps != 2 or scene._simulation_task != -1:
+		return false
+	# Pausing before idle processing must drain both pending callbacks.
+	scene._set_simulation_speed(0)
 	if not is_equal_approx(scene._humans.SimulationSeconds(), (ticks + 2) * STEP):
 		return false
-	scene._set_simulation_speed(0)
+	if not _check_overrun(scene, world):
+		return false
 	var humans := scene._humans.GetRenderState()
 	var animals := scene._animals.GetGroundRenderState()
 	var birds := scene._animals.GetFlyingRenderState()
@@ -72,6 +81,31 @@ func _check_simulation(scene: WorldScene, path: String) -> bool:
 			and world.GetAnimals().GetGroundRenderState().positions == animals.positions \
 			and world.GetAnimals().GetFlyingRenderState().positions == birds.positions \
 			and _chunk_digest(world, bounds) == chunks
+
+
+func _check_overrun(scene: WorldScene, world: World) -> bool:
+	scene._set_simulation_speed(4)
+	var before := scene._humans.SimulationSeconds()
+	var positions := scene._human_renderer.positions
+	# Hold a real batch across two frames. A timeout prevents a regression
+	# to a blocking join from hanging this test indefinitely.
+	var gate := Semaphore.new()
+	var task := WorkerThreadPool.add_task(func() -> void:
+		var deadline := Time.get_ticks_msec() + 2000
+		while not gate.try_wait() and Time.get_ticks_msec() < deadline:
+			OS.delay_msec(1)
+		world.AdvanceSteps(STEP, 4))
+	scene._simulation_task = task
+	for frame in 2:
+		scene._physics_process(STEP)
+		scene._process(STEP)
+	var deferred := scene._simulation_task == task and scene._queued_steps == 8 \
+			and scene._human_renderer.positions == positions
+	gate.post()
+	scene._set_simulation_speed(0)
+	return deferred and scene._simulation_task == -1 and scene._queued_steps == 0 \
+			and is_equal_approx(scene._humans.SimulationSeconds(), before + 12 * STEP) \
+			and scene._human_renderer.positions == scene._humans.GetRenderState().positions
 
 
 func _chunk_digest(world: World, bounds: Rect2i) -> PackedByteArray:

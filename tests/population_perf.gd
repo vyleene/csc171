@@ -38,4 +38,15 @@ func _initialize() -> void:
 		push_error("Population positions differ from the serial baseline.")
 		quit(1)
 		return
+	# The first town hall opens at tick 5549 with 54 existing fields.
+	# Time its four-step batch separately from the original 750-frame sample.
+	world.AdvanceSteps(1.0 / 60, 5548 - 750 * 4)
+	var hub_start := Time.get_ticks_usec()
+	world.AdvanceSteps(1.0 / 60, 4)
+	print("Town hall opening ms/batch: %.2f" % ((Time.get_ticks_usec() - hub_start) / 1000.0))
+	# The original per-field searches established these road and gate masks.
+	if hash(humans.GetPathRenderState()) != 296002845 or hash(humans.GetFarmRenderState()) != 2903663894:
+		push_error("Town hall roads or farm gates differ from the original layout.")
+		quit(1)
+		return
 	quit()

@@ -28,7 +28,7 @@ func bind(scene: WorldScene, hud: WorldHUD) -> void:
 
 
 func _process(delta: float) -> void:
-	if not _scene:
+	if not _scene or _scene.simulation_busy():
 		return
 	var viewport := get_viewport()
 	var mouse := viewport.get_mouse_position()
@@ -57,6 +57,7 @@ func inspect_at(mouse: Vector2) -> void:
 
 func try_place(mouse: Vector2) -> bool:
 	# A press can arrive before the first preview frame at the new position.
+	_scene._flush_simulation()
 	_update_target(mouse)
 	if not _pinned or not _caption.is_empty():
 		return false

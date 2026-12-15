@@ -4,6 +4,7 @@ signal profile_requested(index: int)
 
 const Art = preload("res://ui/hud_art.gd")
 const Profile = preload("res://ui/human_profile.gd")
+const WorldScene = preload("res://world/scene.gd")
 const GOLD := Color("ffcf65")
 const MOTHER := Color("ffacc2")
 const FATHER := Color("82d8ff")
@@ -12,7 +13,7 @@ const MUTED := Color("b4adce")
 const PAPER := Color("fff1da")
 const ROW_HEIGHT := 138
 
-var _humans
+var _scene: WorldScene
 var _summary: Dictionary
 var _person: Dictionary
 var _boxes := {}
@@ -33,12 +34,12 @@ func _ready() -> void:
 	$Generations.pressed.connect(_tab.bind(true))
 	visibility_changed.connect(func() -> void:
 		if not visible:
-			_humans = null)
+			_scene = null)
 
 
-func open(humans, index: int) -> void:
-	_humans = humans
-	_summary = humans.FamilySummary()
+func open(scene: WorldScene, index: int) -> void:
+	_scene = scene
+	_summary = _scene._humans.FamilySummary()
 	if not _summary.count:
 		return
 	show()
@@ -46,18 +47,18 @@ func open(humans, index: int) -> void:
 
 
 func refresh() -> void:
-	var current: Dictionary = _humans.FamilySummary()
+	var current: Dictionary = _scene._humans.FamilySummary()
 	if current == _summary:
 		return
 	_summary = current
-	_person = _humans.InspectFamily(_person.index)
+	_person = _scene._humans.InspectFamily(_person.index)
 	_branch(true)
 	if $Generations.visible and $Generations.button_pressed:
 		_cohorts()
 
 
 func _select(index: int) -> void:
-	_person = _humans.InspectFamily(index)
+	_person = _scene._humans.InspectFamily(index)
 	if _person.is_empty():
 		hide()
 		return
@@ -66,7 +67,7 @@ func _select(index: int) -> void:
 
 
 func _toggle_details(_enabled: bool) -> void:
-	if _humans == null:
+	if _scene == null:
 		return
 	_branch()
 	_show_info($Generations.button_pressed)
@@ -128,7 +129,7 @@ func _branch(preserve_scroll := false) -> void:
 	var rows := {}
 	rows[_person.generation] = [_person]
 	var widest := 1
-	for relative: Dictionary in _humans.FamilyLineage(_person.index):
+	for relative: Dictionary in _scene._humans.FamilyLineage(_person.index):
 		var generation: int = relative.generation
 		if not rows.has(generation):
 			rows[generation] = []
@@ -441,7 +442,7 @@ func _cohorts() -> void:
 	$Description.text = "Select a generation to compare averages.\nGen   /   Alive of total   /   Top trait"
 	$Description.tooltip_text = "All members count toward averages, including the deceased. G1 includes founders and placements."
 	$Description.mouse_filter = Control.MOUSE_FILTER_PASS
-	var groups: Array = _humans.FamilyGenerations()
+	var groups: Array = _scene._humans.FamilyGenerations()
 	var buttons := ButtonGroup.new()
 	for group: Dictionary in groups:
 		var button := Button.new()
@@ -455,7 +456,7 @@ func _cohorts() -> void:
 		button.tooltip_text = "Compare averages and select the newest human in G%d" % (group.generation + 1)
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		button.pressed.connect(func() -> void:
-			_person = _humans.InspectFamily(group.index)
+			_person = _scene._humans.InspectFamily(group.index)
 			_branch()
 			_averages(group, groups[0].means))
 		$Cohorts/Rows.add_child(button)

@@ -54,6 +54,7 @@ func _on_spawn(sprite: Node) -> void:
 
 
 func _save_game(leave: bool) -> void:
+	_flush_simulation()
 	var saved := _world.SaveGame(save_path, _camera.position, _camera.zoom.x,
 		_hud.running_speed, _hud.menu_was_paused, _hud.navigation.following_index)
 	if saved and leave:
@@ -122,7 +123,7 @@ func _load_world(seed_text: String, generate: Callable, restoring: bool) -> void
 	# Keep the loading screen up until the camera and ocean are ready.
 	await _wait_for_draw()
 	_hud.populate(_world.GetPlacementOptions())
-	_hud.bind_population(_world)
+	_hud.bind_population(self)
 	_hud.navigation.bind(self, seed_text)
 	if restoring:
 		_hud.navigation.follow(_save.following)
@@ -190,6 +191,7 @@ func _handle_pointer_button(event: InputEventMouseButton) -> bool:
 
 
 func _exit_tree() -> void:
+	super._exit_tree()
 	if _generator.is_started():
 		_world.CancelRestore()
 		_generator.wait_to_finish()

@@ -6,7 +6,7 @@ A civilization simulation game using genetic algorithm for trait system.
 
 Terrain generation splits independent height and region calculations across CPU cores. Shoreline sweeps and province growth still run in order.
 
-During play, a Godot worker advances the simulation while the main thread draws the last completed frame. Each batch runs 1, 2 or 4 fixed steps in order. The worker finishes before the physics callback returns, so input, saves and the HUD never read a partially updated world. Pausing displays the latest state without advancing time.
+During play, each physics callback queues 1, 2 or 4 fixed steps. After the HUD and chunk updates, a Godot worker runs the queued steps in order while the main thread draws the last completed snapshot. If the worker is still busy next frame, the scene keeps that snapshot and queues catch-up work. The engine's physics catch-up limit bounds how long the scene defers a join. Live queries acquire the world through the scene; pausing, saving, placement and teardown drain outstanding steps first.
 
 At 128 living humans, groups of pending route searches can use up to eight workers. Each search keeps its own visited cells and parents. If a tree changes walkability, later decisions discard stale searches. Large villages also split trust calculations and family compatibility checks across workers. Claims, elections, births and random draws still run in order. Catch-up physics steps skip redundant sprite updates.
 
@@ -14,7 +14,7 @@ At 128 living humans, groups of pending route searches can use up to eight worke
 
 Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. Version 12 replay saves are incompatible. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
 
-After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and snapshot consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks the final positions against the serial baseline.
+After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and snapshot consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks positions against the serial baseline after 750 frames. It then times the batch containing the first town hall opening (tick 5,549) and checks the roads and farm gates against the original layout.
 
 ## Human traits
 

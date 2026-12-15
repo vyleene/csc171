@@ -26,16 +26,32 @@ const MAX_ZOOM := 2.0
 @onready var _camera: Camera2D = $WorldCamera
 
 var _chunks: ChunkStream
-var _world := WorldChunks.new()
-var _animals: WorldAnimals
-var _humans: WorldHumans
+# Live data belongs to the worker until joined. UI callbacks must acquire
+# it through the scene, not retain a reference across frames.
+var _world := WorldChunks.new():
+	get:
+		_finish_simulation()
+		return _world
+var _animals: WorldAnimals:
+	get:
+		_finish_simulation()
+		return _animals
+var _humans: WorldHumans:
+	get:
+		_finish_simulation()
+		return _humans
 var _map := Rect2()
 var _view_dirty := false
 var _simulation_speed := 1
-var _last_presented_frame := -1
+var _simulation_task := -1
+var _queued_steps := 0
+var _step_delta := 0.0
 
 
 func _ready() -> void:
+	# Run after navigation, pointer and HUD updates so they can read the
+	# presented frame before handing the live world to the worker.
+	process_priority = 100
 	set_process(false)
 	set_physics_process(false)
 	var catalog := RegionCatalog.new()
@@ -62,26 +78,63 @@ func _present_world(bounds: Rect2i) -> void:
 
 
 func _process(_delta: float) -> void:
-	# Coalesce camera and resize changes into one render update per frame.
 	if _view_dirty:
 		_view_dirty = false
 		_update_chunk_view()
+	# View changes only touch cached graphics. Building chunks, however,
+	# reads the live world, so defer it along with the next batch.
+	if simulation_busy():
+		return
+	_finish_simulation()
 	set_process(_chunks.advance())
+	_start_simulation()
 
 
 func _physics_process(delta: float) -> void:
-	# A slow frame can trigger several physics callbacks before the next draw.
-	# Don't rebuild hundreds of sprites for intermediate states nobody sees.
-	if Engine.is_in_physics_frame():
-		var frame := Engine.get_process_frames()
-		if frame == _last_presented_frame:
-			_world.AdvanceSteps(delta, _simulation_speed)
-			return
-		_last_presented_frame = frame
-	_sync_entities(delta)
+	# Only the first callback needs a snapshot, unless the previous batch
+	# was still running when we queued it. Retry that presentation on overrun.
+	var needs_snapshot := _queued_steps == 0 or _simulation_task != -1
+	if _queued_steps == 0:
+		_step_delta = delta
+		set_process(true)
+	# Don't let an overloaded worker accumulate unlimited simulation debt.
+	var at_limit := _queued_steps >= Engine.max_physics_steps_per_frame * _simulation_speed
+	if needs_snapshot and (at_limit or not simulation_busy()):
+		_sync_entities()
+	_queued_steps += _simulation_speed
+
+
+func simulation_busy() -> bool:
+	return _simulation_task != -1 and not WorkerThreadPool.is_task_completed(_simulation_task)
+
+
+func _start_simulation() -> void:
+	if _queued_steps == 0:
+		return
+	_simulation_task = WorkerThreadPool.add_task(
+		_world.AdvanceSteps.bind(_step_delta, _queued_steps), true, "Simulation")
+	_queued_steps = 0
+
+
+func _finish_simulation() -> void:
+	if _simulation_task != -1:
+		WorkerThreadPool.wait_for_task_completion(_simulation_task)
+		_simulation_task = -1
+
+
+func _flush_simulation() -> void:
+	# A pause or teardown can occur between physics and idle processing.
+	_finish_simulation()
+	_start_simulation()
+	_finish_simulation()
+
+
+func _exit_tree() -> void:
+	_flush_simulation()
 
 
 func _set_simulation_speed(speed: int) -> void:
+	_flush_simulation()
 	_simulation_speed = speed
 	if not _map.has_area():
 		return
@@ -89,8 +142,7 @@ func _set_simulation_speed(speed: int) -> void:
 	_sync_entities()
 
 
-func _sync_entities(delta := 0.0) -> void:
-	# Finish all live-world reads before giving the worker exclusive access.
+func _sync_entities() -> void:
 	for chunk in _world.TakeChangedPropChunks():
 		_chunks.refresh_props(chunk)
 	_farm_renderer.sync(_humans, TILE_SIZE)
@@ -103,18 +155,10 @@ func _sync_entities(delta := 0.0) -> void:
 	var falls := _world.GetFallingTreeFrames()
 	var villages := _humans.GetVillageRenderState()
 
-	# Draw the last completed batch while the next runs. Pause, placement and
-	# initial presentation use the same snapshots without advancing time.
-	var task := -1
-	if delta > 0.0 and _simulation_speed > 0:
-		task = WorkerThreadPool.add_task(_world.AdvanceSteps.bind(delta, _simulation_speed), true, "Simulation")
 	_animal_renderer.sync(ground, flying, eggs, TILE_SIZE, float(_simulation_speed))
 	_human_renderer.sync(humans, TILE_SIZE, float(_simulation_speed))
 	_chunks.sync_tree_animations(humans.tree_hits, falls)
 	_village_renderer.sync(villages, TILE_SIZE)
-	# Never carry a writer into input, HUD queries, chunk streaming or teardown.
-	if task != -1:
-		WorkerThreadPool.wait_for_task_completion(task)
 
 
 func _update_chunk_view() -> void:

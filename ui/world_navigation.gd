@@ -13,6 +13,7 @@ const PAN_SPEED := 600.0
 var _world: WorldScene
 var _camera: Camera2D
 var following_index := -1
+var _follow_point := Vector2.INF
 var _portrait := ""
 var _last_view := Transform2D.IDENTITY
 var _refresh_in := 0.0
@@ -76,19 +77,19 @@ func _process(delta: float) -> void:
 		stop_following()
 		_camera.position += direction.normalized() * PAN_SPEED * delta / _camera.zoom
 		_world._constrain_camera()
-	elif is_following():
-		var point := _world._humans.DisplayedHumanPosition(following_index)
-		if not point.is_finite():
+	elif is_following() and not _world.simulation_busy():
+		_follow_point = _world._humans.DisplayedHumanPosition(following_index)
+		if not _follow_point.is_finite():
 			stop_following()
-		elif _camera.position != point * _world.TILE_SIZE:
-			_camera.position = point * _world.TILE_SIZE
+		elif _camera.position != _follow_point * _world.TILE_SIZE:
+			_camera.position = _follow_point * _world.TILE_SIZE
 			_world._constrain_camera()
 
 	if not is_visible_in_tree():
 		return
 	var view := _world.get_canvas_transform()
 	_refresh_in -= delta
-	if _refresh_in <= 0:
+	if _refresh_in <= 0 and not _world.simulation_busy():
 		_refresh()
 		_refresh_in = 0.2
 		if _markers or is_following():
@@ -136,6 +137,7 @@ func follow(index: int) -> void:
 		return
 	follow_started.emit()
 	following_index = index
+	_follow_point = point
 	_world._human_renderer.focus_human(index)
 	$Follow/Name.text = _world._humans.InspectHuman(index).full_name
 	$Follow/Name.tooltip_text = "Following " + $Follow/Name.text
@@ -230,10 +232,8 @@ func _draw() -> void:
 	if _markers:
 		_draw_people(self, canvas, 5)
 	if is_following() and not _covered:
-		var point := _world._humans.DisplayedHumanPosition(following_index)
-		if not point.is_finite():
-			return
-		var tip := (canvas * (point * _world.TILE_SIZE)).round()
+		# Draw from the same snapshot as the camera, without joining the worker.
+		var tip := (canvas * (_follow_point * _world.TILE_SIZE)).round()
 		tip.y -= maxf(12, _camera.zoom.x * _world.TILE_SIZE * 0.92)
 		for i in 4:
 			var line := Rect2(tip + Vector2(-8 + i * 2, i * 2 - 8), Vector2(16 - i * 4, 2))
