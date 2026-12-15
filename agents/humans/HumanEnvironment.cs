@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+
 using Godot;
 using Kinfield.Entities;
 using Kinfield.Simulation;
@@ -11,13 +11,11 @@ namespace Kinfield.People;
 internal readonly record struct HumanSighting(int Id, Vector2 Position, bool PursuingHuman = true);
 internal readonly record struct HumanPrey(int Id, Vector2 Position, int FoodUnits, AnimalSpecies? Species = null, bool Female = false);
 internal enum HuntResult { Miss, Wounded, Captured }
-internal enum HumanTickPhase { Perception, Action, Social, Families }
-internal enum ExpansionReserve { Standard, Always, AtCapacity, BaseCapacity }
 
 // A simulation fixture or world adapter supplies terrain and live sites.
 // Claims are shared by all humans in the environment; read queries don't mutate sites.
-internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0,
-    FamilyPolicy policy = FamilyPolicy.Exchange, GeneticMode genetics = GeneticMode.NonGA)
+internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0)
+
 {
     internal const float ThreatSightRadius = 4;
     private readonly Dictionary<Vector2I, HumanAgent> _sites = [];
@@ -25,28 +23,23 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     private readonly HashSet<Vector2I> _pastureTiles = [];
     private readonly List<LivestockPasture> _pastures = [];
     private readonly List<HumanAgent> _humans = [];
+    private readonly List<HumanAgent> _living = [];
+    private bool _hasDeaths;
     private readonly Dictionary<Vector2I, int> _traffic = [];
     private readonly HashSet<Vector2I> _roamTargets = [];
     private readonly Dictionary<Vector2I, List<HumanAgent>> _neighborhoods = [];
     private readonly HumanGroups _groups = new();
     private HumanReachability _decisionSearch;
+    internal HumanRouteGrid Routes { get; init; }
+    private HumanReachability _gridOwner;
     private double _time;
 
     internal IReadOnlyList<HumanAgent> Humans => _humans;
-    internal HumanFamilies Families { get; } = new(seed, policy, genetics);
-    // Only the headless control runs opt into the pre-capacity rules.
-    internal bool LegacyHousing { get; init; }
-    internal bool PriorHousingPlans { get; set; }
-    internal bool PriorForestryRules { get; set; }
-    internal bool PriorDistrictRules { get; set; }
+    internal HumanFamilies Families { get; } = new(seed);
+
     internal Func<Vector2I, bool> CanPlantTree { get; init; } = _ => false;
     internal Func<Vector2I, HumanAgent, bool> PlantTree { get; init; } = (_, _) => false;
-    internal bool LocalHousing => !LegacyHousing && !PriorHousingPlans;
-    // Versions 1–3 required three clear tiles and drew numeric steps conditionally.
-    internal bool PriorBirthRules { get; init; }
-    internal bool LegacyTraits { get; init; }
-    internal ExpansionReserve HousingReserve { get; set; }
-    internal bool UseVillageJobs { get; set; } = true;
+
     internal HumanCharacteristicSeeds CharacteristicSeeds { get; } = new(seed);
     internal HumanNames Names { get; } = new();
     internal PopulationLedger Ledger { get; init; }
@@ -54,10 +47,9 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal Func<Vector2I, bool> Walkable { get; } = walkable;
     internal Func<HumanResource, Vector2I, bool> HasResource { get; init; } = (_, _) => false;
     internal Func<HumanAgent, bool> CanGatherMaterials { get; init; } = _ => true;
-    internal HumanFood Food { get; set; } = HumanFood.Current;
-    internal bool PriorDistributionRules { get; set; }
-    internal bool PredatorsAvoidVillages { get; set; } = true;
-    internal bool NearVillage(Vector2I tile) => PredatorsAvoidVillages && _groups.NearVillage(tile);
+    internal HumanFood Food { get; } = HumanFood.Current;
+
+    internal bool NearVillage(Vector2I tile) => _groups.NearVillage(tile);
     // A successful take returns a nonempty marker for one resource site.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
@@ -85,7 +77,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal IReadOnlyList<LivestockPasture> Pastures => _pastures;
 
     internal bool CanExpandHerd(HumanVillage village) => village.Pastures.Count == 0
-        || (UseVillageJobs && village.Pastures.Count == 1 && village.Pastures[0].Species != null && village.Beds >= 6);
+        || (village.Pastures.Count == 1 && village.Pastures[0].Species != null && village.Beds >= 6);
 
     internal bool CanBuildPasture(Vector2I center, HumanVillage village, HumanAgent actor)
     {
@@ -153,43 +145,22 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
         Farms.Till(cell, village, elevation, field);
         return true;
     }
-    internal StudyStreams Study { get; init; }
-    internal Action<string, bool> RecordAccess { get; set; }
 
-    // Match the six-step terrain limit on village negotiations. Ignore temporary danger.
-    internal bool MeetingAllowed(string kind, HumanAgent person, Vector2I destination)
-    {
-        if (Study == null && RecordAccess == null) return true;
-        var search = RentDecisionSearch(person.Motion, avoidDanger: false);
-        bool reachable = search.Within(6).Contains(destination);
-        ReturnDecisionSearch(search);
-        RecordAccess?.Invoke(kind, reachable);
-        return Study == null || reachable;
-    }
-
-    internal Action<HumanActionKind, HumanActionStatus> RecordOutcome { get; set; }
-    internal Action<FamilyObservation> RecordOpportunity { get; set; }
-    internal bool DetailedChecks { get; set; }
-    // Optional stress instrumentation. Values are Stopwatch ticks.
-    internal Action<long> RecordDecisionTime { get; set; }
-    internal Action<HumanTickPhase, long> RecordTickTime { get; set; }
-    // Optional pre-birth observer. A null village marks a check with no settled members.
-    internal Action<HumanFamilies, HumanVillage, HumanAgent[], double> RecordFamilyCheck { get; set; }
-    // One observation per village check with a spare bed and elapsed cooldown.
-    internal Action<HumanFamilies.PairStage, int> RecordSelection { get; set; }
-    internal Action<HumanAgent, HumanAgent, int, double, int> RecordBirth { get; set; }
-    internal Action<string, HumanAgent, HumanAgent> RecordFamilyEvent { get; set; }
-    internal Action<HumanAgent, HumanExchange.Visit, HumanExchange.Barrier?> RecordVisit { get; set; }
+    internal int DeepestGeneration { get; private set; }
 
     internal int Register(HumanAgent human)
     {
+        DeepestGeneration = Math.Max(DeepestGeneration, human.Generation);
         int id = _humans.Count;
         _humans.Add(human);
+        _living.Add(human);
         var tile = human.Motion.Tile;
         AddNeighbor(Bucket(tile), human);
         ChangeTraffic(tile, 1);
         return id;
     }
+
+    internal void RecordDeath() => _hasDeaths = true;
 
     internal void Advance(double delta)
     {
@@ -197,14 +168,20 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
             return;
         _time += delta;
         Farms.Advance(_time);
-        foreach (var human in _humans)
+        foreach (var human in _living)
             human.Advance(delta);
-        var record = RecordTickTime;
-        long started = record == null ? 0 : Stopwatch.GetTimestamp();
+
+        // Death can occur during iteration or in the preceding wildlife tick.
+        // Compact in order, leaving the permanent family index untouched.
+        if (_hasDeaths)
+        {
+            _living.RemoveAll(static human => human.Death != HumanDeath.None);
+            _hasDeaths = false;
+        }
+
         if (StockpileSiteOpen != null)
             _groups.Advance(this, Families, _time);
         Families.Advance(this, _time);
-        record?.Invoke(HumanTickPhase.Families, Stopwatch.GetTimestamp() - started);
     }
 
     internal bool SiteOpen(Vector2I cell, HumanAgent actor) =>
@@ -224,10 +201,22 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     {
         var reuse = _decisionSearch;
         _decisionSearch = null;
-        return motion.Search(avoidDanger, reuse);
+        var search = motion.Search(avoidDanger, reuse);
+        // Threat avoidance changes per person. Nested searches also need
+        // independent scratch space until the outer search returns.
+        if (Routes != null && _gridOwner == null && (!avoidDanger || !motion.HasAvoidance))
+        {
+            _gridOwner = search;
+            search.UseGrid(Routes);
+        }
+        return search;
     }
 
-    internal void ReturnDecisionSearch(HumanReachability search) => _decisionSearch ??= search;
+    internal void ReturnDecisionSearch(HumanReachability search)
+    {
+        if (_gridOwner == search) _gridOwner = null;
+        _decisionSearch ??= search;
+    }
 
     internal bool HasTraffic(Vector2I tile, HumanAgent except = null) =>
         _traffic.TryGetValue(tile, out int count)

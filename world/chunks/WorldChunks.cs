@@ -1,6 +1,5 @@
 using System;
 using System.Buffers.Binary;
-using System.IO;
 using Godot;
 using Kinfield.Entities;
 using Kinfield.People;
@@ -24,10 +23,6 @@ public sealed partial class WorldChunks : RefCounted
     private WorldAnimals _animals = null!;
     private WorldHumans _humans = null!;
     internal PopulationLedger Population { get; private set; } = null!;
-    internal int HumanFounderCount { get; set; } = HumanEntityProfile.Founders;
-    internal bool GroupFounders { get; set; }
-    internal bool LegacyHousing { get; set; }
-    internal FamilyPolicy FamilyRules { get; set; } = FamilyPolicy.Exchange;
 
     public void ConfigureRegions(Godot.Collections.Array<Profile> profiles, Godot.Collections.Array<Profile> palettes)
     {
@@ -35,46 +30,10 @@ public sealed partial class WorldChunks : RefCounted
         _palettes = palettes;
     }
 
-    public Rect2I Generate(string seed, Vector2I size) => GenerateWithGenetics(seed, size, false);
-
-    public Rect2I GenerateWithGenetics(string seed, Vector2I size, bool useGA) =>
-        GenerateForMode(seed, size, useGA ? GeneticMode.GA : GeneticMode.NonGA);
-
-    // Shared by the setup screen and unattended Godot runs. Keep the Boolean API historical.
-    public Rect2I GenerateCondition(string seed, Vector2I size, string condition) => condition switch
+    public Rect2I Generate(string seed, Vector2I size, int founders = HumanEntityProfile.Founders)
     {
-        "ga" => GenerateWorld(seed, size, GeneticMode.GA, study: true),
-        "uniform" => GenerateWorld(seed, size, GeneticMode.RandomSelection, study: true),
-        "classic-ga" => GenerateWithGenetics(seed, size, true),
-        "classic" => GenerateWithGenetics(seed, size, false),
-        _ => throw new ArgumentException("Unknown condition.", nameof(condition)),
-    };
-
-    public Profile RunSettings()
-    {
-        var env = _humans.Environment;
-        bool study = env.Study != null;
-        bool ga = _humans.IsGeneticAlgorithmEnabled();
-        return new()
-        {
-            ["condition"] = study ? (ga ? "ga" : "uniform") : (ga ? "classic-ga" : "classic"),
-            ["conditionLabel"] = study && !ga ? "Non-GA (uniform selection)" : ga ? "GA" : "Non-GA (first eligible)",
-            ["mode"] = env.Families.Mode.ToString(), ["seed"] = _seed, ["size"] = _size,
-            ["selection"] = ga ? "weighted" : study ? "uniform" : "first",
-            ["transmission"] = ga ? "inheritance+mutation" : "fresh",
-            ["rules"] = study ? StudyStreams.Version : "historical",
-            ["profiles"] = HumanCharacteristicSeeds.Version, ["founders"] = _founders,
-            ["family"] = env.Families.Policy.ToString(), ["route_limit"] = study ? 6 : 0,
-        };
-    }
-
-    internal Rect2I GenerateForMode(string seed, Vector2I size, GeneticMode mode, bool legacyTraits = false,
-        int? founderCount = null, bool priorBirthRules = false) =>
-        GenerateWorld(seed, size, mode, legacyTraits, founderCount, priorBirthRules);
-
-    private Rect2I GenerateWorld(string seed, Vector2I size, GeneticMode mode, bool legacyTraits = false,
-        int? founderCount = null, bool priorBirthRules = false, bool study = false)
-    {
+        if (founders is not (8 or HumanEntityProfile.Founders))
+            throw new ArgumentOutOfRangeException(nameof(founders));
         var terrain = new TerrainKernel(seed, size);
         var tiles = new RegionTilePlanner(terrain, seed, _profiles);
         var vegetation = new VegetationKernel();
@@ -82,10 +41,7 @@ public sealed partial class WorldChunks : RefCounted
         vegetation.Initialize(seed, terrain, _profiles);
         var population = new PopulationLedger();
         var animals = new WorldAnimals(seed, terrain, vegetation, population);
-        int founders = founderCount ?? HumanFounderCount;
-        var humans = new WorldHumans(seed, terrain, animals, vegetation, population, founders,
-            LegacyHousing, FamilyRules, GroupFounders, mode, legacyTraits,
-            priorBirthRules || legacyTraits || mode is GeneticMode.LegacyGA or GeneticMode.LinearGA, study);
+        var humans = new WorldHumans(seed, terrain, animals, vegetation, population, founders);
 
         _terrain = terrain;
         _tiles = tiles;
@@ -102,11 +58,11 @@ public sealed partial class WorldChunks : RefCounted
     public string GetOreAt(Vector2I cell) => _vegetation.OreAt(cell);
     public string TakeOre(Vector2I cell) => _vegetation.TakeOre(cell);
     public Godot.Collections.Array<Profile> GetPopulationCensus() => Population?.Snapshot() ?? [];
-    public int GetPopulationRevision() => Population?.Events.Count ?? 0;
+    public int GetPopulationRevision() => Population?.Revision ?? 0;
 
     public void AdvanceSimulation(double delta)
     {
-        if (_tick == _forestryUpdateTick)
+        if (_tick == 0)
             _vegetation.EnableRegrowth(_humans.RegrowthSiteOpen, _animals.RestorePerch);
         if (_steps.Count == 0 || _steps[^1].Delta != delta)
             _steps.Add(new(_tick, delta));
@@ -116,28 +72,6 @@ public sealed partial class WorldChunks : RefCounted
         _animals.Advance(delta);
     }
 
-    public string ExportPopulationLog()
-    {
-        if (Population == null)
-            return "";
-        try
-        {
-            string filename = $"kinfield-population-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.csv";
-            string path = ProjectSettings.GlobalizePath("user://" + filename);
-            using var writer = new StreamWriter(path);
-            Population.WriteCsv(writer);
-            return path;
-        }
-        catch (IOException error)
-        {
-            GD.PushWarning(error.Message);
-        }
-        catch (UnauthorizedAccessException error)
-        {
-            GD.PushWarning(error.Message);
-        }
-        return "";
-    }
     public Godot.Collections.Array<Vector2I> TakeChangedPropChunks() => _vegetation.TakeChangedChunks();
 
     public Godot.Collections.Dictionary<Vector2I, int> GetFallingTreeFrames() => _vegetation.GetFallingTreeFrames();
@@ -225,7 +159,7 @@ public sealed partial class WorldChunks : RefCounted
             : EntityProfiles.TryGet((AnimalSpecies)id, out var profile) && profile.Art != null
                 && _animals.TryPlace(profile, tile, _humans.IsOccupied(tile));
         if (placed)
-            _placements.Add(new(_tick, id, tile.X, tile.Y));
+            _actions.Add(new(_tick, ActionKind.Place, id, tile.X, tile.Y));
         return placed;
     }
 

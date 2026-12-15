@@ -15,16 +15,14 @@ internal sealed partial class VegetationKernel
     private double[] _grazingReadyAt = [];
     private byte[] _grazingRegrowth = [];
     private readonly HashSet<int> _harvested = [];
+    internal event Action<Vector2I> TravelChanged;
     private readonly HashSet<Vector2I> _changedChunks = [];
     private readonly Dictionary<int, double> _fallStartedAt = [];
     private double _treeTime;
-    // Only original woodland sites regrow, preserving the map's open passages
-    // and the seeded species and appearance of each tree.
-    private const double SeedDelay = 8 * HumanLife.SecondsPerYear;
+    private const double FallenWoodDelay = 8 * HumanLife.SecondsPerYear;
     private const double Maturation = 4 * HumanLife.SecondsPerYear;
     private readonly HashSet<int> _saplings = [];
     private readonly PriorityQueue<int, (double Time, int Index)> _growth = new();
-    private readonly Dictionary<int, double> _due = [];
     private Func<Vector2I, HumanAgent, bool> _siteAvailable;
     private Action<Vector2I> _restorePerch;
     private const int FirstFallFrame = 8; // Skip the wind-up; the chop has already connected.
@@ -63,10 +61,13 @@ internal sealed partial class VegetationKernel
             return "stone";
         int index = _grid.Index(cell);
         _harvested.Add(index);
-        if (_siteAvailable != null)
-            Schedule(index, SeedDelay);
+        if (resource == HumanResource.Wood && _siteAvailable != null)
+            Schedule(index, FallenWoodDelay);
         if (resource == HumanResource.Tree)
+        {
             _fallStartedAt[index] = _treeTime;
+            TravelChanged?.Invoke(cell);
+        }
         _changedChunks.Add(FloorCell((Vector2)cell / ChunkSize));
         return "wood";
     }
@@ -84,12 +85,10 @@ internal sealed partial class VegetationKernel
         while (_growth.TryPeek(out int index, out var next) && next.Time <= _treeTime)
         {
             _growth.Dequeue();
-            // A planter may have superseded the natural germination date.
-            if (!_due.TryGetValue(index, out double due) || due != next.Time) continue;
-            _due.Remove(index);
             var tile = _grid.CellAt(index);
-            if (_saplings.Remove(index))
+            if ((_placements[index] & Tree) != 0)
             {
+                if (!_saplings.Remove(index)) continue;
                 _harvested.Remove(index);
                 _restorePerch(tile);
             }
@@ -97,10 +96,6 @@ internal sealed partial class VegetationKernel
             {
                 Schedule(index, HumanLife.SecondsPerYear);
                 continue;
-            }
-            else if ((_placements[index] & Tree) != 0)
-            {
-                Sprout(index);
             }
             else
             {
@@ -115,21 +110,15 @@ internal sealed partial class VegetationKernel
     {
         _siteAvailable = siteAvailable;
         _restorePerch = restorePerch;
-        // Start the clock for stumps inherited from a pre-forestry save.
+        // Only loose wood replenishes without planting.
         foreach (int index in _harvested)
-            Schedule(index, SeedDelay);
+            if ((_placements[index] & Wood) != 0)
+                Schedule(index, FallenWoodDelay);
     }
 
     private void Schedule(int index, double delay)
     {
-        _due[index] = _treeTime + delay;
-        _growth.Enqueue(index, (_due[index], index));
-    }
-
-    private void Sprout(int index)
-    {
-        _saplings.Add(index);
-        Schedule(index, Maturation);
+        _growth.Enqueue(index, (_treeTime + delay, index));
     }
 
     internal bool IsStump(Vector2I tile)
@@ -144,7 +133,9 @@ internal sealed partial class VegetationKernel
         if (!IsStump(tile) || _siteAvailable == null || !_siteAvailable(tile, planter)) return false;
         int index = _grid.Index(tile);
         _fallStartedAt.Remove(index);
-        Sprout(index);
+        _saplings.Add(index);
+        TravelChanged?.Invoke(tile);
+        Schedule(index, Maturation);
         _changedChunks.Add(FloorCell((Vector2)tile / ChunkSize));
         return true;
     }

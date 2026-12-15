@@ -148,7 +148,7 @@ public sealed partial class GroundAnimalBehavior
         double hungerBefore = Hunger;
         float nearestThreatSquared = ThreatDistanceSquared(Position, threats);
         UpdateNeeds(delta, nearestThreatSquared);
-        bool productive = IsProducer && !HasProduce && Life.IsMature && humans?.UseVillageJobs != false
+        bool productive = IsProducer && !HasProduce && Life.IsMature
             && Hunger < 0.65 && Fatigue < 0.7 && Danger == 0;
         if (productive) _productiveTime += delta;
         if (IsAtTile)

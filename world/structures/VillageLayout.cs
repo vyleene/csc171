@@ -237,7 +237,7 @@ internal sealed class VillageLayout
                 return;
             // Road searches start at every depot, even ones with no workers.
             // Require an actual approach from a resident in this neighborhood.
-            if (house && world.LocalHousing && !village.HasLocalBuilder(world, tile, lot.ClearTree))
+            if (house && !village.HasLocalBuilder(world, tile, lot.ClearTree))
                 return;
             bestScore = score;
             best = lot;

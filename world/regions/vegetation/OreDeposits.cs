@@ -25,6 +25,7 @@ internal sealed partial class VegetationKernel
         int index = _grid.Index(cell);
         _ores.Remove(index);
         _placements[index] = 0;
+        TravelChanged?.Invoke(cell);
         _changedChunks.Add(FloorCell((Vector2)cell / ChunkSize));
         return mineral;
     }

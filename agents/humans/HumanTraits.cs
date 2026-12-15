@@ -34,7 +34,7 @@ internal static class HumanTraits
         internal string OppositeName => Opposite == T.None ? "" :
             Catalog[System.Numerics.BitOperations.TrailingZeroCount((ulong)Opposite)].Name;
 
-        internal string Description(bool legacy) => legacy ? Effect : Trait switch
+        internal string Description() => Trait switch
         {
             T.Tiny => Effect + " Walking adds 10% less fatigue per tile.",
             T.Sluggish => Effect + " Walking adds 15% less fatigue per tile.",
@@ -107,8 +107,6 @@ internal static class HumanTraits
     };
 
     internal static readonly IReadOnlyList<Definition> Catalog = [.. Original, .. Expansion, .. Specialties];
-    internal const int LegacyCount = 36;
-    internal const T LegacyMask = (T)((1UL << LegacyCount) - 1);
 
     internal static bool Has(this T traits, T trait) => (traits & trait) != 0;
 

@@ -5,22 +5,14 @@ using Godot;
 
 namespace Kinfield.People;
 
-// Cumulative rules for replaying earlier population experiments.
-internal enum FamilyPolicy { Control, Visits, Kinship, Exchange, Meetings, Routes }
-
 // Population-side family checks. The environment supplies settled members and
 // unobstructed sites; newborns become ordinary agents on the following tick.
-internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = FamilyPolicy.Exchange,
-    GeneticMode genetics = GeneticMode.NonGA)
+internal sealed class HumanFamilies(int seed)
 {
-    internal GeneticMode Mode => genetics;
-    internal bool UsesLegacyGenetics => Mode is GeneticMode.LegacyGA or GeneticMode.LinearGA;
     private const int SelectionSalt = 0x50414952;
-    internal int SelectionSeed => seed ^ SelectionSalt;
+
     private readonly Random _selection = new(seed ^ SelectionSalt);
-    internal FamilyPolicy Policy => policy;
-    internal bool ExchangeEnabled => policy == FamilyPolicy.Exchange || CoordinateVisits;
-    internal bool CoordinateVisits => policy is FamilyPolicy.Meetings or FamilyPolicy.Routes;
+
     private const double FamilyRadiusSquared = 16;
     internal const int MaxBirthSize = 3;
     private readonly Random _random = new(seed);
@@ -34,18 +26,14 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
         _nextCheck = now + 3;
         var groups = world.Humans.Where(human => human.Death == HumanDeath.None && human.Village != null)
             .GroupBy(human => human.Village).ToArray();
-        if (groups.Length == 0)
-        {
-            world.RecordFamilyCheck?.Invoke(this, null, [], now);
-            world.RecordOpportunity?.Invoke(new(null, [], now, 0, false));
-        }
+
         foreach (var group in groups)
         {
             var village = group.Key;
             var members = group.ToArray();
             AssignHomes(village, members);
             var pair = PlanFamilies(world, members, village, now);
-            world.RecordFamilyCheck?.Invoke(this, village, members, now);
+
             if (pair is { } selected)
                 GiveBirth(world, selected, members.Length, village, now);
         }
@@ -94,7 +82,6 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
     internal static int BirthCooldown(int residents) => 12 - 3 * Math.Min(3, residents / 100);
 
     // Furthest restriction passed by any pair in this village check.
-    internal enum PairStage { None, Ready, Ancestry, Bond, Proximity, Dependents, Home, Tiles }
 
     private sealed class ReadyAdult
     {
@@ -135,7 +122,7 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
     }
 
     private readonly record struct Pair(HumanAgent Mother, HumanAgent Partner,
-        HumanVillage.Shelter Home, List<Vector2I> Tiles, double Fitness = 0, int Choices = 1, double Probability = 1);
+        HumanVillage.Shelter Home, List<Vector2I> Tiles, double Fitness);
 
     // Visit planning needs the nearest compatible partner even during cooldown.
     // One ordered pass supplies both directions and the birth candidate set.
@@ -158,89 +145,46 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
                 (person.Female ? mothers : partners).Add(new(person, dependents));
         }
 
-        int cooldown = world.PriorDistrictRules ? 12 : BirthCooldown(members.Length);
+        int cooldown = BirthCooldown(members.Length);
         bool canBirth = beds > members.Length && now - village.LastBirth >= cooldown;
-        var observation = world.RecordOpportunity == null ? null
-            : new FamilyObservation(village, members, now, cooldown, world.DetailedChecks);
-        var stage = PairStage.None;
+
         BirthSites sites = null;
-        List<(Pair Pair, double Weight)> candidates = [];
+        List<Pair> candidates = [];
         double total = 0;
         foreach (var mother in mothers)
         foreach (var partner in partners)
         {
             var a = mother.Person;
             var b = partner.Person;
-            if (stage < PairStage.Ready) stage = PairStage.Ready;
-            bool related = !Compatible(a, b);
-            observation?.Pair(a, b, related, mother.HasCapacityWith(partner), canBirth);
-            if (related) continue;
+            if (!Compatible(a, b)) continue;
+
             bool bonded = Bonded(a, b);
             double distance = a.Motion.Position.DistanceSquaredTo(b.Motion.Position);
             double cost = distance * (bonded ? 0.5 : 1);
             bool capacity = mother.HasCapacityWith(partner);
-            bool available = world.PriorBirthRules || world.LegacyHousing || capacity;
-            mother.Consider(b, cost, available);
-            partner.Consider(a, cost, available);
+            mother.Consider(b, cost, capacity);
+            partner.Consider(a, cost, capacity);
 
-            if (!canBirth || (Mode == GeneticMode.NonGA && candidates.Count > 0 && world.RecordSelection == null))
-                continue;
-            if (stage < PairStage.Ancestry) stage = PairStage.Ancestry;
-            if (!bonded) continue;
-            if (stage < PairStage.Bond) stage = PairStage.Bond;
-            if (distance > FamilyRadiusSquared) continue;
-            if (stage < PairStage.Proximity) stage = PairStage.Proximity;
-            if (!capacity) continue;
+            if (!canBirth || !bonded || distance > FamilyRadiusSquared || !capacity) continue;
 
             sites ??= new(world, village);
-            var reached = sites.Evaluate(a, b, out var home, out var tiles);
-            if (reached > stage) stage = reached;
-            if (reached != PairStage.Tiles)
-            {
-                observation?.RejectSite(reached, sites.Blocked);
-                continue;
-            }
-
-            double fitness = UsesLegacyGenetics
-                ? HumanGenetics.LegacyPairFitness(a.Needs, b.Needs)
-                : HumanGenetics.PairFitness(mother.Fitness, partner.Fitness);
-            double weight = Mode switch
-            {
-                GeneticMode.GA or GeneticMode.LinearGA => fitness,
-                GeneticMode.LegacyGA => HumanGenetics.LegacyWeight(fitness),
-                GeneticMode.NonGA or GeneticMode.Inheritance or GeneticMode.RandomSelection => 1,
-                _ => throw new InvalidOperationException("Unknown selection mode."),
-            };
-            observation?.Candidate(a, b, home, tiles, fitness, weight);
-            total += weight;
-            candidates.Add((new(a, b, home, tiles, fitness), weight));
+            if (!sites.TryFind(a, b, out var home, out var tiles)) continue;
+            double fitness = HumanGenetics.PairFitness(mother.Fitness, partner.Fitness);
+            total += fitness;
+            candidates.Add(new(a, b, home, tiles, fitness));
         }
         foreach (var adult in mothers) adult.PlanVisit(village);
         foreach (var adult in partners) adult.PlanVisit(village);
-        if (canBirth) world.RecordSelection?.Invoke(stage, candidates.Count);
-        double? draw = candidates.Count > 1 && Mode != GeneticMode.NonGA ? _selection.NextDouble() : null;
-        Pair? chosen = draw.HasValue ? SelectPair(candidates, total, draw.Value)
-            : candidates.Count > 0 ? candidates[0].Pair : null;
-        if (observation != null)
-        {
-            observation.Finish(total, draw, chosen?.Mother, chosen?.Partner, chosen?.Probability);
-            world.RecordOpportunity(observation);
-        }
-        return chosen;
-    }
+        if (candidates.Count == 0) return null;
+        if (candidates.Count == 1) return candidates[0];
 
-    // Fitness-proportionate draw. Preserve the original summation and RNG order.
-    private static Pair SelectPair(List<(Pair Pair, double Weight)> candidates, double total, double draw)
-    {
-        double roll = draw * total;
-        double upper = 0;
-        foreach (var (pair, weight) in candidates)
+        double roll = _selection.NextDouble() * total;
+        foreach (var pair in candidates)
         {
-            upper += weight;
-            if (roll < upper)
-                return pair with { Choices = candidates.Count, Probability = weight / total };
+            roll -= pair.Fitness;
+            if (roll < 0) return pair;
         }
-        throw new InvalidOperationException("Parent draw outside candidate weights.");
+        return candidates[^1];
     }
 
     // Scoped to one village check. A birth or a move can invalidate every entry.
@@ -248,7 +192,7 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
     {
         private readonly HumanEnvironment _world;
         private readonly HumanVillage _village;
-        private readonly bool _strict;
+
         private readonly List<Vector2I>[] _shared;
         private List<Vector2I>[] _tiles;
         private HumanAgent _mother;
@@ -257,16 +201,13 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
         {
             _world = world;
             _village = village;
-            _strict = world.PriorBirthRules || world.LegacyHousing;
+
             _shared = new List<Vector2I>[village.Homes.Count];
         }
 
-        internal bool Blocked { get; private set; }
-
-        internal PairStage Evaluate(HumanAgent mother, HumanAgent partner,
+        internal bool TryFind(HumanAgent mother, HumanAgent partner,
             out HumanVillage.Shelter home, out List<Vector2I> tiles)
         {
-            Blocked = false;
             home = null;
             tiles = null;
             // Mothers are visited in order. Reuse the nearby shelters for all
@@ -283,32 +224,22 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
                 }
             }
             int best = -1;
-            bool nearby = false;
             foreach (int index in _nearby)
             {
                 var site = _village.Homes[index];
                 if (Distance(partner, site) > FamilyRadiusSquared) continue;
-                nearby = true;
-                if (!_strict && _tiles[index] is { Count: 0 }) continue;
+                if (_tiles[index] is { Count: 0 }) continue;
                 int priority = HomePriority(site, mother, partner, _village);
                 if (priority <= best) continue;
-                // Old worlds chose a shelter before testing tiles. New worlds
-                // can fall back to another nearby shelter if this one is blocked.
                 var available = OpenTiles(index);
-                if (!_strict && available.Count == 0) continue;
-                if (!_world.MeetingAllowed("mother", mother, site.Access)
-                    || !_world.MeetingAllowed("partner", partner, site.Access))
-                {
-                    Blocked = true;
-                    continue;
-                }
+                if (available.Count == 0) continue;
                 home = site;
+
                 tiles = available;
                 best = priority;
                 if (best == 2) break;
             }
-            if (home == null) return nearby ? PairStage.Home : PairStage.Dependents;
-            return _strict && tiles.Count < MaxBirthSize ? PairStage.Home : PairStage.Tiles;
+            return home != null;
         }
 
         private List<Vector2I> OpenTiles(int index)
@@ -326,40 +257,27 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
         }
     }
 
-    // One immutable selection shared by all siblings, including fresh-roll children.
-    internal sealed record BirthSelection(int FirstChild, int Size, int Pairs, double Probability);
-
     private void GiveBirth(HumanEnvironment world, Pair pair, int members, HumanVillage group, double now)
     {
-        var (mother, partner, home, birthTiles, fitness, choices, probability) = pair;
+        var (mother, partner, home, birthTiles, _) = pair;
         int spare = group.Beds - members;
         if (!home.Complete || spare <= 0)
             return;
-        int count = DrawLitter(world.Study?.Litter ?? _random, world.LegacyHousing ? MaxBirthSize : Math.Min(spare, birthTiles.Count));
-        var selection = world.Study == null ? null
-            : new BirthSelection(world.Humans.Count, count, choices, probability);
-        world.RecordBirth?.Invoke(mother, partner, choices, probability, count);
-        var mutation = UsesLegacyGenetics ? HumanGenetics.Legacy :
-            world.PriorBirthRules ? HumanGenetics.Version3 : HumanGenetics.Current;
+        int count = DrawLitter(_random, Math.Min(spare, birthTiles.Count));
+
         HumanAgent[] parents = [mother, partner];
         for (int index = 0; index < count; index++)
         {
             int profileSeed = world.CharacteristicSeeds.NextBirth();
-            HumanAttributes? attributes = null;
-            HumanTrait? traits = null;
-            HumanGenetics.Inheritance record = null;
-            if (Mode is GeneticMode.Inheritance or GeneticMode.GA || UsesLegacyGenetics)
-            {
-                record = new(fitness, probability, choices);
-                attributes = HumanGenetics.InheritAttributes(profileSeed, mother.Attributes, partner.Attributes,
-                    record, mutation);
-                traits = HumanGenetics.InheritTraits(profileSeed, attributes.Value, mother.Traits, partner.Traits,
-                    record, mutation);
-            }
-            int decisionSeed = (world.Study?.Decisions ?? _random).Next();
-            bool female = (world.Study?.Sex ?? _random).Next(2) == 0;
+            var record = new HumanGenetics.Inheritance();
+            var attributes = HumanGenetics.InheritAttributes(profileSeed, mother.Attributes, partner.Attributes,
+                record);
+            var traits = HumanGenetics.InheritTraits(profileSeed, attributes, mother.Traits, partner.Traits,
+                record);
+            int decisionSeed = _random.Next();
+            bool female = _random.Next(2) == 0;
             _ = new HumanAgent(world, birthTiles[index], decisionSeed, 0, female, parents,
-                attributes: attributes, traits: traits, characteristicSeed: profileSeed) { Village = group, Inheritance = record, Selection = selection };
+                attributes: attributes, traits: traits, characteristicSeed: profileSeed) { Village = group, Inheritance = record };
         }
         if (HomePriority(home, mother, partner, group) == 1
             && !group.Homes.Any(other => HomePriority(other, mother, partner, group) == 2))
@@ -415,21 +333,8 @@ internal sealed partial class HumanFamilies(int seed, FamilyPolicy policy = Fami
             return false;
         var a = Lineage(first);
         var b = Lineage(second);
-        if (policy == FamilyPolicy.Kinship || ExchangeEnabled)
-        {
-            // No direct relatives at any depth. Sharing a parent or grandparent
-            // on both sides also covers half siblings, aunts/uncles and first cousins.
-            return !a.All.Contains(second) && !b.All.Contains(first) && !a.Close.Overlaps(b.Close);
-        }
-        return HistoricalCompatibility(first, second, a, b);
-    }
-
-    // Only the pre-kinship replay configurations retain the original hash exception.
-    private bool HistoricalCompatibility(HumanAgent first, HumanAgent second, Pedigree a, Pedigree b)
-    {
-        if (!a.All.Overlaps(b.All)) return true;
-        using Godot.Collections.Array key = [seed, first.Female ? first.Id : second.Id, first.Female ? second.Id : first.Id];
-        return unchecked((uint)GD.Hash(key)) % 100 < 10;
+        // Exclude direct relatives, siblings and first cousins.
+        return !a.All.Contains(second) && !b.All.Contains(first) && !a.Close.Overlaps(b.Close);
     }
 
     private sealed record Pedigree(HashSet<HumanAgent> All, HashSet<HumanAgent> Close);

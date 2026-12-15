@@ -28,7 +28,7 @@ internal sealed partial class HumanAgent
     private double _nextStory;
     private double _nextVisit;
     internal HumanExchange.Visit GuestVisit { get; set; }
-    internal HumanAgent ExpectedGuest { get; set; }
+
     internal double NextExchange { get; set; }
 
     internal bool FreeToVisit => Life.Stage == HumanStage.Adult && CanGreet
@@ -36,37 +36,14 @@ internal sealed partial class HumanAgent
 
     internal bool CanDepart => Action is null or Kind.Idle or Kind.Roam;
 
-    internal bool CanSustainVisit(double distance, double seconds) =>
-        Needs.Hunger + Needs.HungerGain(seconds, _world.Food) < GatherAt
-        && Needs.Fatigue + HumanNeeds.TravelFatigue(distance, TravelStamina) < HomeRestAt;
-
-    internal void EndLeisure()
-    {
-        if (Action is Kind.Idle or Kind.Roam)
-            Finish(HumanActionStatus.Cancelled);
-    }
-
     // Return to a remembered meeting place after separating. Only ScanSocial
     // can award a greeting, and the normal encounter and time checks still apply.
     private void AddPartnerVisit(List<Plan> options, HumanReachability search)
     {
-        if (_world.Families.Policy == FamilyPolicy.Control || _world.StockpileSiteOpen == null)
+        if (_world.StockpileSiteOpen == null)
             return;
-        var invitation = _world.Families.CoordinateVisits ? GuestVisit ?? ExpectedGuest?.GuestVisit : null;
-        if ((invitation == null && Memory.Now < _nextVisit) || !FreeToVisit)
-            return;
-        if (invitation != null)
-        {
-            var partner = ExpectedGuest ?? invitation.Host;
-            if (partner.HasThreat || partner.Death != HumanDeath.None) return;
-            // After the first greeting let the visitor resume ordinary activities
-            // until the encounter ends. Only a real return can earn a second one.
-            if (GuestVisit != null && GreetingsWith(partner) == 1
-                && Motion.Position.DistanceSquaredTo(partner.Motion.Position) <= 16)
-                return;
-            AddVisit(options, search, invitation.MeetingSite, partner, coordinated: true);
-            return;
-        }
+        if (Memory.Now < _nextVisit || !FreeToVisit) return;
+
         _nextVisit = Memory.Now + 6;
         if (GuestVisit is { } visit)
         {
@@ -100,18 +77,18 @@ internal sealed partial class HumanAgent
             AddVisit(options, search, place, contact);
     }
 
-    private void AddVisit(List<Plan> options, HumanReachability search, Vector2I place, HumanAgent contact, bool coordinated = false)
+    private void AddVisit(List<Plan> options, HumanReachability search, Vector2I place, HumanAgent contact)
     {
         if ((Motion.Tile - place).LengthSquared() <= 2)
         {
-            options.Add(new(Kind.Idle, Motion.Tile, coordinated ? 0.74 : 0.48, 1.5) { Visit = contact });
+            options.Add(new(Kind.Idle, Motion.Tile, 0.48, 1.5) { Visit = contact });
             return;
         }
         foreach (var cell in search.Within(18)[1..])
         {
             if ((cell - place).LengthSquared() > 2 || !RoamTargetOpen(cell) || _world.HasTraffic(cell, this))
                 continue;
-            options.Add(new(Kind.Roam, cell, coordinated ? 0.74 : 0.58) { Visit = contact });
+            options.Add(new(Kind.Roam, cell, 0.58) { Visit = contact });
             return;
         }
     }
@@ -128,9 +105,20 @@ internal sealed partial class HumanAgent
             return null;
         if (Guardian is { CanCare: true })
             return Guardian;
-        var candidates = Village == null ? Parents : _world.Humans.Where(other => other.Village == Village);
-        return candidates.Where(other => other.CanCare)
-            .MinBy(other => Motion.Position.DistanceSquaredTo(other.Motion.Position));
+        if (Village == null)
+            return Parents.Where(other => other.CanCare)
+                .MinBy(other => Motion.Position.DistanceSquaredTo(other.Motion.Position));
+        HumanAgent nearest = null;
+        float best = float.PositiveInfinity;
+        foreach (var other in Village.Residents)
+        {
+            if (!other.CanCare) continue;
+            float distance = Motion.Position.DistanceSquaredTo(other.Motion.Position);
+            if (distance >= best) continue;
+            nearest = other;
+            best = distance;
+        }
+        return nearest;
     }
 
     private bool IsDependent(HumanAgent other) => other.Life.Stage == HumanStage.Child
@@ -147,10 +135,10 @@ internal sealed partial class HumanAgent
         return false;
     }
 
-    private bool CanReceiveFood => CanPause || (!PriorDistributionRules && Death == HumanDeath.None
+    private bool CanReceiveFood => CanPause || (Death == HumanDeath.None
         && !IsIndoors && !HasThreat && Inventory.Food == 0 && Needs.Hunger >= GatherAt);
 
-    private bool NeedsDelivery(HumanAgent other) => !PriorDistributionRules && Village != null
+    private bool NeedsDelivery(HumanAgent other) => Village != null
         && other.Village == Village && other.Life.Stage != HumanStage.Adult
         && other.Inventory.Food == 0 && other.Needs.Hunger >= GatherAt;
 
@@ -169,8 +157,7 @@ internal sealed partial class HumanAgent
         if (starting && other.Action is not (null or Kind.Idle or Kind.Roam or Kind.FollowGuardian)
             && !(delivery && other.Action == Kind.Rest)) return false;
         if (approach) return delivery;
-        return PriorDistributionRules ? Motion.Position.DistanceSquaredTo(other.Motion.Position) <= 1.5 * 1.5
-            : Motion.CanContact(Motion.Position, other.Motion.Position, 1.5);
+        return Motion.CanContact(Motion.Position, other.Motion.Position, 1.5);
     }
 
     private bool AddFoodOffers(List<Plan> options, HumanReachability search)
@@ -180,7 +167,7 @@ internal sealed partial class HumanAgent
         int firstOffer = options.Count;
         bool feeding = false;
         bool emergency = false;
-        _world.FindNearby(Motion.Position, PriorDistributionRules ? 1.5f : 4, _neighbors);
+        _world.FindNearby(Motion.Position, 4, _neighbors);
         foreach (var recipient in _neighbors)
         {
             bool delivery = NeedsDelivery(recipient);
@@ -227,10 +214,17 @@ internal sealed partial class HumanAgent
                 emergency = true;
                 score = Math.Max(score, 0.81 + 0.18 * recipient.Needs.Hunger);
             }
-            options.Add(new(Kind.OfferFood, PriorDistributionRules ? recipient.Motion.Tile : stand, score)
+            options.Add(new(Kind.OfferFood, stand, score)
                 { Recipient = recipient });
         }
         return feeding || emergency;
+    }
+
+    private void GainAffinity(HumanAgent other, Relationship bond, double amount)
+    {
+        if (bond.Affinity >= 1) return;
+        bond.Affinity = Math.Min(1, bond.Affinity + amount);
+        if (Village == other.Village) Village?.InvalidateTrust(other);
     }
 
     internal double AffinityWith(HumanAgent other) => _relationships.GetValueOrDefault(other)?.Affinity ?? 0;
@@ -273,7 +267,7 @@ internal sealed partial class HumanAgent
             var reciprocal = other.RelationshipWith(this);
             if (!GreetingDue(bond, Memory.Now, childhood) || !GreetingDue(reciprocal, other.Memory.Now, childhood))
                 continue;
-            if (!_world.MeetingAllowed("greeting", this, other.Motion.Tile)) continue;
+
             Greet(other, bond, childhood);
             other.Greet(this, reciprocal, childhood);
             if (Village != null && other.Village != null && Village != other.Village
@@ -294,7 +288,7 @@ internal sealed partial class HumanAgent
         bond.Greetings++;
         if (childhood)
             bond.ChildhoodGreetings++;
-        bond.Affinity = Math.Min(1, bond.Affinity + Attributes.GreetingGain * Traits.GreetingFactor(bond.Greetings == 1));
+        GainAffinity(listener, bond, Attributes.GreetingGain * Traits.GreetingFactor(bond.Greetings == 1));
         if (Traits.Has(HumanTrait.Mentor))
             Skills.Teach(listener.Skills);
         if (Traits.Has(HumanTrait.LivingMap))

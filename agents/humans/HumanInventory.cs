@@ -8,8 +8,6 @@ internal sealed record HumanFood(int Forage, int Crop, int Rabbit, int Chicken, 
 {
     internal static readonly HumanFood Current = new(
         Forage: 2, Crop: 3, Rabbit: 2, Chicken: 5, MealRelief: 0.65, HungerPerSecond: 0.0095);
-    internal static readonly HumanFood Original = new(
-        Forage: 1, Crop: 2, Rabbit: 1, Chicken: 4, MealRelief: 0.55, HungerPerSecond: 0.011);
 
     internal int WeededCrop => Crop + 1;
 

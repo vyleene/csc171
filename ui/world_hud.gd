@@ -9,7 +9,7 @@ const Navigation = preload("res://ui/world_navigation.gd")
 const HUD_SCALE := 0.8
 const CONTROLS := [
 	["Space", "Pause or resume"],
-	["1   2   4", "Set simulation speed"],
+	["1   2   4", "Set game speed"],
 	["WASD or drag", "Pan with keys or left / middle drag"],
 	["Wheel or + / -", "Zoom in or out"],
 	["Home   /   M", "Fit map   /   Toggle minimap"],
@@ -30,25 +30,28 @@ const POPULATION_FIELDS := ["alive", "introduced", "born", "died"]
 @onready var _counts: HBoxContainer = $Census/PopulationButton/Counts
 @onready var navigation: Navigation = $Navigation
 @onready var game_menu := $GameMenu
-var menu_was_paused := false
 @onready var _tray_title: Label = $Guide/Contents/Header/Title
 @onready var _hint: Label = $Guide/Contents/Hint
 @onready var _population_button: Button = $Census/PopulationButton
 @onready var _population_panel: PanelContainer = $PopulationPanel
 @onready var _population_table: Tree = $PopulationPanel/Contents/PopulationTable
-@onready var _export_status: Label = $PopulationPanel/Contents/ExportStatus
+@onready var _supplies: Button = $PopulationPanel/Contents/Supplies
+@onready var _delivery: Label = $PopulationPanel/Contents/Delivery
 @onready var _population_timer: Timer = $PopulationRefresh
 
 @onready var _farm: TextureRect = $GuideToggle/Landscape
 @onready var _falls: TextureRect = $Census/PopulationButton/Landscape
+
+var menu_was_paused := false
+var running_speed := 1
+var clean_view := false
+
 var _scenery_frame := 0
-var _running_speed := 1
 var _speed_group := ButtonGroup.new()
 var _entity_group := ButtonGroup.new()
 var _selection: Dictionary = {}
 var _placed := 0
 var _paused := false
-var clean_view := false
 var _population_world: WorldChunks
 var _population_revision := -1
 
@@ -99,13 +102,13 @@ func _ready() -> void:
 	_counts.get_node("Paw").texture = Art.icon(Icon.PAW)
 	$GuideToggle.toggled.connect(_toggle_guide)
 	$SpeedDock/Valley.pressed.connect(_toggle_pause)
-	_population_button.tooltip_text = "Open the population ledger  (C)"
+	_population_button.tooltip_text = "View goals, supplies and population  (C)"
 	for control: Button in [_population_button, $SpeedDock/Valley, $GuideToggle]:
 		var art: Control = control.get_node("Landscape")
 		control.mouse_entered.connect(func() -> void: art.self_modulate = Color(1.14, 1.14, 1.14))
 		control.mouse_exited.connect(func() -> void: art.self_modulate = Color.WHITE)
-	$PopulationPanel/Contents/Export.icon = Art.icon(Icon.SCROLL)
-	$PopulationPanel/Contents/Export.add_theme_constant_override("icon_max_width", 24)
+	_supplies.icon = Art.icon(Icon.SCROLL)
+	_supplies.add_theme_constant_override("icon_max_width", 24)
 	var columns := ["Species", "Alive", "Arrived", "Born", "Died"]
 	for index in columns.size():
 		_population_table.set_column_title(index, columns[index])
@@ -118,7 +121,7 @@ func _ready() -> void:
 	$FamilyTree/More.toggled.connect(func(_expanded: bool) -> void: _update_navigation())
 	_population_button.toggled.connect(_toggle_population)
 	_population_timer.timeout.connect(_refresh_population)
-	$PopulationPanel/Contents/Export.pressed.connect(_export_population)
+	_supplies.pressed.connect(_send_supplies)
 	_entity_group.allow_unpress = true
 	for speed: int in SPEED_ICONS:
 		var button := _make_button(_speed_group)
@@ -253,10 +256,10 @@ func _toggle(button: Button) -> void:
 func _choose_speed(speed: int) -> void:
 	_paused = speed == 0
 	if not _paused:
-		_running_speed = speed
+		running_speed = speed
 	var pause: Button = _speeds.get_child(0)
 	pause.icon = Art.icon(Icon.PLAY if _paused else Icon.PAUSE)
-	pause.tooltip_text = "Resume at %dx  (Space)" % _running_speed if _paused else "Pause  (Space)"
+	pause.tooltip_text = "Resume at %dx  (Space)" % running_speed if _paused else "Pause  (Space)"
 	pause.accessibility_name = pause.tooltip_text
 	_speeds.get_child(SPEED_ICONS.keys().find(speed)).button_pressed = true
 	$SceneryTimer.paused = _paused
@@ -265,7 +268,7 @@ func _choose_speed(speed: int) -> void:
 
 
 func _toggle_pause() -> void:
-	_choose_speed(_running_speed if _paused else 0)
+	_choose_speed(running_speed if _paused else 0)
 
 
 func _open_menu() -> void:
@@ -280,11 +283,11 @@ func _resume() -> void:
 	game_menu.hide()
 	navigation.set_process(true)
 	if not menu_was_paused:
-		_choose_speed(_running_speed)
+		_choose_speed(running_speed)
 
 
 func restore_playback(speed: int, paused: bool) -> void:
-	_running_speed = speed
+	running_speed = speed
 	_choose_speed(0 if paused else speed)
 
 
@@ -355,7 +358,7 @@ func bind_population(world: WorldChunks) -> void:
 	_population_world = world
 	$FamilyTree/More.button_pressed = false
 	_population_revision = -1
-	_export_status.hide()
+	_delivery.hide()
 	_population_timer.start()
 	_refresh_population()
 
@@ -364,7 +367,7 @@ func _toggle_population(open: bool) -> void:
 	if open:
 		_close_panels(_population_button)
 	_population_panel.visible = open
-	_population_button.tooltip_text = "Close the population ledger  (C)" if open else "Open the population ledger  (C)"
+	_population_button.tooltip_text = "Close the population ledger  (C)" if open else "View goals, supplies and population  (C)"
 	if open:
 		_population_revision = -1
 		_refresh_population()
@@ -388,6 +391,7 @@ func _refresh_population() -> void:
 			humans = count.alive
 	_counts.get_node("Humans").text = str(humans)
 	$Find.disabled = humans == 0
+	_refresh_journey()
 	_counts.get_node("Animals").text = str(alive - humans)
 	_counts.get_node("Total").text = " | %d" % alive if alive >= 1000 else " | %d total" % alive
 	_population_button.accessibility_name = "%d humans, %d animals. Open census" % [humans, alive - humans]
@@ -406,13 +410,30 @@ func _refresh_population() -> void:
 			row.set_selectable(index, false)
 
 
-func _export_population() -> void:
-	if _population_world == null:
-		return
-	var path := _population_world.ExportPopulationLog()
-	_export_status.text = "Could not export CSV." if path.is_empty() else "Saved: " + path.get_file()
-	_export_status.tooltip_text = path
-	_export_status.show()
+func _refresh_journey() -> void:
+	var progress := _population_world.JourneyProgress()
+	var generations: int = progress.generations
+	var goal := "Raise four generations   ·   %d / 4" % generations
+	var hint := "Settlers need food, spare beds and a partner to start a family. Each new generation earns a supply crate."
+	if generations >= 4:
+		goal = "Legacy secured   ·   %d generations" % generations
+		hint = "Your family tree spans four generations! Keep growing it to earn more supplies."
+	if $Find.disabled:
+		goal = "No settlers left   ·   P to rebuild"
+		hint = "Place settlers near one another and close to food. Your family history and supplies are safe."
+	navigation.show_goal(goal + "   [C]")
+	$PopulationPanel/Contents/Journey.text = goal
+	$PopulationPanel/Contents/Hint.text = hint
+	_supplies.text = "Send supplies   ·   Crates: %d" % progress.crates
+	_supplies.tooltip_text = "Give one meal each to up to %d of the hungriest settlers." % progress.meals
+	_supplies.disabled = progress.crates == 0 or $Find.disabled
+
+
+func _send_supplies() -> void:
+	var delivered := _population_world.SendSupplies()
+	_delivery.text = "Meals delivered: %d" % delivered if delivered else "No room for supplies yet."
+	_delivery.show()
+	_refresh_journey()
 
 
 func populate(options: Array[Dictionary]) -> void:

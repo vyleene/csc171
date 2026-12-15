@@ -12,22 +12,17 @@ internal sealed partial class HumanAgent
 {
     private void AddLivestock(List<Plan> options, HumanReachability search, HumanVillage village, bool volunteerFood, bool work)
     {
-        if (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt
-            || (!_world.UseVillageJobs && _world.AdoptPrey == null))
+        if (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt)
             return;
 
         bool hungry = Inventory.Food == 0 && Needs.Hunger >= GatherAt;
-        bool jobs = _world.UseVillageJobs;
-        var nearest = jobs ? null : village.Pastures.MinBy(p => (p.Center - Motion.Tile).LengthSquared());
-        // Merged villages can have several enclosures. Check every reachable
-        // pen, retaining the nearest-only rule for the historical replay.
         foreach (var pen in village.Pastures)
         {
-            if ((!jobs && pen != nearest) || !ResourceOpen(pen.Center) || _world.HasTraffic(pen.Center, this)
+            if (!ResourceOpen(pen.Center) || _world.HasTraffic(pen.Center, this)
                 || !search.Within(13).Contains(pen.Center)) continue;
             if (volunteerFood || hungry)
             {
-                if (jobs && pen.CanCollect(Inventory))
+                if (pen.CanCollect(Inventory))
                 {
                     var action = pen.Species == AnimalSpecies.Cow ? Kind.MilkCow : Kind.CollectEggs;
                     double distance = Motion.Tile.DistanceTo(pen.Center);
@@ -40,7 +35,7 @@ internal sealed partial class HumanAgent
             }
             if (work && Inventory.Food > HumanVillage.FoodReserve && pen.NeedsFeed)
                 options.Add(new(Kind.FeedLivestock, pen.Center, 0.65, 1.6)
-                    { Group = village, Site = pen.Center, Work = FoodTask(HumanWork.Livestock), Pasture = pen });
+                    { Group = village, Site = pen.Center, Work = HumanWork.Livestock, Pasture = pen });
         }
         if (!volunteerFood || village.Beds == 0 || Memory.Now < _huntRetryAt || _world.AdoptPrey == null)
             return;
@@ -56,7 +51,6 @@ internal sealed partial class HumanAgent
             bool represented = false;
             foreach (var pen in village.Pastures)
             {
-                if (!jobs && pen != nearest) continue;
                 if (pen.Species == species) represented = true;
                 if (!pen.Wants(species, prey.Female) || !search.Within(13).Contains(pen.Center)
                     || HumanMotion.Anchor(pen.Center).DistanceSquaredTo(prey.Position) > 100) continue;

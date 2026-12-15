@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
+using System.Security.Cryptography;
 using System.IO;
 using Godot;
 
@@ -10,7 +10,7 @@ internal enum EntryOrigin { Founder, Placement, Birth, Hatch }
 
 internal sealed class PopulationLedger
 {
-    internal readonly record struct Event(long Id, string Species, string Kind, string Detail,
+    private readonly record struct Event(long Id, string Species, string Kind, string Detail,
         double Time, Vector2I Tile, double Age, bool Female, long Mother, long Father);
 
     private sealed class Census
@@ -21,11 +21,12 @@ internal sealed class PopulationLedger
         internal int Died;
     }
 
-    private readonly List<Event> _events = [];
+    private readonly byte[] _digest = new byte[SHA256.HashSizeInBytes];
     private readonly SortedDictionary<string, Census> _census = new(StringComparer.Ordinal);
     private long _nextId;
 
-    internal IReadOnlyList<Event> Events => _events;
+    internal int Revision { get; private set; }
+    internal string Digest => Convert.ToHexString(_digest);
 
     internal long Enter(string species, EntryOrigin origin, double time, Vector2I tile,
         double age, bool female, long mother = 0, long father = 0)
@@ -39,7 +40,7 @@ internal sealed class PopulationLedger
         else
             count.Introduced++;
         long id = ++_nextId;
-        _events.Add(new(id, species, born ? "birth" : "arrival", origin.ToString(), time, tile, age, female, mother, father));
+        Record(new(id, species, born ? "birth" : "arrival", origin.ToString(), time, tile, age, female, mother, father));
         return id;
     }
 
@@ -48,7 +49,7 @@ internal sealed class PopulationLedger
         var count = _census[species];
         count.Alive--;
         count.Died++;
-        _events.Add(new(id, species, "death", cause, time, tile, age, female, 0, 0));
+        Record(new(id, species, "death", cause, time, tile, age, female, 0, 0));
     }
 
     internal Godot.Collections.Array<Godot.Collections.Dictionary> Snapshot()
@@ -63,17 +64,25 @@ internal sealed class PopulationLedger
         return result;
     }
 
-    internal void WriteCsv(TextWriter writer)
+    // Chain events in replay order without retaining every animal and villager
+    // that ever lived. Length-prefixed strings keep the encoding unambiguous.
+    private void Record(Event entry)
     {
-        writer.WriteLine("id,species,event,detail,simulation_seconds,tile_x,tile_y,age_seconds,sex,mother_id,father_id");
-        foreach (var e in _events)
-        {
-            string mother = e.Mother == 0 ? "" : e.Mother.ToString(CultureInfo.InvariantCulture);
-            string father = e.Father == 0 ? "" : e.Father.ToString(CultureInfo.InvariantCulture);
-            string species = e.Species.Replace("\"", "\"\"");
-            string sex = e.Female ? "female" : "male";
-            writer.WriteLine(FormattableString.Invariant(
-                $"{e.Id},\"{species}\",{e.Kind},{e.Detail},{e.Time:0.######},{e.Tile.X},{e.Tile.Y},{e.Age:0.######},{sex},{mother},{father}"));
-        }
+        using var buffer = new MemoryStream(128);
+        using var writer = new BinaryWriter(buffer);
+        writer.Write(_digest);
+        writer.Write(entry.Id);
+        writer.Write(entry.Species);
+        writer.Write(entry.Kind);
+        writer.Write(entry.Detail);
+        writer.Write(entry.Time);
+        writer.Write(entry.Tile.X);
+        writer.Write(entry.Tile.Y);
+        writer.Write(entry.Age);
+        writer.Write(entry.Female);
+        writer.Write(entry.Mother);
+        writer.Write(entry.Father);
+        SHA256.HashData(buffer.GetBuffer().AsSpan(0, (int)buffer.Length), _digest);
+        Revision++;
     }
 }

@@ -60,7 +60,7 @@ offset_right = 250.0
 offset_bottom = 62.0
 text_overrun_behavior = 3
 
-[node name="Mode" type="Label" parent="WorldInfo"]
+[node name="Goal" type="Label" parent="WorldInfo"]
 layout_mode = 1
 offset_left = 8.0
 offset_top = 64.0

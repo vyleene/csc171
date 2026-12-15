@@ -67,7 +67,7 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.OfferFood)
         {
-            bool approach = !PriorDistributionRules && plan.Target != Motion.Tile;
+            bool approach = plan.Target != Motion.Tile;
             state.Phase = approach ? Phase.Move : Phase.Work;
             if (!CanOffer(plan.Recipient, starting: true, approach: approach)
                 || (approach && !Motion.Travel(plan.Target, Pace, search)))
@@ -245,7 +245,7 @@ internal sealed partial class HumanAgent
                 if (!Inventory.TakeMeal())
                     return false;
                 Needs.Eat(_world.Food);
-                if (!_world.LegacyTraits && Traits.Has(HumanTrait.Glutton)) Needs.Rest(0.08);
+                if (Traits.Has(HumanTrait.Glutton)) Needs.Rest(0.08);
                 state.InventoryDelta = -1;
                 return true;
             case Kind.CraftAxe:
@@ -331,7 +331,7 @@ internal sealed partial class HumanAgent
         }
     }
 
-    internal bool PackMeal => !PriorDistributionRules && Inventory.Food == 0 && Needs.Hunger >= GatherAt;
+    internal bool PackMeal => Inventory.Food == 0 && Needs.Hunger >= GatherAt;
 
     private void StoreSurplusAtHome(ActionState state)
     {
@@ -435,8 +435,8 @@ internal sealed partial class HumanAgent
             RelationshipWith(recipient).FoodGiven++;
             var bond = recipient.RelationshipWith(this);
             bond.FoodReceived++;
-            bond.Affinity = Math.Min(1, bond.Affinity + 0.2);
-            _world.RecordOutcome?.Invoke(Kind.ReceiveFood, Status.Success);
+            recipient.GainAffinity(this, bond, 0.2);
+
             recipient.Memory.Record(new(Kind.ReceiveFood, Status.Success, Motion.Tile, recipient.Memory.Now, state.Elapsed, 0, 1, 0));
             state.InventoryDelta = -1;
         }
@@ -470,7 +470,7 @@ internal sealed partial class HumanAgent
             plan.Recipient._medic = null;
         if (state.ClaimedSite)
             _world.ReleaseSite(plan.Site.Value);
-        if (_world.LocalHousing && plan.Kind == Kind.BuildStructure && status != Status.Success
+        if (plan.Kind == Kind.BuildStructure && status != Status.Success
             && plan.Group.Pending == plan.Construction)
             plan.Construction.FailedAttempts++;
         if (state.ClaimedRoamTarget)
@@ -486,8 +486,8 @@ internal sealed partial class HumanAgent
         if (status != Status.Success)
             Motion.Cancel();
         if (status == Status.Success)
-            Skills.Practice(plan.Kind, Attributes, legacyWork: !_world.UseVillageJobs);
-        _world.RecordOutcome?.Invoke(plan.Kind, status);
+            Skills.Practice(plan.Kind, Attributes);
+
         Memory.Record(new(plan.Kind, status, state.Target, Memory.Now, state.Elapsed,
             state.Distance, state.InventoryDelta, state.AttemptFatigue));
     }

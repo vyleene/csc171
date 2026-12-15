@@ -149,9 +149,8 @@ func _branch(preserve_scroll := false) -> void:
 	offset_top = -floorf((height + 118) / 2.0) - (46 if expanded else 0)
 	offset_bottom = offset_top + height + 118
 	if expanded:
-		var mode: String = _humans.PolicyLabel().split(" · ")[0]
-		$Summary.text = "%s  ·  %d alive  ·  %d births  ·  G%d" % [
-			mode, _summary.alive, _summary.births, _summary.depth]
+		$Summary.text = "%d alive  ·  %d births  ·  G%d" % [
+			_summary.alive, _summary.births, _summary.depth + 1]
 	$Previous.disabled = _person.index == 0
 	$Next.disabled = _person.index == _summary.count - 1
 	$Latest.visible = expanded or _summary.latest >= 0
@@ -223,7 +222,7 @@ func _card(data: Dictionary, box: Rect2, role: String, tint: Color) -> void:
 	card.size = box.size
 	card.name = "Person%d" % data.index
 	card.accessibility_name = "%s / %s (#%d)" % [role, data.full_name, data.id]
-	card.accessibility_name += ", generation %d" % data.generation
+	card.accessibility_name += ", generation %d" % (data.generation + 1)
 	card.tooltip_text = "%s / %s / %s" % [card.accessibility_name,
 		"Female" if data.female else "Male", "Deceased" if data.dead else data.stage]
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -257,9 +256,9 @@ func _card(data: Dictionary, box: Rect2, role: String, tint: Color) -> void:
 	if focus and not $More.button_pressed:
 		_highlight(card, data, x, int(w))
 		return
-	var status := "G%d" % data.generation + (" / Dead" if data.dead else "")
+	var status := "G%d" % (data.generation + 1) + (" / Dead" if data.dead else "")
 	if $More.button_pressed:
-		status = "G%d / %s" % [data.generation, "Dead" if data.dead else ("F" if data.female else "M")]
+		status = "G%d / %s" % [data.generation + 1, "Dead" if data.dead else ("F" if data.female else "M")]
 	var name_width := card.get_theme_default_font().get_string_size(data.full_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if compact or name_width > w:
 		var top := y - 29
@@ -282,9 +281,9 @@ func _name_label(card: Button, text: String, rect: Rect2, color := PAPER) -> voi
 		label.scale.x = rect.size.x / needed
 
 
-# Show one real family resemblance. A matching independent roll isn't evidence of inheritance.
+# Show one inherited family resemblance.
 func _highlight(card: Button, data: Dictionary, x: int, width: int) -> void:
-	var title := "%s  /  G%d" % [data.full_name, data.generation]
+	var title := "%s  /  G%d" % [data.full_name, data.generation + 1]
 	var feature := ""
 	var parent := ""
 	for key: String in data.traits:
@@ -354,24 +353,12 @@ func _details() -> void:
 	var inherited := _person.has("father_mask")
 	$Details.text = "Inheritance" if inherited else "Attributes"
 	if inherited:
-		$Description.text = "Pair fitness %.3f / %d\n%d eligible %s   /   %.1f%% chance" % [
-			_person.fitness, 2 if _person.legacy_fitness else 1, _person.pairs,
-			"pair" if _person.pairs == 1 else "pairs", _person.probability * 100]
-		$Description.tooltip_text = (
-			"Earlier rules used average condition plus one, then a sigmoid to weight pairs."
-			if _person.legacy_fitness else
-			"Geometric mean of both parents' health, fullness and rest at birth.\nChance equals this score divided by the sum for all eligible pairs."
-		)
+		$Description.text = "Child of %s and %s\nGeneration %d" % [
+			_person.parents[0].given_name, _person.parents[1].given_name, _person.generation + 1]
+		$Description.tooltip_text = "Each attribute comes from one parent, sometimes with a small change."
 	else:
-		$Description.text = {"Founder": "Founder  /  Original attributes", "Placement": "Placed  /  Original attributes",
-			"Birth": "Non-GA  /  Independently rolled"}[_person.origin]
+		$Description.text = "Founder  /  Original attributes" if _person.origin == "Founder" else "Placed  /  Original attributes"
 		$Description.tooltip_text = ""
-		if _person.has("pairs"):
-			$Description.text = "Fresh rolls  /  Uniform selection\n%d eligible %s  /  %.1f%% chance" % [
-				_person.pairs, "pair" if _person.pairs == 1 else "pairs", _person.probability * 100]
-			$Description.tooltip_text = "Each eligible pair has equal probability. Children roll their own profile."
-	if _person.has("birth_size"):
-		$Description.tooltip_text += "\nChildren in this birth group: %d" % _person.birth_size
 	_label($Numbers, "Attribute", Rect2(10, 5, 144, 22), GOLD, false)
 	if inherited:
 		_label($Numbers, "Mother", Rect2(155, 5, 77, 22), MOTHER)
@@ -452,20 +439,20 @@ func _bar(panel: Control, y: int, score: float, width: int, baseline := -1.0) ->
 func _cohorts() -> void:
 	_clear($Cohorts/Rows)
 	$Description.text = "Select a generation to compare averages.\nGen   /   Alive of total   /   Top trait"
-	$Description.tooltip_text = "All members count toward averages, including the deceased. G0 includes founders and placements."
+	$Description.tooltip_text = "All members count toward averages, including the deceased. G1 includes founders and placements."
 	$Description.mouse_filter = Control.MOUSE_FILTER_PASS
 	var groups: Array = _humans.FamilyGenerations()
 	var buttons := ButtonGroup.new()
 	for group: Dictionary in groups:
 		var button := Button.new()
 		button.text = " G%d    %d of %d    %s (%d)" % [
-			group.generation, group.alive, group.total, group.trait, group.carriers]
+			group.generation + 1, group.alive, group.total, group.trait, group.carriers]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.custom_minimum_size.y = 36
 		button.toggle_mode = true
 		button.button_group = buttons
 		button.button_pressed = group.generation == _person.generation
-		button.tooltip_text = "Compare averages and select the newest human in G%d" % group.generation
+		button.tooltip_text = "Compare averages and select the newest human in G%d" % (group.generation + 1)
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		button.pressed.connect(func() -> void:
 			_person = _humans.InspectFamily(group.index)
@@ -479,9 +466,9 @@ func _averages(group: Dictionary, baseline: Dictionary) -> void:
 	_clear($Averages)
 	$Details.text = "Inheritance" if _person.has("father_mask") else "Attributes"
 	_label($Averages, "Attribute", Rect2(10, 5, 144, 22), GOLD, false)
-	_label($Averages, "G0 marker", Rect2(158, 5, 132, 22), GOLD)
-	_label($Averages, "G%d avg" % group.generation, Rect2(290, 5, 88, 22), MINT)
-	_label($Averages, "vs G0", Rect2(378, 5, 90, 22), GOLD)
+	_label($Averages, "G1 marker", Rect2(158, 5, 132, 22), GOLD)
+	_label($Averages, "G%d avg" % (group.generation + 1), Rect2(290, 5, 88, 22), MINT)
+	_label($Averages, "vs G1", Rect2(378, 5, 90, 22), GOLD)
 	var y := 28
 	for key: String in group.means:
 		var avg: float = group.means[key]

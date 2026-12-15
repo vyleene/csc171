@@ -117,7 +117,7 @@ internal sealed partial class HumanAgent
     // household and let its residents withdraw even while a visitor is en route.
     private void AddEmergencyPantry(List<Plan> options, HumanReachability search, HumanVillage group)
     {
-        bool vulnerable = !PriorDistributionRules && (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt);
+        bool vulnerable = (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt);
         if ((!group.UseLocalPantries && !vulnerable) || Needs.Hunger < (vulnerable ? 0.45 : 0.65)
             || Inventory.Food != 0) return;
         HumanVillage.Shelter nearest = null;
@@ -166,7 +166,9 @@ internal sealed partial class HumanAgent
         var pantry = plan.Pantry;
         if (!group.Homes.Contains(pantry) || !pantry.Complete || pantry.Stored.Food > (local ? 1 : 0)
             || HasHungryDependent() || Needs.Hunger >= (local && !fetch ? 0.65 : GatherAt)) return 0;
-        int occupants = _world.Humans.Count(h => h.Village == group && h.Death == HumanDeath.None && h.Home == pantry);
+        int occupants = 0;
+        foreach (var resident in group.Residents)
+            if (resident.Home == pantry) occupants++;
         if (occupants == 0) return 0;
         int missing = local ? Math.Min(4, occupants + 1) - pantry.Stored.Food : 2;
         if (fetch)

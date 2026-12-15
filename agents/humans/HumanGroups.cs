@@ -64,9 +64,8 @@ internal sealed class HumanGroups
                 && first.Village is { } a && second.Village is { } b && a != b)
                 TryMerge(world, humans, a, b, now);
         _meetings.Clear();
-        bool exchange = families.ExchangeEnabled;
-        if (exchange)
-            _exchange.Advance(world, humans, now);
+        _exchange.Advance(world, humans, now);
+
         foreach (var human in humans)
         {
             if (human.Life.Stage == HumanStage.Child || human.GuestVisit != null || now < human.NextExchange)
@@ -75,7 +74,7 @@ internal sealed class HumanGroups
             {
                 if (own.DistanceToStorage(human) <= 24 || !_lastNearStockpile.ContainsKey(human))
                     _lastNearStockpile[human] = now;
-                if (now - _lastNearStockpile[human] >= 45 && (!exchange || !HumanExchange.HasHousehold(human, humans)))
+                if (now - _lastNearStockpile[human] >= 45 && !HumanExchange.HasHousehold(human, humans))
                 {
                     human.Village = null;
                     _lastNearStockpile.Remove(human);
@@ -93,8 +92,8 @@ internal sealed class HumanGroups
                 var partner = _neighbors.Where(other => other.Life.Stage == HumanStage.Adult && CanAssociate(other)
                     && other.GuestVisit == null && other.NextExchange <= now
                     && families.CanStartFamily(human, other)
-                    && (!exchange || (!(committed ??= HumanExchange.HasHousehold(human, humans))
-                        && !HumanExchange.HasHousehold(other, humans))))
+                    && (!(committed ??= HumanExchange.HasHousehold(human, humans))
+                        && !HumanExchange.HasHousehold(other, humans)))
                     .MinBy(other => Distance(human, other));
                 if (partner != null && TrySettle(world, humans, human, partner, independent: true))
                 {
@@ -143,7 +142,6 @@ internal sealed class HumanGroups
             _lastNearStockpile[member] = now;
         }
         a.UpdatePriority(residents, now);
-        world.RecordFamilyEvent?.Invoke("Merger", elected, elected == first ? second : first);
     }
 
     private static HumanAgent ElectLeader(HumanVillage a, HumanVillage b, HumanAgent[] residents)
@@ -183,11 +181,11 @@ internal sealed class HumanGroups
         {
             var village = residents.Key;
             int count = residents.Count();
-            if (!world.PriorDistrictRules)
-                village.ExpandBoundary(count);
+            village.ExpandBoundary(count);
+
             Layout.EnsureHub(world, village);
-            if (world.LocalHousing)
-                village.ScheduleHomes(world);
+            village.ScheduleHomes(world);
+
             if (village.Pending != null)
                 continue;
             if (village.Beds - count < HumanFamilies.MaxBirthSize)
@@ -196,17 +194,14 @@ internal sealed class HumanGroups
                 continue;
             // Once residents have beds, let a reserve project create demand for
             // missing materials instead of waiting for an accidental surplus.
-            bool requestMaterials = world.LocalHousing && village.Beds > count;
-            bool forFamily = !world.LegacyHousing && village.CanExpandForFamily(count, requestMaterials)
+            bool requestMaterials = village.Beds > count;
+            bool forFamily = village.CanExpandForFamily(count, requestMaterials)
                 && residents.Any(h => h.Female && h.Life.Stage == HumanStage.Adult)
                 && residents.Any(h => !h.Female && h.Life.Stage == HumanStage.Adult);
             if (!forFamily && village.PlanUpgrade())
                 continue;
             bool needsTownHall = village.TownHall == null;
-            // Experimental reserve policy. A shortage must never block a home
-            // for existing residents who do not have a completed bed.
-            if (!needsTownHall && !village.CanExpandAtOccupancy(count, world.HousingReserve))
-                continue;
+
             if (needsTownHall ? !village.CanPlanTownHall : !village.CanPlanShelter(count, forFamily, requestMaterials))
                 continue;
             var adult = residents.FirstOrDefault(human => human.Life.Stage == HumanStage.Adult
@@ -241,7 +236,7 @@ internal sealed class HumanGroups
         // Merged settlements already provide additional centers. A village that
         // cannot site a house may open its next district at half the usual size.
         int perDistrict = blockedRoutes == null ? 100 : 50;
-        if (world.PriorDistrictRules || village.TownHall is not { Complete: true }
+        if (village.TownHall is not { Complete: true }
             || residents < perDistrict * (village.Depots.Count + 1) || world.Time < village.NextDistrictSearch)
             return false;
 
@@ -261,7 +256,7 @@ internal sealed class HumanGroups
     {
         var current = human.Village;
         // Settled adults can switch villages only through a checked move.
-        if (current != null && world.Families.ExchangeEnabled)
+        if (current != null)
             return;
         int members = current == null ? 0 : humans.Count(other => other.Village == current);
         if (current != null && (current.IndependentFamily || members > 2
@@ -304,7 +299,7 @@ internal sealed class HumanGroups
         {
             if (FindFoundingSite(world, first, second) is not { } site)
                 return false;
-            group = new HumanVillage(site, legacyWork: !world.UseVillageJobs, environment: world);
+            group = new HumanVillage(site);
             _sites.Add(site, group);
         }
         else if (members.Any(member => member.Village == group))
@@ -319,7 +314,7 @@ internal sealed class HumanGroups
         first.Village = second.Village = group;
         _lastNearStockpile.Remove(first);
         _lastNearStockpile.Remove(second);
-        world.RecordFamilyEvent?.Invoke(independent ? "Independent" : "Settlement", first, second);
+
         return true;
     }
 

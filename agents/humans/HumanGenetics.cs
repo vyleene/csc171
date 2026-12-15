@@ -3,18 +3,11 @@ using System.Linq;
 
 namespace Kinfield.People;
 
-// LinearGA is the historical linear control. LegacyGA replays version 1/2 saves.
-internal enum GeneticMode { NonGA, RandomSelection, Inheritance, GA, LinearGA, LegacyGA }
-
-// Derivations, assumptions and sources by operator: docs/methodology.md#ga-operators.
 internal static class HumanGenetics
 {
     // Record the actual draws. Comparing values would be ambiguous when parents match.
-    internal sealed class Inheritance(double fitness, double probability, int pairs)
+    internal sealed class Inheritance
     {
-        internal double Fitness => fitness;
-        internal double Probability => probability;
-        internal int Pairs => pairs;
         internal ushort FatherAttributes;
         internal ushort MutatedAttributes;
         internal sbyte[] Steps;
@@ -30,10 +23,6 @@ internal static class HumanGenetics
     internal const int AttributeCount = 12;
     // Ochoa (2002): adapt the 1/L bit-string heuristic to independent loci.
     internal static readonly double MutationRate = 1.0 / (AttributeCount + TraitLoci.Length);
-    internal readonly record struct Mutation(double AttributeRate, double TraitRate, bool ConditionalSteps = false);
-    internal static readonly Mutation Current = new(MutationRate, MutationRate);
-    internal static readonly Mutation Version3 = new(MutationRate, MutationRate, ConditionalSteps: true);
-    internal static readonly Mutation Legacy = new(0.05, 0.02, ConditionalSteps: true);
 
     // Derringer & Suich (1980), equal linear desirabilities. This measures
     // condition at selection time, not lifetime reproductive success (Orr, 2009).
@@ -47,21 +36,12 @@ internal static class HumanGenetics
     internal static double PairFitness(double motherFitness, double fatherFitness) =>
         Math.Sqrt(motherFitness * fatherFitness);
 
-    // Historical rules only. Keep the original arithmetic order and RNG draws.
-    internal static double LegacyPairFitness(HumanNeeds mother, HumanNeeds father)
-    {
-        static double Score(HumanNeeds n) => 1 + (n.Health + (1 - n.Hunger) + (1 - n.Fatigue)) / 3;
-        return (Score(mother) + Score(father)) / 2;
-    }
-
-    internal static double LegacyWeight(double fitness) => 1 + 3 / (1 + Math.Exp(20 * (1.8 - fitness)));
-
     // Uniform crossover and a signed integer step of 1–10, clipped to [0, 100] (Eiben & Smith, 2015, ch. 4).
     internal static HumanAttributes InheritAttributes(int seed, HumanAttributes a, HumanAttributes b,
-        Inheritance record = null, Mutation? mutation = null)
+        Inheritance record)
     {
         var random = new Random(seed ^ 0x47415454);
-        var rules = mutation ?? Current;
+
         int index = 0;
         return new(
             Gene(a.Curiosity, b.Curiosity), Gene(a.Endurance, b.Endurance),
@@ -75,20 +55,14 @@ internal static class HumanGenetics
         {
             bool father = random.Next(2) != 0;
             ushort bit = (ushort)(1 << index++);
-            if (record != null && father) record.FatherAttributes |= bit;
+            if (father) record.FatherAttributes |= bit;
             byte value = father ? second : first;
-            bool mutate = random.NextDouble() < rules.AttributeRate;
-            // Reserve the same draws per locus across mutation-rate experiments.
-            // Versions 1–3 consumed the step draws only on a successful gate.
-            if (!mutate && rules.ConditionalSteps)
-                return value;
+            bool mutate = random.NextDouble() < MutationRate;
+
             int step = random.Next(1, 11) * (random.Next(2) == 0 ? -1 : 1);
             if (!mutate) return value;
-            if (record != null)
-            {
-                record.MutatedAttributes |= bit;
-                (record.Steps ??= new sbyte[AttributeCount])[index - 1] = (sbyte)step;
-            }
+            record.MutatedAttributes |= bit;
+            (record.Steps ??= new sbyte[AttributeCount])[index - 1] = (sbyte)step;
             return (byte)Math.Clamp(value + step, 0, 100);
         }
     }
@@ -96,20 +70,20 @@ internal static class HumanGenetics
     // Uniform crossover and random resetting (Eiben & Smith, 2015, ch. 4).
     // Reset from Kinfield's founder distribution to respect rarity and exclusions.
     internal static HumanTrait InheritTraits(int seed, HumanAttributes attributes, HumanTrait a, HumanTrait b,
-        Inheritance record = null, Mutation? mutation = null)
+        Inheritance record)
     {
         var random = new Random(seed ^ 0x47545254);
-        double rate = (mutation ?? Current).TraitRate;
+
         HumanTrait result = HumanTrait.None;
         HumanTrait? fresh = null;
         foreach (var locus in TraitLoci)
         {
             bool father = random.Next(2) != 0;
             var source = father ? b : a;
-            if (record != null && father) record.FatherTraits |= locus;
-            if (random.NextDouble() < rate)
+            if (father) record.FatherTraits |= locus;
+            if (random.NextDouble() < MutationRate)
             {
-                if (record != null) record.Rerolled |= locus;
+                record.Rerolled |= locus;
                 source = fresh ??= HumanTraits.Generate(seed, attributes);
             }
             result |= source & locus;

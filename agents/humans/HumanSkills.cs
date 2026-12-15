@@ -31,14 +31,14 @@ internal sealed class HumanSkills(HumanTrait traits = HumanTrait.None)
         _ => null,
     };
 
-    internal void Practice(Kind action, HumanAttributes attributes, bool legacyWork = false)
+    internal void Practice(Kind action, HumanAttributes attributes)
     {
         // The historical replay predates Hunting and used equal rewards for every task.
-        var field = action == Kind.Hunt && !legacyWork ? HumanSkill.Hunting : WorkSkill(action);
+        var field = action == Kind.Hunt ? HumanSkill.Hunting : WorkSkill(action);
         if (field is not { } skill) return;
         // Construction stages and completed deliveries are scarcer than routine chores.
         // Give the delivery bonus on stocking the pantry, never on pickup.
-        int weight = legacyWork ? 1 : action switch
+        int weight = action switch
         {
             Kind.BuildStructure or Kind.BuildPasture or Kind.TameLivestock or Kind.StockPantry => 2,
             Kind.Hunt or Kind.TreatWounds => 3,

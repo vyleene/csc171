@@ -44,10 +44,6 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_constrain_camera)
 
 
-func generate_world(seed_text: String, size: Vector2i) -> void:
-	_present_world(_world.Generate(seed_text, size))
-
-
 func _present_world(bounds: Rect2i) -> void:
 	_chunks.reset(bounds)
 	_animals = _world.GetAnimals()
@@ -62,7 +58,6 @@ func _present_world(bounds: Rect2i) -> void:
 	_camera.zoom = Vector2.ONE * _fit_zoom()
 	_camera.position = _map.get_center()
 	_constrain_camera()
-	set_physics_process(_simulation_speed > 0)
 
 
 func _process(_delta: float) -> void:

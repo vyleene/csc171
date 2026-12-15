@@ -7,7 +7,7 @@
 [sub_resource type="ButtonGroup" id="ButtonGroup_size"]
 resource_local_to_scene = true
 
-[sub_resource type="ButtonGroup" id="ButtonGroup_traits"]
+[sub_resource type="ButtonGroup" id="ButtonGroup_party"]
 resource_local_to_scene = true
 
 [node name="WorldSettings" type="ScrollContainer"]
@@ -36,7 +36,7 @@ theme_override_constants/separation = 24
 [node name="Title" type="Label" parent="Center/Card/Form"]
 layout_mode = 2
 theme_type_variation = &"DisplayLabel"
-text = "World Settings"
+text = "New world"
 horizontal_alignment = 1
 
 [node name="TitleRule" type="HSeparator" parent="Center/Card/Form"]
@@ -127,76 +127,47 @@ text = "Large
 accessibility_name = "Large, 512 by 512 tiles"
 script = ExtResource("3")
 
-[node name="TraitField" type="VBoxContainer" parent="Center/Card/Form"]
+[node name="Party" type="VBoxContainer" parent="Center/Card/Form"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Label" type="Label" parent="Center/Card/Form/TraitField"]
+[node name="Label" type="Label" parent="Center/Card/Form/Party"]
 layout_mode = 2
-text = "Trait system"
+text = "Starting party"
 
-[node name="Modes" type="HBoxContainer" parent="Center/Card/Form/TraitField"]
+[node name="Choices" type="HBoxContainer" parent="Center/Card/Form/Party"]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="NonGA" type="Button" parent="Center/Card/Form/TraitField/Modes"]
+[node name="Caravan" type="Button" parent="Center/Card/Form/Party/Choices"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"SizeButton"
 toggle_mode = true
+button_group = SubResource("ButtonGroup_party")
 button_pressed = true
-button_group = SubResource("ButtonGroup_traits")
-metadata/condition = "classic"
-text = "Non-GA"
-accessibility_name = "Trait system without a genetic algorithm"
+text = "Caravan   ·   22 people"
 script = ExtResource("3")
 
-[node name="GA" type="Button" parent="Center/Card/Form/TraitField/Modes"]
+[node name="Pioneers" type="Button" parent="Center/Card/Form/Party/Choices"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"SizeButton"
 toggle_mode = true
-button_group = SubResource("ButtonGroup_traits")
-metadata/condition = "classic-ga"
-text = "GA"
-accessibility_name = "Genetic algorithm trait system"
+button_group = SubResource("ButtonGroup_party")
+text = "Pioneers   ·   8 people"
 script = ExtResource("3")
 
-[node name="StudyGA" type="Button" parent="Center/Card/Form/TraitField/Modes"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 48)
-layout_mode = 2
-size_flags_horizontal = 3
-theme_type_variation = &"SizeButton"
-toggle_mode = true
-button_group = SubResource("ButtonGroup_traits")
-metadata/condition = "ga"
-text = "Study GA"
-script = ExtResource("3")
-
-[node name="Uniform" type="Button" parent="Center/Card/Form/TraitField/Modes"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 48)
-layout_mode = 2
-size_flags_horizontal = 3
-theme_type_variation = &"SizeButton"
-toggle_mode = true
-button_group = SubResource("ButtonGroup_traits")
-metadata/condition = "uniform"
-text = "Uniform"
-accessibility_name = "Non-GA (uniform selection)"
-script = ExtResource("3")
-
-[node name="TraitHint" type="Label" parent="Center/Card/Form/TraitField"]
+[node name="JourneyHint" type="Label" parent="Center/Card/Form/Party"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-text = "The first eligible pair has children.\nChildren roll their own attributes and traits."
 autowrap_mode = 3
+text = "Help your settlers raise four generations. Open the population ledger (C) to send supplies and track your progress."
 
 [node name="Actions" type="HBoxContainer" parent="Center/Card/Form"]
 layout_mode = 2
@@ -218,5 +189,5 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(158, 48)
 layout_mode = 2
 theme_type_variation = &"PrimaryButton"
-text = "Load World"
+text = "Start journey"
 script = ExtResource("3")

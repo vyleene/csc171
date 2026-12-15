@@ -2,8 +2,11 @@ extends Control
 
 # This overlay is in viewport coordinates so the brackets stay legible when
 # the camera is zoomed all the way out.
-var _world
-var _hud
+const WorldScene = preload("res://world/scene.gd")
+const WorldHUD = preload("res://ui/world_hud.gd")
+
+var _scene: WorldScene
+var _hud: WorldHUD
 var _point := Vector2.INF
 var _radius := 0.0
 var _color := Color.WHITE
@@ -18,14 +21,15 @@ var _blocked_reason := ""
 var _last_mouse := Vector2.INF
 
 
-func bind(world, hud) -> void:
-	_world = world
+func bind(scene: WorldScene, hud: WorldHUD) -> void:
+	_scene = scene
 	_hud = hud
 	scale = Vector2.ONE / hud.scale
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func _process(delta: float) -> void:
+	if not _scene:
+		return
 	var viewport := get_viewport()
 	var mouse := viewport.get_mouse_position()
 	_until_check -= delta
@@ -39,12 +43,24 @@ func _process(delta: float) -> void:
 	_update_target(mouse)
 
 
+func _tile_position(mouse: Vector2) -> Vector2:
+	return _scene.get_canvas_transform().affine_inverse() * mouse / _scene.TILE_SIZE
+
+
+func _pick_radius() -> float:
+	return clampf(6.0 / (_scene.TILE_SIZE * _scene._camera.zoom.x), 0.5, 4.5)
+
+
+func inspect_at(mouse: Vector2) -> void:
+	_hud.show_traits(_scene._humans.InspectNearby(_tile_position(mouse), _pick_radius()))
+
+
 func try_place(mouse: Vector2) -> bool:
 	# A press can arrive before the first preview frame at the new position.
 	_update_target(mouse)
 	if not _pinned or not _caption.is_empty():
 		return false
-	var placed: bool = _world._world.TryPlaceEntity(_tool, _target_tile)
+	var placed: bool = _scene._world.TryPlaceEntity(_tool, _target_tile)
 	if placed:
 		_hud.record_placement()
 	_update_target(mouse)
@@ -52,9 +68,9 @@ func try_place(mouse: Vector2) -> bool:
 
 
 func _update_target(mouse: Vector2) -> void:
-	var canvas: Transform2D = _world.get_canvas_transform()
-	var point: Vector2 = canvas.affine_inverse() * mouse / _world.TILE_SIZE
-	var pixels: float = canvas.x.length() * _world.TILE_SIZE
+	var canvas: Transform2D = _scene.get_canvas_transform()
+	var point := _tile_position(mouse)
+	var pixels: float = canvas.x.length() * _scene.TILE_SIZE
 	_radius = maxf(8.0, pixels * 0.5)
 	if _hud.has_selection():
 		_cursor(false)
@@ -63,20 +79,21 @@ func _update_target(mouse: Vector2) -> void:
 			_pinned = true
 			_hover_tile = tile
 			_tool = _hud.selected_entity()
-			var target: Dictionary = _world._world.PlacementTarget(_tool, tile)
+			var target: Dictionary = _scene._world.PlacementTarget(_tool, tile)
 			_target_tile = target.get("tile", tile)
 			_blocked_reason = target.get("reason", "Marked spot is occupied")
-		_point = canvas * ((Vector2(_target_tile) + Vector2.ONE * 0.5) * _world.TILE_SIZE)
-		var available: bool = _world._world.CanPlaceEntity(_tool, _target_tile)
+		_point = canvas * ((Vector2(_target_tile) + Vector2.ONE * 0.5) * _scene.TILE_SIZE)
+		var available: bool = _scene._world.CanPlaceEntity(_tool, _target_tile)
 		_color = Color("92ff88") if available else Color("ff7161")
 		_caption = "" if available else _blocked_reason
 	else:
 		_pinned = false
-		var human: String = _world._humans.HumanNameAt(point, _world.pick_radius())
+		var radius := _pick_radius()
+		var human: String = _scene._humans.HumanNameAt(point, radius)
 		if human.is_empty():
 			_clear()
 			return
-		_point = canvas * (_world._humans.HoverHuman(point, _world.pick_radius()) * _world.TILE_SIZE)
+		_point = canvas * (_scene._humans.HoverHuman(point, radius) * _scene.TILE_SIZE)
 		_color = Color("ffdf66")
 		_caption = human + "  /  Right-click to inspect"
 		_cursor(true)

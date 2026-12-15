@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+
 using System.Linq;
 using Godot;
 using Kinfield.AI.Utility;
@@ -46,11 +46,9 @@ internal sealed partial class HumanAgent
         _random = new(seed);
         // Founders keep their original rolls. Newborn and placement profiles have separate streams.
         int profileSeed = characteristicSeed ?? seed;
-        ProfileSeed = profileSeed;
         Attributes = attributes ?? HumanAttributes.Generate(profileSeed);
         Traits = traits ?? HumanTraits.Generate(profileSeed, Attributes);
-        // New rolls and inheritance loci come last, so the low bits replay exactly.
-        if (world.LegacyTraits) Traits &= HumanTraits.LegacyMask;
+
         Inventory = Traits.Has(HumanTrait.PackRat)
             ? new(HumanInventory.BaseFood + 4, HumanInventory.BaseWood + 4, HumanInventory.BaseStone + 2)
             : new();
@@ -63,11 +61,9 @@ internal sealed partial class HumanAgent
         Skills = new(Traits);
         Stamina = Attributes.Stamina / (Traits.Has(HumanTrait.Tireless) ? 0.6 : 1);
         _walkingStamina = Stamina;
-        if (!world.LegacyTraits)
-        {
-            if (Traits.Has(HumanTrait.Tiny)) _walkingStamina /= 0.9;
-            if (Traits.Has(HumanTrait.Sluggish)) _walkingStamina /= 0.85;
-        }
+        if (Traits.Has(HumanTrait.Tiny)) _walkingStamina /= 0.9;
+        if (Traits.Has(HumanTrait.Sluggish)) _walkingStamina /= 0.85;
+
         MaximumAge = HumanLife.MaximumAge * (Traits.Has(HumanTrait.LongLived) ? 1.3 : 1);
         Memory = new(Attributes.RecallSeconds);
         // Preserve the original hunger and movement stream across the trait migration.
@@ -75,7 +71,7 @@ internal sealed partial class HumanAgent
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
         _random.NextDouble(); // formerly endurance
         Life = new(age);
-        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: world.Study == null ? seed : StudyStreams.RouteSeed(seed));
+        Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), routeSeed: seed);
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
         Name = world.Names.Assign(profileSeed, female, Parents);
@@ -97,7 +93,6 @@ internal sealed partial class HumanAgent
             world.Time, start, age, female, mother, father) ?? 0;
     }
 
-    internal int ProfileSeed { get; }
     internal HumanAttributes Attributes { get; }
     internal HumanLife Life { get; }
     internal HumanMotion Motion { get; }
@@ -112,8 +107,7 @@ internal sealed partial class HumanAgent
     internal float BodyScale => Traits.Has(HumanTrait.BigGuy) ? 1.25f : Traits.Has(HumanTrait.Tiny) ? 0.8f : 1;
     internal HumanSkills Skills { get; }
     internal HumanNeeds Needs { get; }
-    internal bool PriorFoodRules => _world.Food == HumanFood.Original;
-    internal bool PriorDistributionRules => _world.PriorDistributionRules;
+
     internal HumanInventory Inventory { get; }
     internal HumanMemory Memory { get; }
     internal int Id { get; }
@@ -123,7 +117,7 @@ internal sealed partial class HumanAgent
     internal IReadOnlyList<HumanAgent> Parents { get; }
     internal EntryOrigin Origin { get; }
     internal int Generation { get; }
-    internal HumanFamilies.BirthSelection Selection { get; init; }
+
     internal HumanGenetics.Inheritance Inheritance { get; init; }
     internal double LastBirth { get; set; } = double.NegativeInfinity;
     internal HumanWork? Job { get; set; }
@@ -135,8 +129,13 @@ internal sealed partial class HumanAgent
             if (_village == value)
                 return;
             _village?.Jobs.Leave(this);
+            if (Death == HumanDeath.None)
+            {
+                _village?.RemoveResident(this);
+                value?.AddResident(this);
+            }
             _village = value;
-            if (_world.UseVillageJobs && Life.Stage == HumanStage.Adult && Death == HumanDeath.None)
+            if (Life.Stage == HumanStage.Adult && Death == HumanDeath.None)
                 _village?.Jobs.Join(this);
             Home = null;
             FamilyHome = null;
@@ -167,24 +166,17 @@ internal sealed partial class HumanAgent
         if (stage != Life.Stage)
         {
             Finish(HumanActionStatus.Cancelled);
-            if (_world.UseVillageJobs && Life.Stage == HumanStage.Adult)
+            if (Life.Stage == HumanStage.Adult)
                 Village?.Jobs.Join(this);
             else
                 Village?.Jobs.Leave(this);
         }
 
-        var record = _world.RecordTickTime;
-        long started = record == null ? 0 : Stopwatch.GetTimestamp();
         if (!IsIndoors)
             Observe();
-        if (record != null)
-        {
-            long observed = Stopwatch.GetTimestamp();
-            record(HumanTickPhase.Perception, observed - started);
-            started = observed;
-        }
+
         ChooseAndAct(delta);
-        record?.Invoke(HumanTickPhase.Action, Stopwatch.GetTimestamp() - started);
+
         double distance = Motion.Advance(delta);
         if (_active != null)
             _active.Distance += distance;
@@ -192,11 +184,7 @@ internal sealed partial class HumanAgent
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else if (!IsIndoors)
-        {
-            started = record == null ? 0 : Stopwatch.GetTimestamp();
             ScanSocial();
-            record?.Invoke(HumanTickPhase.Social, Stopwatch.GetTimestamp() - started);
-        }
     }
 
     internal bool TryTakePredatorHit(int damage)
@@ -215,13 +203,10 @@ internal sealed partial class HumanAgent
     {
         Needs.HP.Damage(Needs.HP.Current);
         Death = cause;
+        Village?.RemoveResident(this);
+        _world.RecordDeath();
         Village?.Jobs.Leave(this);
-        if (GuestVisit is { } visit)
-        {
-            _world.RecordVisit?.Invoke(this, visit, null);
-            visit.Host.ExpectedGuest = null;
-            GuestVisit = null;
-        }
+        GuestVisit = null;
         _world.Ledger?.Die(PopulationId, HumanEntityProfile.Name, cause.ToString(), _world.Time, Motion.Tile, Life.Age, Female);
         if (!IsIndoors)
             _world.RemoveFromSpace(this);
@@ -306,8 +291,6 @@ internal sealed partial class HumanAgent
 
     private void ChooseAction()
     {
-        var record = _world.RecordDecisionTime;
-        long started = record == null ? 0 : Stopwatch.GetTimestamp();
         var search = _world.RentDecisionSearch(Motion, !HasThreat);
         try
         {
@@ -320,17 +303,12 @@ internal sealed partial class HumanAgent
             var selected = UtilitySelector.SelectBest(options, option => Math.Clamp(option.Score, 0, 1), idle, Compare);
             if (selected.Kind is not (HumanActionKind.Idle or HumanActionKind.Rest or HumanActionKind.Flee or HumanActionKind.Fight))
                 _resume = null;
-#if DEBUG
-            if (InspectOption != null)
-                foreach (var option in options)
-                    InspectOption(option.Kind, option.Score, option == selected);
-#endif
+
             Start(selected, search);
         }
         finally
         {
             _world.ReturnDecisionSearch(search);
-            record?.Invoke(Stopwatch.GetTimestamp() - started);
         }
     }
 
@@ -365,7 +343,7 @@ internal sealed partial class HumanAgent
                 or HumanActionKind.MilkCow => Needs.Fatigue >= Urgent,
             HumanActionKind.ShelterRest => Needs.Hunger >= Urgent,
             HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Fatigue >= RestAt
-                || (!PriorDistributionRules && Needs.Hunger >= 0.45 && (Inventory.Food > 0
+                || (Needs.Hunger >= 0.45 && (Inventory.Food > 0
                     || (Motion.AtAnchor && EmergencyStockpileAvailable())))
                 || (Needs.Hunger >= Urgent && (Inventory.Food > 0
                     || (Needs.Hunger >= 0.90 && EmergencyStockpileAvailable()))),
@@ -380,7 +358,7 @@ internal sealed partial class HumanAgent
                 && group.Transfers(this, Members(group), HasHungryDependent()).Any(option => option.Transfer == HumanTransfer.WithdrawFood)));
 
     private bool CanCollectFood(HumanVillage group, Vector2I tile) =>
-        !PriorDistributionRules || group.UseLocalPantries ? SafeDestination(tile) : ResourceOpen(tile);
+        SafeDestination(tile);
 
     private static int Compare(Plan left, Plan right)
     {

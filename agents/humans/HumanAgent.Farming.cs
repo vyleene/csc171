@@ -17,7 +17,7 @@ internal sealed partial class HumanAgent
         if (!volunteerFood && (!hungry || village.FarmPlotCount == 0))
             return;
 
-        bool scaled = _world.UseVillageJobs && village.Jobs.LargeVillage;
+        bool scaled = village.Jobs.LargeVillage;
         int target = scaled ? village.Jobs.FarmPlotTarget : HumanFarms.StarterPlots;
         bool loaded = Inventory.Food > HumanVillage.FoodReserve;
         bool canExpand = volunteerFood && !maintainOnly && !loaded && (!scaled || village.FarmPlotCount < target);

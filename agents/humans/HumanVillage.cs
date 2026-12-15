@@ -12,9 +12,8 @@ internal enum HumanPriority { FoodSecurity, Safety, Construction, Supplies }
 
 // A village supplies physical sites; these rules own material/food accounting
 // and the agent-side utility of work. No scene or land-use system is required.
-internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, HumanEnvironment environment = null)
+internal sealed class HumanVillage(Vector2I stockpile)
 {
-    private bool PriorForestryRules => environment?.PriorForestryRules == true;
     internal const int FoodReserve = 1;
     internal const double HouseholdHunger = 0.60;
     internal const int NearbyFoodRange = 8;
@@ -30,6 +29,40 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
         new(0.15f, 0.20f, 0.50f, 0.15f), new(0.30f, 0.30f, 0.25f, 0.15f),
     ];
     internal VillageJobs Jobs { get; } = new();
+    // Match the global roster's ID order, including after transfers and mergers.
+    private readonly List<HumanAgent> _residents = [];
+    private readonly Dictionary<HumanAgent, double> _trust = [];
+    internal ReadOnlySpan<HumanAgent> Residents => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_residents);
+
+    internal void AddResident(HumanAgent person)
+    {
+        int index = _residents.FindIndex(other => other.Id > person.Id);
+        _residents.Insert(index < 0 ? _residents.Count : index, person);
+        _trust.Clear();
+    }
+
+    internal void RemoveResident(HumanAgent person)
+    {
+        _residents.Remove(person);
+        _trust.Clear();
+    }
+
+    internal void InvalidateTrust(HumanAgent candidate) => _trust.Remove(candidate);
+
+    private double Trust(HumanAgent candidate, ReadOnlySpan<HumanAgent> members)
+    {
+        // A merger reviews a temporary, differently ordered roster. Never reuse
+        // its sums: floating-point addition must follow the original voter order.
+        bool cache = members == Residents;
+        if (cache && _trust.TryGetValue(candidate, out double trust)) return trust;
+        trust = 0;
+        foreach (var member in members)
+            if (member != candidate)
+                trust += member.AffinityWith(candidate);
+        trust /= Math.Max(1, members.Length - 1);
+        if (cache) _trust[candidate] = trust;
+        return trust;
+    }
     private readonly Dictionary<HumanAgent, int> _completed = [];
     private readonly Dictionary<HumanAgent, Vector2I> _contributions = [];
     private readonly Queue<Construction> _inheritedProjects = [];
@@ -172,13 +205,6 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
     private bool HasExpansionFood(int residents) =>
         Shared.Food >= Math.Min(Shared.FoodCapacity, residents + FoodReserve);
 
-    internal bool CanExpandAtOccupancy(int residents, ExpansionReserve policy) =>
-        policy == ExpansionReserve.Standard
-        || (policy == ExpansionReserve.AtCapacity && residents < Shared.FoodCapacity)
-        // Mergers add depots and storage, but do not guarantee food production.
-        || (policy == ExpansionReserve.BaseCapacity && residents < FoodCapacity)
-        || residents != Beds || HasExpansionFood(residents);
-
     internal bool CanExpandForFamily(int residents, bool requestMaterials = false) =>
         Pending == null && TownHall is { Complete: true }
         && residents >= 2 && Beds - residents < HumanFamilies.MaxBirthSize
@@ -204,7 +230,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
     // A loft adds the same capacity as a starter house without using a new lot.
     internal bool PlanLoft(int residents)
     {
-        if (PriorForestryRules || Pending != null || TownHall?.Tier != ConstructionProfiles.TownHalls.Count
+        if (Pending != null || TownHall?.Tier != ConstructionProfiles.TownHalls.Count
             || Beds - residents >= HumanFamilies.MaxBirthSize)
             return false;
         var home = Homes.FirstOrDefault(h => h.Tier == 3 && ProjectFor(h) == null);
@@ -372,7 +398,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
     {
         bool shortOnFood = Shared.Food < Math.Min(members.Length, Shared.FoodCapacity);
         bool hasHomes = Homes.Exists(home => home.Complete);
-        if (!legacyWork && Homes.Count > 0)
+        if (Homes.Count > 0)
         {
             foreach (var home in Homes)
                 home.Occupied = home.NeedsMeal = false;
@@ -384,7 +410,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
         {
             if (member.HasThreat)
                 Priority = HumanPriority.Safety;
-            if (!legacyWork && member.Home is { Complete: true } home)
+            if (member.Home is { Complete: true } home)
             {
                 home.Occupied = true;
                 if (home.Stored.Food == 0 && member.Inventory.Food == 0 && member.Needs.Hunger >= HouseholdHunger)
@@ -404,11 +430,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
                 continue;
             var supplies = _contributions.GetValueOrDefault(candidate);
             int relevant = Priority == HumanPriority.FoodSecurity ? supplies.X : supplies.X + supplies.Y;
-            double trust = 0;
-            foreach (var member in members)
-                if (member != candidate)
-                    trust += member.AffinityWith(candidate);
-            trust /= Math.Max(1, members.Length - 1);
+            double trust = Trust(candidate, members);
             double endurance = candidate.Attributes.Endurance / 100.0;
             double stamina = endurance * candidate.Needs.Health * (1 - candidate.Needs.Fatigue);
             var metrics = new Vector4(Math.Min(relevant / 6f, 1), (float)trust,
@@ -432,7 +454,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
             Leader = null;
             LeaderScore = 0;
         }
-        bool leadingOthers = !legacyWork && members.Length >= 2;
+        bool leadingOthers = members.Length >= 2;
         if (!leadingOthers || Leader == null)
             _nextLeadershipPractice = null;
         else
@@ -462,8 +484,6 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
     private bool Outranks(HumanAgent candidate, double score, HumanAgent other, double otherScore)
     {
         bool tied = Mathf.IsEqualApprox(score, otherScore);
-        if (legacyWork)
-            return score > otherScore || (tied && candidate.Id < other.Id);
         if (!tied)
             return score > otherScore;
         int skill = candidate.Skills[HumanSkill.Diplomacy].CompareTo(other.Skills[HumanSkill.Diplomacy]);
@@ -485,7 +505,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
         };
     }
 
-    internal bool UseLocalPantries => !legacyWork && Jobs.LargeVillage;
+    internal bool UseLocalPantries => Jobs.LargeVillage;
     internal int CentralReserve(int members) => UseLocalPantries
         ? (Math.Min(members, Shared.FoodCapacity) + 1) / 2
         : members + FoodReserve;
@@ -532,23 +552,23 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
         // Exhausted residents can still pick up a nearby meal. Planning checks
         // the walking route and commit rechecks the stock on arrival.
         bool exhausted = agent.Needs.Fatigue >= 0.8;
-        bool prior = agent.PriorDistributionRules;
+
         if (agent.HasThreat) yield break;
-        if (exhausted && (prior ? agent.PriorFoodRules || !IsStorage(agent.Motion.Tile)
-            : DistanceToStorage(agent) > NearbyFoodRange))
+        if (exhausted && DistanceToStorage(agent) > NearbyFoodRange)
+
             yield break;
         var personal = agent.Inventory;
         double hunger = agent.Needs.Hunger;
         // Offer a partial load even to retired workers before the optional
         // meal pickup below. Essential food and rest still come first.
-        if (!PriorForestryRules && agent.Life.Stage != HumanStage.Child && personal.Wood > 0
+        if (agent.Life.Stage != HumanStage.Child && personal.Wood > 0
             && !(agent.Job == HumanWork.Materials && personal.Stone >= 3 && !personal.HasAxe && personal.Wood <= 2
                 && !Jobs.HasWoodcutter)
             && Shortfall.X > 0 && Shared.HasWoodSpace(1) && hunger < 0.40 && agent.Needs.Fatigue < 0.55)
             yield return (HumanTransfer.DepositWood, 0.92);
         // Let slower residents pack a meal while passing a stocked depot.
         // Don't drain the village's central reserve for a future need.
-        if (!prior && agent.Life.Stage != HumanStage.Adult && personal.Food == 0
+        if (agent.Life.Stage != HumanStage.Adult && personal.Food == 0
             && hunger < 0.40 && Shared.Food > CentralReserve(members) && DistanceToStorage(agent) <= 2)
         {
             yield return (HumanTransfer.WithdrawFood, 0.54);
@@ -556,13 +576,13 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
         }
         if (agent.Life.Stage == HumanStage.Child)
         {
-            if ((prior ? UseLocalPantries && hunger >= HouseholdHunger : hunger >= 0.40)
+            if (hunger >= 0.40
                 && personal.Food == 0 && Shared.Food > 0)
-                yield return (HumanTransfer.WithdrawFood, prior ? hunger : Math.Max(hunger, 0.55));
+                yield return (HumanTransfer.WithdrawFood, Math.Max(hunger, 0.55));
             yield break;
         }
         // Offer the store as soon as a hungry resident would set out to forage.
-        double withdrawal = !prior && (exhausted || agent.Life.Stage == HumanStage.Elder) ? 0.40
+        double withdrawal = (exhausted || agent.Life.Stage == HumanStage.Elder) ? 0.40
             : Beds > 0 && members >= 2 && Shared.Food <= FoodReserve ? 0.65
             : UseLocalPantries ? 0.40 : 0.45;
         int careReserve = hunger >= 0.2 ? FoodReserve : 0;
@@ -576,18 +596,18 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
         if (exhausted || hunger >= 0.75)
             yield break;
         if (!caring && personal.Food > FoodReserve && Shared.HasFoodSpace
-            && (prior || hunger < 0.40 || personal.Food > FoodReserve + 1))
+            && (hunger < 0.40 || personal.Food > FoodReserve + 1))
             yield return (HumanTransfer.DepositFood, 0.44);
         if (agent.Life.Stage != HumanStage.Adult || hunger >= 0.40)
             yield break;
-        if ((PriorForestryRules || Shortfall.X == 0) && personal.Wood > AxeReserve(personal, members) && Shared.HasWoodSpace(1))
+        if ((Shortfall.X == 0) && personal.Wood > AxeReserve(personal, members) && Shared.HasWoodSpace(1))
             yield return (HumanTransfer.DepositWood, personal.HasAxe && !personal.HasWoodSpace(HumanInventory.ChopYield)
                 && Clearing.Count > 0 ? 0.70 : 0.46);
         if (personal.HasAxe && personal.Stone > 0 && Shared.Stone < Shared.StoneCapacity)
             yield return (HumanTransfer.DepositStone, 0.47);
         if (!personal.HasAxe && personal.Wood < 2 && Shared.Wood > 0
-            && (PriorForestryRules ? !BuildingWoodPriority(members) || personal.Stone >= 3
-                : Shared.Wood > RemainingCost.X && personal.Stone >= 3))
+            && Shared.Wood > RemainingCost.X && personal.Stone >= 3)
+
             yield return (HumanTransfer.WithdrawWood, agent.Motion.Tile == Stockpile ? 0.62 : 0.48);
     }
 
@@ -609,7 +629,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
         if (personal.HasAxe)
         {
             // Put idle household supplies back into circulation via a real hauling trip.
-            if (!PriorForestryRules && personal.Wood == 0 && stored.Wood > 0 && Shortfall.X > 0)
+            if (personal.Wood == 0 && stored.Wood > 0 && Shortfall.X > 0)
                 yield return HumanTransfer.WithdrawWood;
             if (personal.Wood > 0 && stored.HasWoodSpace(1) && Shortfall.X == 0)
                 yield return HumanTransfer.DepositWood;
@@ -638,7 +658,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
     };
 
     private int AxeReserve(HumanInventory inventory, int members) =>
-        inventory.HasAxe || (!PriorForestryRules && Shortfall.X > 0)
+        inventory.HasAxe || (Shortfall.X > 0)
             || (BuildingWoodPriority(members) && inventory.Stone < 3) ? 0 : 2;
 
     // Prioritize the next stage, even if later stages need more supplies.
@@ -652,7 +672,7 @@ internal sealed class HumanVillage(Vector2I stockpile, bool legacyWork = false, 
         return transfer switch
         {
             HumanTransfer.DepositWood => needed.X > 0 && inventory.Wood - AxeReserve(inventory, members)
-                >= (PriorForestryRules ? needed.X : 1),
+                >= 1,
             HumanTransfer.DepositStone => needed.Y > 0 && inventory.Stone >= needed.Y,
             _ => false,
         };
