@@ -39,33 +39,30 @@ internal sealed partial class HumanAgent
 
     internal HumanAgent(HumanEnvironment world, Vector2I start, int seed,
         double age = HumanLife.AdultAge, bool female = false, IReadOnlyList<HumanAgent> parents = null,
-        EntryOrigin origin = EntryOrigin.Founder, HumanAttributes? attributes = null, HumanTrait? traits = null,
+        EntryOrigin origin = EntryOrigin.Founder, HumanAttributes? attributes = null,
         int? characteristicSeed = null)
     {
         _world = world;
         _random = new SimulationRandom(seed);
-        // Founders keep their original rolls. Newborn and placement profiles have separate streams.
+        // Founders use the decision seed for their profile. Newborn and placement profiles have separate streams.
         int profileSeed = characteristicSeed ?? seed;
         Attributes = attributes ?? HumanAttributes.Generate(profileSeed);
-        Traits = traits ?? HumanTraits.Generate(profileSeed, Attributes);
+        Traits = HumanTraits.Express(Attributes);
 
-        Inventory = Traits.Has(HumanTrait.PackRat)
-            ? new(HumanInventory.BaseFood + 4, HumanInventory.BaseWood + 4, HumanInventory.BaseStone + 2)
-            : new();
-        if (Traits.Has(HumanTrait.Lucky))
-            _luck = new SimulationRandom(seed ^ 0x4C55434B);
-        int maximum = 100 + (Traits.Has(HumanTrait.BigGuy) ? 20 : Traits.Has(HumanTrait.Tiny) ? -15 : 0)
-            - (Traits.Has(HumanTrait.Frail) ? 25 : 0);
-        Needs = new(Attributes.HealingRate * (Traits.Has(HumanTrait.Regenerative) ? 2 : 1), maximum,
-            Traits.Has(HumanTrait.Glutton) ? 1.35 : Traits.Has(HumanTrait.SmallAppetite) ? 0.75 : 1);
-        Skills = new(Traits);
-        Stamina = Attributes.Stamina / (Traits.Has(HumanTrait.Tireless) ? 0.6 : 1);
-        _walkingStamina = Stamina;
-        if (Traits.Has(HumanTrait.Tiny)) _walkingStamina /= 0.9;
-        if (Traits.Has(HumanTrait.Sluggish)) _walkingStamina /= 0.85;
+        int load = Traits.Has(HumanTrait.Strong) ? 2 : Traits.Has(HumanTrait.Weak) ? -2 : 0;
+        // Even the weakest worker must be able to carry the three stones for crafting.
+        Inventory = new(HumanInventory.BaseFood + load, HumanInventory.BaseWood + load,
+            HumanInventory.BaseStone + (load > 0 ? 1 : 0));
+        int maximum = Attributes.MaxHealth - (Traits.Has(HumanTrait.Frail) ? 15 : 0);
+        Needs = new(Attributes.HealingRate * (Traits.Has(HumanTrait.Hardy) ? 1.5 : 1), maximum);
+        Stamina = Attributes.Stamina / (Traits.Has(HumanTrait.Tireless) ? 0.7 : 1);
+        TravelStamina = Stamina / (Traits.Has(HumanTrait.Athletic) ? 0.85 : 1);
+        ResourceRange = Attributes.ResourceRange + (Traits.Has(HumanTrait.Observant) ? 3
+            : Traits.Has(HumanTrait.Oblivious) ? -3 : 0);
 
         MaximumAge = HumanLife.MaximumAge * (Traits.Has(HumanTrait.LongLived) ? 1.3 : 1);
-        Memory = new(Attributes.RecallSeconds);
+        Memory = new(Attributes.RecallSeconds * (Traits.Has(HumanTrait.PhotographicMemory) ? 1.5
+            : Traits.Has(HumanTrait.Forgetful) ? 0.7 : 1));
         // Preserve the original hunger and movement stream across the trait migration.
         _random.NextDouble(); // formerly curiosity
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
@@ -96,16 +93,15 @@ internal sealed partial class HumanAgent
     internal HumanAttributes Attributes { get; }
     internal HumanLife Life { get; }
     internal HumanMotion Motion { get; }
-    private readonly Random _luck;
     internal HumanTrait Traits { get; }
     internal double Stamina { get; }
-    private readonly double _walkingStamina;
-    internal double TravelStamina => Traits.Has(HumanTrait.PackRat) && Inventory.ExtraLoad ? _walkingStamina / 1.2 : _walkingStamina;
-    internal bool SecondChanceSpent { get; private set; }
+    internal double TravelStamina { get; }
+    internal int ResourceRange { get; }
     internal double MaximumAge { get; }
-    internal float Pace => Life.Pace * (Traits.Has(HumanTrait.LightningFast) ? 1.4f : Traits.Has(HumanTrait.Sluggish) ? 0.75f : 1);
-    internal float BodyScale => Traits.Has(HumanTrait.BigGuy) ? 1.25f : Traits.Has(HumanTrait.Tiny) ? 0.8f : 1;
-    internal HumanSkills Skills { get; }
+    internal float Pace => Life.Pace * Attributes.PaceFactor
+        * (Traits.Has(HumanTrait.Swift) ? 1.2f : Traits.Has(HumanTrait.Sluggish) ? 0.85f : 1);
+    internal float BodyScale => Traits.Has(HumanTrait.Strong) ? 1.25f : Traits.Has(HumanTrait.Weak) ? 0.8f : 1;
+    internal double NetValue { get; private set; }
     internal HumanNeeds Needs { get; }
 
     internal HumanInventory Inventory { get; }
@@ -192,8 +188,7 @@ internal sealed partial class HumanAgent
         if (!CanBeHunted)
             return false;
         double amount = damage * (Traits.Has(HumanTrait.IronBody) ? 0.75 : 1);
-        if (Needs.HP.Damage(amount, spareOnFatalHit: Traits.Has(HumanTrait.SecondChance) && !SecondChanceSpent))
-            SecondChanceSpent = true;
+        Needs.HP.Damage(amount);
         if (Needs.Health == 0)
             Die(HumanDeath.Predation);
         return true;
@@ -238,7 +233,8 @@ internal sealed partial class HumanAgent
         // Adults give passing wildlife space without abandoning work at the edge of sight.
         if (Life.Stage == HumanStage.Adult && _threats.Count > 0)
         {
-            double caution = 3 - Attributes.Courage / 100.0 + (Traits.Has(HumanTrait.Coward) ? 1 : 0);
+            double caution = 3 - Attributes.Courage / 100.0 + (Attributes.Perception - 50) / 200.0
+                + (Traits.Has(HumanTrait.Coward) ? 1 : 0) + (Traits.Has(HumanTrait.KeenSenses) ? 0.5 : 0);
             for (int i = _threats.Count - 1; i >= 0; i--)
                 if (!_threats[i].PursuingHuman
                     && Motion.Position.DistanceSquaredTo(_threats[i].Position) > caution * caution)

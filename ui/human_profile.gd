@@ -6,33 +6,25 @@ signal follow_requested(index: int)
 const Art = preload("res://ui/hud_art.gd")
 const Transition = preload("res://ui/hud_transition.gd")
 const Icon = Art.Icon
-const SCORE_BAR_WIDTH := 80
+# Groups follow the chromosome order used by the family tree and inheritance masks.
+const GROUPS := ["Physical", "Mental", "Personality"]
+const GROUP_COLORS := {"Physical": Color("ffad70"), "Mental": Color("82d8ff"), "Personality": Color("8ae7ab")}
 const SCORE_HINTS := {
+	"Strength": "Improves heavy work, construction and physical power.",
+	"Endurance": "Reduces travel fatigue and supports sustained work.",
+	"Agility": "Improves movement speed, farming, crafting and hunting.",
+	"Vitality": "Raises maximum health and improves healing when well fed.",
+	"Intelligence": "Helps with construction, crafting, medicine and leadership.",
+	"Perception": "Helps spot resources, prey and passing predators.",
+	"Memory": "Retains resource locations, hazards and blocked routes.",
 	"Curiosity": "Encourages exploration and foraging.",
-	"Endurance": "Reduces fatigue from travel and exertion.",
-	"Strength": "Speeds up heavy work and improves strike damage.",
-	"Intelligence": "Helps with crafting and learning skills.",
-	"Sociability": "Builds affinity faster through greetings.",
-	"Generosity": "Encourages sharing surplus food and supplies.",
 	"Courage": "Influences caution around predators, hunting and taming.",
-	"Diligence": "Encourages productive work and skill growth.",
-	"Recall": "Remembers resource sites for 90 to 150 seconds.",
-	"Vitality": "Improves healing while well fed.",
-	"Dexterity": "Speeds up crafting, planting, weeding and harvesting.",
-	"Empathy": "Encourages offering food to neighbors earlier.",
-	"Gathering": "Gather wild food and stone up to 15% faster.",
-	"Woodcraft": "Collect wood, chop and plant trees and craft axes up to 15% faster.",
-	"Construction": "Build and upgrade up to 15% faster.\nEach building stage or pasture earns double practice.",
-	"Farming": "Till, plant, water, weed and harvest up to 15% faster.",
-	"Husbandry": "Handle livestock up to 15% faster.\nFeed, milk, collect eggs or harvest livestock. Taming earns double practice.",
-	"Diplomacy": "Breaks leadership ties and helps win merger votes.\nLead other residents, greet other villages or negotiate mergers.\nLeaders earn practice twice a year, or three times with Natural Leader.",
-	"Hunting": "Hunting takes up to 15% less effort at contact.\nSuccessful hunts earn triple practice.",
-	"Provisioning": "Fetch provisions and stock pantries up to 15% faster.\nStocking a pantry earns double practice.",
-	"Medicine": "Treat wounds up to 15% faster.\nCompleted treatments earn triple practice.",
+	"Sociability": "Improves greetings, cooperation and leadership.",
+	"Empathy": "Encourages sharing and supports care for people and animals.",
+	"Discipline": "Favors productive work, farming, building and provisioning.",
 }
 
 
-const TRAIT_COLORS := {"Common": "f7ebd4", "Uncommon": "8ae7ab", "Rare": "ffcf65"}
 const SHEETS := [
 	preload("res://assets/ui/hud/traits_1_4x4.svg"),
 	preload("res://assets/ui/hud/traits_2_4x4.svg"),
@@ -43,7 +35,6 @@ var _badges := ButtonGroup.new()
 var _traits: Dictionary
 var _catalog: Dictionary
 var _showing_catalog := false
-var _spent := false
 
 
 static func trait_icon(index: int) -> Texture2D:
@@ -63,8 +54,6 @@ func _describe(badge: Button) -> void:
 
 @onready var _info: VBoxContainer = $Contents/Header/Info
 @onready var _vitals: HBoxContainer = $Contents/Vitals
-var _skill_labels: Dictionary = {}
-var _second_chance: Button
 var _portrait_path := ""
 var _maximum := 0
 var inspected_index := -1
@@ -100,13 +89,11 @@ func _select_tab(index: int) -> void:
 	$Contents/TraitScroll.visible = index == 0 or catalog
 	$Contents/Detail.visible = (index == 0 or catalog) and _selected_badge != null
 	$Contents/Rows.visible = index == 1
-	$Contents/Skills.visible = index == 2
 	_center()
 
 
 func display(person: Dictionary) -> void:
-	$SkillRefresh.stop()
-	_skill_labels.clear()
+	$VitalsRefresh.stop()
 	_traits = person.get("traits", {})
 	_catalog = person.get("catalog", {})
 	visible = not person.is_empty()
@@ -121,20 +108,17 @@ func display(person: Dictionary) -> void:
 	title.tooltip_text = "Human #%d" % person.id
 	$Contents/Tabs/Traits.text = "Traits (%d)" % _traits.size()
 	$Contents/Tabs/Catalog.text = "Catalog (%d)" % _catalog.size()
-	_spent = person.vitals.second_chance_spent
 	_fill_traits(false)
 	_update_vitals(person.vitals)
-	_fill_scores($Contents/Rows, person.scores, false, person.sources, person.changes)
-	_fill_scores($Contents/Skills, person.skills, true)
+	_fill_scores($Contents/Rows, person.scores, person.sources, person.changes)
 	$Contents/Tabs/Traits.button_pressed = true
 	_select_tab(0)
-	$SkillRefresh.start()
+	$VitalsRefresh.start()
 
 
 func _fill_traits(catalog: bool) -> void:
 	_showing_catalog = catalog
 	_selected_badge = null
-	_second_chance = null
 	var entries := _catalog if catalog else _traits
 	var scroll: ScrollContainer = $Contents/TraitScroll
 	var named: GridContainer = scroll.get_node("Named")
@@ -160,12 +144,9 @@ func _fill_traits(catalog: bool) -> void:
 		badge.add_theme_constant_override("icon_max_width", 24)
 		badge.add_theme_constant_override("h_separation", 8)
 		badge.text = key + (" *" if catalog and _traits.has(key) else "")
-		if key == "Second Chance" and _traits.has(key):
-			_second_chance = badge
-		badge.add_theme_color_override("font_color", Color(TRAIT_COLORS[entry.rarity]))
-		var detail := "%s / Fresh chance if eligible %.1f%%" % [entry.rarity, 100 * entry.chance]
-		if entry.source != "":
-			detail = entry.source + " / " + detail
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+			badge.add_theme_color_override(state, GROUP_COLORS[entry.category])
+		var detail := "%s / %s" % [entry.category, entry.rule]
 		if entry.opposite != "":
 			detail += " / Opposes " + entry.opposite
 		badge.tooltip_text = detail + "\n" + entry.effect
@@ -174,8 +155,6 @@ func _fill_traits(catalog: bool) -> void:
 			badge.button_pressed = true
 			_describe(badge)
 	scroll.scroll_vertical = 0
-	if _spent:
-		_mark_spent()
 
 
 func refresh(humans) -> void:
@@ -184,29 +163,17 @@ func refresh(humans) -> void:
 		display({})
 		return
 	_update_vitals(vitals)
-	var skills: Dictionary = humans.InspectSkills(inspected_index)
-	for key in _skill_labels:
-		_set_score(_skill_labels[key], skills[key])
-
-
-func _mark_spent() -> void:
-	if _second_chance:
-		_second_chance.text = "Second Chance (used)"
-		_second_chance.tooltip_text = _second_chance.tooltip_text.get_slice("\n", 0) + "\nAlready survived a fatal predator hit."
-		if _selected_badge == _second_chance:
-			_describe(_second_chance)
 
 
 func _update_vitals(data: Dictionary) -> void:
-	if data.second_chance_spent and not _spent:
-		_spent = true
-		_mark_spent()
 	if data.portrait != _portrait_path:
 		_portrait_path = data.portrait
 		$Contents/Header/Portrait.texture = Art.portrait(_portrait_path)
-	var age := "%s / %d yr" % [data.stage, data.age]
+	var age := "%s / %d yr / Fitness %.1f%%" % [data.stage, data.age, 100 * data.fitness]
 	_info.get_node("Age").text = age + (" / Leader" if data.get("is_leader", false) else "")
-	_info.get_node("Age").tooltip_text = "Village leader: %s (#%d)" % [data.leader_name, data.leader_id] if data.get("leader_id", 0) else ""
+	var leader := "Village leader: %s (#%d)" % [data.leader_name, data.leader_id] if data.get("leader_id", 0) else ""
+	_info.get_node("Age").tooltip_text = ("Fitness: 40%% age, 40%% efficiency, 20%% condition.\nNet contribution: %.1f / Efficiency: %.1f%%" % [
+		data.net_value, 100 * data.efficiency]) + ("\n" + leader if leader else "")
 	var job := String(data.get("job", ""))
 	_info.get_node("Job").visible = not job.is_empty()
 	_info.get_node("Job").text = job
@@ -225,61 +192,75 @@ func _update_vitals(data: Dictionary) -> void:
 	_vitals.get_node("Energy/Bar").tooltip_text = "Energy %d%%" % roundi(data.energy * 100)
 
 
-func _fill_scores(rows: GridContainer, scores: Dictionary, learned: bool, sources := {}, changes := {}) -> void:
+static func gene_change(before: int, step: int, score: int) -> String:
+	var mutated := clampi(before + step, 0, 100)
+	var detail := "Inherited %d" % before
+	if step != 0:
+		detail += " / Mutation %+d" % step
+		if mutated != before + step:
+			detail += " (limited to %d)" % mutated
+	if mutated != score:
+		detail += " / Budget %+d" % (score - mutated)
+	return detail + " / Final %d" % score
+
+
+func _fill_scores(rows: HBoxContainer, scores: Dictionary, sources: Dictionary, changes: Dictionary) -> void:
 	for child in rows.get_children():
 		rows.remove_child(child)
 		child.queue_free()
-	for trait_name: String in scores:
-		var title := Label.new()
-		title.text = trait_name
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var source := "Learned" if learned else String(sources[trait_name])
-		title.tooltip_text = source + " / Out of 100. " + SCORE_HINTS.get(trait_name, "")
-		title.mouse_filter = Control.MOUSE_FILTER_PASS
-		var heading := VBoxContainer.new()
-		heading.add_theme_constant_override("separation", 0)
-		heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		heading.add_child(title)
-		var origin := Label.new()
-		origin.add_theme_font_size_override("font_size", 14)
-		origin.add_theme_color_override("font_color", Color("8ae7ab") if learned else Color("ffcf65"))
-		origin.text = source
-		if changes.has(trait_name):
-			var change: Dictionary = changes[trait_name]
-			var delta: int = scores[trait_name] - change.before
-			var parent := source.get_slice(" ", 0)
-			origin.text = "%s %d %+d" % [parent, change.before, delta]
-			title.tooltip_text = "%s rolled a mutation of %+d from %d. Final score %d." % [
-				trait_name, change.step, change.before, scores[trait_name]] + "\n" + title.tooltip_text
-			if delta != change.step:
-				origin.text += " (limit)"
-		origin.mouse_filter = Control.MOUSE_FILTER_PASS
-		origin.tooltip_text = title.tooltip_text
-		heading.add_child(origin)
-		rows.add_child(heading)
-		var value := Label.new()
-		value.custom_minimum_size.x = SCORE_BAR_WIDTH + 44
-		if learned:
-			_skill_labels[trait_name] = value
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var color := Color("8ae7ab") if learned else Color("ffcf65")
-		value.add_theme_color_override("font_color", color)
-		var track := ColorRect.new()
-		track.position = Vector2(0, 6)
-		track.size = Vector2(SCORE_BAR_WIDTH, 8)
-		track.color = Color("15132b")
-		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		value.add_child(track)
-		var fill := ColorRect.new()
-		fill.name = "Fill"
-		fill.position = track.position
-		fill.color = color
-		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		value.add_child(fill)
-		_set_score(value, scores[trait_name])
-		rows.add_child(value)
+	var genes := scores.keys()
+	for group in GROUPS.size():
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.add_theme_constant_override("separation", 8)
+		rows.add_child(column)
+		var header := Label.new()
+		header.theme_type_variation = &"Heading"
+		header.add_theme_color_override("font_color", GROUP_COLORS[GROUPS[group]])
+		column.add_child(header)
+		var subtotal := 0
+		for i in range(group * 4, group * 4 + 4):
+			var gene: String = genes[i]
+			var score: int = scores[gene]
+			subtotal += score
+			var origin: String = sources[gene]
+			var hint: String = SCORE_HINTS[gene]
+			if changes.has(gene):
+				var change: Dictionary = changes[gene]
+				origin += " %d %+d" % [change.before, score - change.before]
+				hint += "\n" + gene_change(change.before, change.step, score)
+			_add_gene(column, gene, score, origin, hint, GROUP_COLORS[GROUPS[group]])
+		header.text = "%s  %d" % [GROUPS[group], subtotal]
+		header.mouse_filter = Control.MOUSE_FILTER_PASS
+		header.tooltip_text = "Group total. All three groups share 600 points."
 
 
-func _set_score(label: Label, score: int) -> void:
-	label.text = str(score)
-	label.get_node("Fill").size = Vector2(roundi(score * SCORE_BAR_WIDTH / 100.0), 8)
+func _add_gene(column: VBoxContainer, gene: String, score: int, origin: String, hint: String, color: Color) -> void:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 2)
+	column.add_child(block)
+	var row := HBoxContainer.new()
+	block.add_child(row)
+	var title := Label.new()
+	title.text = gene
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+	var value := Label.new()
+	value.text = str(score)
+	value.add_theme_color_override("font_color", color)
+	row.add_child(value)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.value = score
+	bar.custom_minimum_size.y = 6
+	bar.add_theme_stylebox_override("background", _vitals.get_node("HP/Bar").get_theme_stylebox("background"))
+	bar.add_theme_stylebox_override("fill", _vitals.get_node("HP/Bar").get_theme_stylebox("fill"))
+	bar.self_modulate = color
+	block.add_child(bar)
+	var source := Label.new()
+	source.text = origin
+	source.add_theme_font_size_override("font_size", 14)
+	block.add_child(source)
+	for control in [title, value, bar, source]:
+		control.mouse_filter = Control.MOUSE_FILTER_PASS
+		control.tooltip_text = "%s: %d / 100\n%s\n%s" % [gene, score, origin, hint]

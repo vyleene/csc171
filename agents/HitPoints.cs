@@ -9,18 +9,14 @@ public sealed class HitPoints(int maximum)
     public double Current { get; private set; } = maximum;
     public double Fraction => Current / Maximum;
 
-    // True only when protection against a fatal hit was consumed.
-    internal bool Damage(double amount, bool combat = true, bool spareOnFatalHit = false)
+    internal void Damage(double amount, bool combat = true)
     {
         if (amount <= 0 || Current == 0)
-            return false;
+            return;
         Current = Math.Max(0, Current - amount);
         if (combat)
             _recoveryDelay = 8;
-        if (Current >= 1e-8)
-            return false;
-        Current = spareOnFatalHit ? 1 : 0;
-        return spareOnFatalHit;
+        if (Current < 1e-8) Current = 0;
     }
 
     internal void Heal(double amount)

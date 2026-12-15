@@ -1,5 +1,5 @@
 using System;
-using System.Linq;
+using Kind = Kinfield.People.HumanActionKind;
 
 namespace Kinfield.People;
 
@@ -11,83 +11,60 @@ internal static class HumanGenetics
         internal ushort FatherAttributes;
         internal ushort MutatedAttributes;
         internal sbyte[] Steps;
-        internal HumanTrait FatherTraits;
-        internal HumanTrait Rerolled;
     }
 
-    // A categorical locus has two or three states, including absence. Keep catalog
-    // order and take the lower flag of each opposing pair for deterministic replay.
-    internal static readonly HumanTrait[] TraitLoci = HumanTraits.Catalog
-        .Where(d => d.Opposite == HumanTrait.None || (ulong)d.Trait < (ulong)d.Opposite)
-        .Select(d => d.Trait | d.Opposite).ToArray();
-    internal const int AttributeCount = 12;
-    // Ochoa (2002): adapt the 1/L bit-string heuristic to independent loci.
-    internal static readonly double MutationRate = 1.0 / (AttributeCount + TraitLoci.Length);
+    internal static readonly double MutationRate = 1.0 / HumanAttributes.Genes.Length;
 
-    // Derringer & Suich (1980), equal linear desirabilities. This measures
-    // condition at selection time, not lifetime reproductive success (Orr, 2009).
-    internal static double Fitness(HumanNeeds needs) =>
-        Math.Cbrt(needs.Health * (1 - needs.Hunger) * (1 - needs.Fatigue));
+    // Only credit completed output or services. Moving existing stock is not production.
+    internal static double NetValue(Kind action, int units) => action switch
+    {
+        Kind.Gather or Kind.GatherStone or Kind.GatherWood or Kind.Chop or Kind.Hunt
+            or Kind.Harvest or Kind.HarvestLivestock or Kind.MilkCow or Kind.CollectEggs => units,
+        Kind.Eat => -1,
+        Kind.BuildStructure or Kind.BuildPasture or Kind.TreatWounds or Kind.TameLivestock => 2,
+        Kind.CraftAxe or Kind.PlantTree or Kind.OfferFood or Kind.Fight => 1,
+        Kind.StockPantry => -0.5 * units, // delivered units have a negative inventory delta
+        Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.FeedLivestock => 0.5,
+        _ => 0,
+    };
 
-    // Equivalent to the geometric mean of all six condition components.
-    internal static double PairFitness(HumanNeeds mother, HumanNeeds father) =>
-        PairFitness(Fitness(mother), Fitness(father));
+    internal static double Efficiency(HumanAgent person)
+    {
+        // Use observed years, not pre-spawn age. A year of neutral prior tempers early spikes.
+        double annual = person.NetValue / (1 + person.Memory.Now / HumanLife.SecondsPerYear);
+        return 0.5 + 0.5 * annual / (4 + Math.Abs(annual));
+    }
+
+    internal static double Fitness(HumanAgent person)
+    {
+        var needs = person.Needs;
+        double condition = Math.Cbrt(needs.Health * (1 - needs.Hunger) * (1 - needs.Fatigue));
+        double longevity = Math.Clamp(person.Life.Age / HumanLife.MaximumAge, 0, 1);
+        return 0.4 * longevity + 0.4 * Efficiency(person) + 0.2 * condition;
+    }
 
     internal static double PairFitness(double motherFitness, double fatherFitness) =>
         Math.Sqrt(motherFitness * fatherFitness);
 
-    // Uniform crossover and a signed integer step of 1–10, clipped to [0, 100] (Eiben & Smith, 2015, ch. 4).
-    internal static HumanAttributes InheritAttributes(int seed, HumanAttributes a, HumanAttributes b,
+    internal static HumanAttributes InheritAttributes(int seed, HumanAttributes mother, HumanAttributes father,
         Inheritance record)
     {
         var random = new Random(seed ^ 0x47415454);
-
-        int index = 0;
-        return new(
-            Gene(a.Curiosity, b.Curiosity), Gene(a.Endurance, b.Endurance),
-            Gene(a.Strength, b.Strength), Gene(a.Intelligence, b.Intelligence),
-            Gene(a.Sociability, b.Sociability), Gene(a.Generosity, b.Generosity),
-            Gene(a.Courage, b.Courage), Gene(a.Diligence, b.Diligence),
-            Gene(a.Recall, b.Recall), Gene(a.Vitality, b.Vitality),
-            Gene(a.Dexterity, b.Dexterity), Gene(a.Empathy, b.Empathy));
-
-        byte Gene(byte first, byte second)
+        Span<byte> scores = stackalloc byte[HumanAttributes.Genes.Length];
+        foreach (var gene in HumanAttributes.Genes)
         {
-            bool father = random.Next(2) != 0;
-            ushort bit = (ushort)(1 << index++);
-            if (father) record.FatherAttributes |= bit;
-            byte value = father ? second : first;
-            bool mutate = random.NextDouble() < MutationRate;
+            int i = (int)gene;
+            ushort bit = (ushort)(1 << i);
+            bool paternal = random.Next(2) != 0;
+            if (paternal) record.FatherAttributes |= bit;
+            scores[i] = paternal ? father[gene] : mother[gene];
+            if (random.NextDouble() >= MutationRate) continue;
 
             int step = random.Next(1, 11) * (random.Next(2) == 0 ? -1 : 1);
-            if (!mutate) return value;
             record.MutatedAttributes |= bit;
-            (record.Steps ??= new sbyte[AttributeCount])[index - 1] = (sbyte)step;
-            return (byte)Math.Clamp(value + step, 0, 100);
+            (record.Steps ??= new sbyte[scores.Length])[i] = (sbyte)step;
+            scores[i] = (byte)Math.Clamp(scores[i] + step, 0, 100);
         }
-    }
-
-    // Uniform crossover and random resetting (Eiben & Smith, 2015, ch. 4).
-    // Reset from Kinfield's founder distribution to respect rarity and exclusions.
-    internal static HumanTrait InheritTraits(int seed, HumanAttributes attributes, HumanTrait a, HumanTrait b,
-        Inheritance record)
-    {
-        var random = new Random(seed ^ 0x47545254);
-
-        HumanTrait result = HumanTrait.None;
-        HumanTrait? fresh = null;
-        foreach (var locus in TraitLoci)
-        {
-            bool father = random.Next(2) != 0;
-            var source = father ? b : a;
-            if (father) record.FatherTraits |= locus;
-            if (random.NextDouble() < MutationRate)
-            {
-                record.Rerolled |= locus;
-                source = fresh ??= HumanTraits.Generate(seed, attributes);
-            }
-            result |= source & locus;
-        }
-        return result;
+        return HumanAttributes.Balance(scores, random);
     }
 }

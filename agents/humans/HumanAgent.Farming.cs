@@ -26,7 +26,7 @@ internal sealed partial class HumanAgent
         Plan expand = null;
         double bestExpansion = double.PositiveInfinity;
         List<Vector2I> seeds = null;
-        foreach (var tile in search.Within(loaded ? 1 : 16))
+        foreach (var tile in search.Within(loaded ? 1 : Math.Min(16, ResourceRange)))
         {
             if (!_world.Farms.Plots.TryGetValue(tile, out var plot) && !canExpand)
                 continue;
@@ -38,7 +38,7 @@ internal sealed partial class HumanAgent
                     continue;
                 // Work nearby empty plots before crossing the field. A carrier
                 // can replant underfoot and pick up another adjacent harvest.
-                if (scaled && volunteerFood && plot.Stage == FarmStage.Tilled
+                if ((scaled || loaded) && volunteerFood && plot.Stage == FarmStage.Tilled
                     && (tile == Motion.Tile || (!loaded && (tile - Motion.Tile).LengthSquared() <= 2)))
                 {
                     options.Add(new(Kind.Plant, tile, 0.58, 1.6) { Group = village, Site = tile });

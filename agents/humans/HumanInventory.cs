@@ -24,7 +24,6 @@ internal sealed class HumanInventory(int foodCapacity = HumanInventory.BaseFood,
     int woodCapacity = HumanInventory.BaseWood, int stoneCapacity = HumanInventory.BaseStone)
 {
     internal const int BaseFood = 8, BaseWood = 8, BaseStone = 3;
-    internal bool ExtraLoad => Food > BaseFood || Wood > BaseWood || Stone > BaseStone;
     internal int FoodCapacity { get; private set; } = foodCapacity;
     internal int WoodCapacity { get; private set; } = woodCapacity;
     internal int StoneCapacity { get; private set; } = stoneCapacity;

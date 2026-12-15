@@ -83,12 +83,12 @@ internal sealed class VillageJobs
     {
         // At most one incumbent changes jobs, and only if total aptitude improves.
         HumanAgent swap = null;
-        int best = 0;
+        double best = 0;
         foreach (var other in _adults)
         {
             var current = other.Job.Value;
             if (other == adult || current == opening) continue;
-            int gain = Fit(other, opening) + Fit(adult, current) - Fit(other, current) - Fit(adult, opening);
+            double gain = Fit(other, opening) + Fit(adult, current) - Fit(other, current) - Fit(adult, opening);
             if (gain > best)
             {
                 best = gain;
@@ -114,11 +114,11 @@ internal sealed class VillageJobs
         _assigned[(int)surplus]--;
         _assigned[(int)vacancy]++;
         HumanAgent replacement = null;
-        int best = int.MinValue;
+        double best = double.NegativeInfinity;
         foreach (var other in _adults)
         {
             if (other.Job != surplus) continue;
-            int gain = Fit(other, vacancy) - Fit(other, surplus);
+            double gain = Fit(other, vacancy) - Fit(other, surplus);
             if (gain > best)
             {
                 best = gain;
@@ -128,50 +128,7 @@ internal sealed class VillageJobs
         Place(replacement, vacancy);
     }
 
-    internal static string FitHint(HumanTrait trait) => trait switch
-    {
-        HumanTrait.BerryNose or HumanTrait.Tracker => " Foraging fit +35.",
-        HumanTrait.GreenThumb => " Farming fit +50.",
-        HumanTrait.SeedSaver or HumanTrait.Rainmaker => " Farming fit +25.",
-        HumanTrait.BeastFriend => " Livestock fit +50.",
-        HumanTrait.Woodworker or HumanTrait.Prospector => " Materials fit +35.",
-        HumanTrait.MasterBuilder => " Construction fit +50.",
-        HumanTrait.PackRat => " Provisioning fit +35.",
-        HumanTrait.Quartermaster => " Provisioning fit +50.",
-        HumanTrait.Kindhearted => " Medicine fit +35.",
-        HumanTrait.Herbalist => " Medicine fit +50.",
-        _ => "",
-    };
-
-    internal static int Fit(HumanAgent adult, HumanWork job)
-    {
-        var a = adult.Attributes;
-        var s = adult.Skills;
-        return job switch
-        {
-            HumanWork.Foraging => a.Curiosity + a.Courage + s[HumanSkill.Gathering] + s[HumanSkill.Hunting]
-                + (adult.Traits.Has(HumanTrait.BerryNose) ? 35 : 0)
-                + (adult.Traits.Has(HumanTrait.Tracker) ? 35 : 0),
-            HumanWork.Farming => a.Diligence + a.Endurance + 2 * s[HumanSkill.Farming]
-                + (adult.Traits.Has(HumanTrait.GreenThumb) ? 50 : 0)
-                + (adult.Traits.Has(HumanTrait.SeedSaver) ? 25 : 0)
-                + (adult.Traits.Has(HumanTrait.Rainmaker) ? 25 : 0),
-            HumanWork.Livestock => a.Diligence + a.Courage + 2 * s[HumanSkill.Husbandry]
-                + (adult.Traits.Has(HumanTrait.BeastFriend) ? 50 : 0),
-            HumanWork.Materials => a.Strength + a.Endurance + s[HumanSkill.Woodcraft] + s[HumanSkill.Gathering]
-                + (adult.Traits.Has(HumanTrait.Woodworker) ? 35 : 0)
-                + (adult.Traits.Has(HumanTrait.Prospector) ? 35 : 0),
-            HumanWork.Construction => a.Strength + a.Intelligence + 2 * s[HumanSkill.Construction]
-                + (adult.Traits.Has(HumanTrait.MasterBuilder) ? 50 : 0),
-            HumanWork.Provisioning => a.Endurance + a.Generosity + 2 * s[HumanSkill.Provisioning]
-                + (adult.Traits.Has(HumanTrait.PackRat) ? 35 : 0)
-                + (adult.Traits.Has(HumanTrait.Quartermaster) ? 50 : 0),
-            HumanWork.Medicine => a.Empathy + a.Intelligence + 2 * s[HumanSkill.Medicine]
-                + (adult.Traits.Has(HumanTrait.Kindhearted) ? 35 : 0)
-                + (adult.Traits.Has(HumanTrait.Herbalist) ? 50 : 0),
-            _ => throw new ArgumentOutOfRangeException(nameof(job)),
-        };
-    }
+    internal static double Fit(HumanAgent adult, HumanWork job) => adult.Attributes.Aptitude(job);
 
     // Leave a fallback slot even in settlements too small to staff every trade.
     internal bool Open(HumanWork task)

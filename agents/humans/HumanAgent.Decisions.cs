@@ -124,7 +124,8 @@ internal sealed partial class HumanAgent
         if (group != null)
         {
             AddVillage(options, search, group, members, caring);
-            bool continueFarming = work && group.Jobs.LargeVillage && Job == HumanWork.Farming;
+            bool continueFarming = work && Job == HumanWork.Farming
+                && (group.Jobs.LargeVillage || Inventory.Food > HumanVillage.FoodReserve);
             bool farm = (volunteerFood || continueFarming) && group.WorkOpen(HumanWork.Farming);
             bool livestock = work && group.WorkOpen(HumanWork.Livestock);
             AddFarming(options, search, group, farm, maintainOnly: farm && demand.Food == 0);
@@ -188,7 +189,7 @@ internal sealed partial class HumanAgent
         if (kind is Kind.Eat or Kind.Rest or Kind.ShelterRest or Kind.StockpileWithdraw
             or Kind.HomeWithdraw || Needs.Hunger >= GatherAt || Needs.Fatigue >= RestAt)
             return score;
-        if (kind == Kind.StockpileDeposit && Traits.Has(HumanTrait.Greedy))
+        if (kind == Kind.StockpileDeposit && Traits.Has(HumanTrait.Selfish))
             score *= 0.8;
         return score * (Traits.Has(HumanTrait.Workaholic) ? 1.15 : Traits.Has(HumanTrait.Lazy) ? 0.85 : 1);
     }
@@ -199,7 +200,7 @@ internal sealed partial class HumanAgent
     private void AddRoutine(List<Plan> options, HumanReachability search, HumanAgent guardian)
     {
         if (Needs.Fatigue >= RestAt)
-            options.Add(new(Kind.Rest, Motion.Tile, Needs.Fatigue, Traits.Has(HumanTrait.Catnapper) ? 1.5 : 3));
+            options.Add(new(Kind.Rest, Motion.Tile, Needs.Fatigue, 3));
         if (guardian != null)
         {
             const double reach = 1.45 * 1.45;
@@ -375,7 +376,7 @@ internal sealed partial class HumanAgent
         }
         if (seekTree)
         {
-            foreach (var stand in search.Within(18))
+            foreach (var stand in search.Within(ResourceRange))
             {
                 if (_world.HasTraffic(stand, this) || Memory.IsBlocked(stand))
                     continue;
@@ -392,12 +393,7 @@ internal sealed partial class HumanAgent
 
         void FindResource(HumanResource resource, Kind action, double score)
         {
-            int range = resource switch
-            {
-                HumanResource.Food when Traits.Has(HumanTrait.BerryNose) => 26,
-                HumanResource.Stone when Traits.Has(HumanTrait.Prospector) => 26,
-                _ => 18,
-            };
+            int range = ResourceRange;
             var local = search.Within(range);
             if (_resume is { } goal && goal.Kind == resource && Memory.Now <= goal.Until && ResourceOpen(goal.Tile))
             {
@@ -484,7 +480,7 @@ internal sealed partial class HumanAgent
             || (!volunteerFood && (Needs.Hunger < 0.62 || Inventory.Food > 0)))
             return;
         bool forage = options.Exists(option => option.Kind == Kind.Gather);
-        int range = Traits.Has(HumanTrait.Tracker) ? 8 : 6;
+        double range = 6 + (Attributes.Perception - 50) / 50.0 + (Traits.Has(HumanTrait.KeenSenses) ? 1 : 0);
         foreach (var prey in _world.Prey(Motion.Position))
         {
             double distance = Motion.Position.DistanceTo(prey.Position);
@@ -691,7 +687,9 @@ internal sealed partial class HumanAgent
             bool building = preference is HumanWork.Construction or HumanWork.Materials;
             double weight = group.Beds > 0 && members >= group.Beds && building
                 && (preference == HumanWork.Construction || shortage != Vector2I.Zero) ? 0.50 : 0.34;
-            double score = plan.Score + weight * priority * group.WorkPreference(preference);
+            // Prefer work sites that suit the villager, without overriding urgent needs or deliveries.
+            double company = plan.Kind is Kind.Hunt or Kind.StockpileDeposit ? 1 : CompanyFactor(HumanMotion.Anchor(plan.Target));
+            double score = plan.Score + weight * priority * group.WorkPreference(preference) * company;
             bool delivery = Job != null && assignment == HumanWork.Hauling
                 && group.PriorityDelivery(plan.Transfer.Value, Inventory, members);
             // Keep the specialty useful even when only a few supplies are missing.

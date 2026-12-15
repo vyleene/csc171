@@ -56,7 +56,7 @@ layout_mode = 2
 custom_minimum_size = Vector2(128, 36)
 text = "Family tree"
 mouse_default_cursor_shape = 2
-tooltip_text = "View parents, children and inherited traits"
+tooltip_text = "View parents, children and genetic traits"
 
 [node name="Close" type="Button" parent="Contents/Header/Info/Line"]
 layout_mode = 2
@@ -183,15 +183,8 @@ size_flags_horizontal = 3
 toggle_mode = true
 button_group = SubResource("tabs")
 mouse_default_cursor_shape = 2
-text = "Stats"
-
-[node name="Skills" type="Button" parent="Contents/Tabs"]
-layout_mode = 2
-size_flags_horizontal = 3
-toggle_mode = true
-button_group = SubResource("tabs")
-mouse_default_cursor_shape = 2
-text = "Skills"
+text = "Attributes (600)"
+tooltip_text = "12 inherited attributes share a fixed budget of 600 points."
 
 [node name="Catalog" type="Button" parent="Contents/Tabs"]
 layout_mode = 2
@@ -200,7 +193,7 @@ toggle_mode = true
 button_group = SubResource("tabs")
 mouse_default_cursor_shape = 2
 text = "Catalog"
-tooltip_text = "Browse all traits. Stars mark traits this person has. Roll chances use their attributes before exclusions or inheritance."
+tooltip_text = "Browse all traits. Stars mark traits this person has. Select a trait to see its attribute requirements."
 
 [node name="TraitScroll" type="ScrollContainer" parent="Contents"]
 layout_mode = 2
@@ -223,19 +216,10 @@ vertical_alignment = 1
 autowrap_mode = 2
 theme_type_variation = &"Sign"
 
-[node name="Rows" type="GridContainer" parent="Contents"]
+[node name="Rows" type="HBoxContainer" parent="Contents"]
 layout_mode = 2
 visible = false
-columns = 4
-theme_override_constants/h_separation = 22
-theme_override_constants/v_separation = 9
+theme_override_constants/separation = 24
 
-[node name="Skills" type="GridContainer" parent="Contents"]
-layout_mode = 2
-visible = false
-columns = 4
-theme_override_constants/h_separation = 22
-theme_override_constants/v_separation = 9
-
-[node name="SkillRefresh" type="Timer" parent="."]
+[node name="VitalsRefresh" type="Timer" parent="."]
 wait_time = 0.5

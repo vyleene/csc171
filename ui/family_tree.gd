@@ -282,21 +282,12 @@ func _name_label(card: Button, text: String, rect: Rect2, color := PAPER) -> voi
 		label.scale.x = rect.size.x / needed
 
 
-# Show one inherited family resemblance.
+# Show a genetic trait or an unchanged gene from a parent.
 func _highlight(card: Button, data: Dictionary, x: int, width: int) -> void:
 	var title := "%s  /  G%d" % [data.full_name, data.generation + 1]
-	var feature := ""
-	var parent := ""
-	for key: String in data.traits:
-		if feature.is_empty() or data.traits[key] in ["Mother", "Father"]:
-			feature = key
-			parent = data.traits[key]
-		if parent in ["Mother", "Father"]:
-			break
+	var feature: String = "" if data.traits.is_empty() else data.traits.keys()[0]
 	var caption: String = data.stage
-	if parent in ["Mother", "Father"]:
-		caption = "From %s %s" % ["her" if data.female else "his", parent.to_lower()]
-	elif data.has("father_mask") and feature.is_empty():
+	if data.has("father_mask") and feature.is_empty():
 		var best := -1
 		var i := 0
 		for key: String in data.scores:
@@ -347,6 +338,14 @@ func _links() -> void:
 		_canvas.draw_polyline(points, GOLD if end.y <= _boxes[_person.index].position.y else MINT, 3)
 
 
+func _gene_label(panel: Control, key: String, y: int, index: int) -> void:
+	@warning_ignore("integer_division")
+	var group := index / 4
+	var label := _label(panel, key, Rect2(10, y, 145, 20), Profile.GROUP_COLORS[Profile.GROUPS[group]], false)
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	label.tooltip_text = Profile.GROUPS[group] + " / " + Profile.SCORE_HINTS[key]
+
+
 func _details() -> void:
 	_clear($Numbers)
 	_clear($Traits/Rows)
@@ -356,7 +355,7 @@ func _details() -> void:
 	if inherited:
 		$Description.text = "Child of %s and %s\nGeneration %d" % [
 			_person.parents[0].given_name, _person.parents[1].given_name, _person.generation + 1]
-		$Description.tooltip_text = "Each attribute comes from one parent, sometimes with a small change."
+		$Description.tooltip_text = "Each gene comes from one parent. Mutation and balancing to 600 points can change its score."
 	else:
 		$Description.text = "Founder  /  Original attributes" if _person.origin == "Founder" else "Placed  /  Original attributes"
 		$Description.tooltip_text = ""
@@ -372,7 +371,7 @@ func _details() -> void:
 	for key: String in _person.scores:
 		var score: int = _person.scores[key]
 		var y := 28 + i * 21
-		_label($Numbers, key, Rect2(10, y, 145, 20), PAPER, false)
+		_gene_label($Numbers, key, y, i)
 		if inherited:
 			var source: int = (_person.father_mask >> i) & 1
 			for p in 2:
@@ -385,12 +384,8 @@ func _details() -> void:
 			var change := origin if delta == 0 else "%s%+d" % [origin, delta]
 			var label := _label($Numbers, change, Rect2(374, y, 98, 20),
 				MINT if delta != 0 else (MOTHER if source == 0 else FATHER))
-			label.tooltip_text = origin if delta == 0 else "%s / Mutation %+d" % [origin, delta]
-			if (_person.mutation_mask >> i) & 1:
-				var step: int = _person.steps[i]
-				if delta != step:
-					label.text = "%s%+d*" % [origin, delta]
-					label.tooltip_text = "%s / Mutation %+d limited to %+d at the score boundary" % [origin, step, delta]
+			label.tooltip_text = origin + " / " + Profile.gene_change(
+				_person.parents[source].scores[key], _person.steps[i], score)
 			label.mouse_filter = Control.MOUSE_FILTER_PASS
 		else:
 			_bar($Numbers, y, score, 235)
@@ -406,19 +401,21 @@ func _details() -> void:
 		icon.texture = Profile.trait_icon(_person.trait_icons[key])
 		var name_label := Label.new()
 		name_label.text = key
+		var category: String = _person.trait_categories[key]
+		name_label.add_theme_color_override("font_color", Profile.GROUP_COLORS[category])
+		name_label.mouse_filter = Control.MOUSE_FILTER_PASS
+		name_label.tooltip_text = category + " / " + _person.traits[key]
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var source := Label.new()
 		source.text = _person.traits[key]
-		source.add_theme_color_override("font_color", {"Mother": MOTHER, "Father": FATHER}.get(source.text, MINT))
+		source.add_theme_color_override("font_color", PAPER)
+		source.custom_minimum_size.x = 290
+		source.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		source.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(icon)
 		row.add_child(name_label)
 		row.add_child(source)
 		$Traits/Rows.add_child(row)
-	for locus in _person.absent_redraws:
-		var absent := Label.new()
-		absent.text = "%s  /  Redraw to absence" % locus
-		absent.add_theme_color_override("font_color", MUTED)
-		$Traits/Rows.add_child(absent)
 
 
 func _bar(panel: Control, y: int, score: float, width: int, baseline := -1.0) -> void:
@@ -439,15 +436,15 @@ func _bar(panel: Control, y: int, score: float, width: int, baseline := -1.0) ->
 
 func _cohorts() -> void:
 	_clear($Cohorts/Rows)
-	$Description.text = "Select a generation to compare averages.\nGen   /   Alive of total   /   Top trait"
-	$Description.tooltip_text = "All members count toward averages, including the deceased. G1 includes founders and placements."
+	$Description.text = "Select a generation to compare averages.\nGen  /  Alive of total  /  Diversity  /  Top trait"
+	$Description.tooltip_text = "Diversity is the average standard deviation of the 12 genes, including deceased members. G1 includes founders and placements."
 	$Description.mouse_filter = Control.MOUSE_FILTER_PASS
 	var groups: Array = _scene._humans.FamilyGenerations()
 	var buttons := ButtonGroup.new()
 	for group: Dictionary in groups:
 		var button := Button.new()
-		button.text = " G%d    %d of %d    %s (%d)" % [
-			group.generation + 1, group.alive, group.total, group.trait, group.carriers]
+		button.text = " G%d    %d of %d    %.1f    %s (%d)" % [
+			group.generation + 1, group.alive, group.total, group.diversity, group.trait, group.carriers]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.custom_minimum_size.y = 36
 		button.toggle_mode = true
@@ -470,13 +467,14 @@ func _averages(group: Dictionary, baseline: Dictionary) -> void:
 	_label($Averages, "G1 marker", Rect2(158, 5, 132, 22), GOLD)
 	_label($Averages, "G%d avg" % (group.generation + 1), Rect2(290, 5, 88, 22), MINT)
 	_label($Averages, "vs G1", Rect2(378, 5, 90, 22), GOLD)
-	var y := 28
+	var i := 0
 	for key: String in group.means:
+		var y := 28 + i * 21
 		var avg: float = group.means[key]
 		var change := snappedf(avg - baseline[key], 0.1)
-		_label($Averages, key, Rect2(10, y, 145, 20), PAPER, false)
+		_gene_label($Averages, key, y, i)
 		_bar($Averages, y, avg, 124, baseline[key])
 		_label($Averages, "%.1f" % avg, Rect2(290, y, 88, 20), MINT)
 		_label($Averages, "%+.1f" % change if change else "-", Rect2(378, y, 90, 20),
 			FATHER if change > 0 else (MOTHER if change < 0 else MUTED))
-		y += 21
+		i += 1

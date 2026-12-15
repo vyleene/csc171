@@ -146,19 +146,16 @@ internal sealed class HumanFarms
         return true;
     }
 
-    internal int Harvest(Vector2I tile, HumanVillage village, HumanInventory inventory, HumanFood food, bool replantWeeded = false)
+    internal int Harvest(Vector2I tile, HumanVillage village, HumanInventory inventory, HumanFood food)
     {
         if (!_plots.TryGetValue(tile, out var plot) || plot.Village != village || plot.Stage != FarmStage.Ripe)
             return 0;
         int yieldCount = plot.Yield(food);
         if (!inventory.StoreFood(yieldCount))
             return 0;
-        bool replant = replantWeeded && plot.Weeded;
         plot.Stage = FarmStage.Tilled;
         plot.Watered = plot.Weeded = false;
         Revision++;
-        if (replant)
-            Plant(tile, village);
         return yieldCount;
     }
 }

@@ -97,7 +97,6 @@ internal sealed class HumanVillage(Vector2I stockpile)
     private const double BuilderCheckSeconds = 3;
     private readonly List<Vector2I> _centers = [stockpile];
     private double _electedAt = double.NegativeInfinity;
-    private double? _nextLeadershipPractice;
 
     internal readonly record struct Demand(double Food, double Materials, double Construction)
     {
@@ -406,12 +405,9 @@ internal sealed class HumanVillage(Vector2I stockpile)
             FoundersAfterMerger.UnionWith([second.First, second.Second]);
         IndependentFamily = false;
         FoundingCouple = null;
-        if (Leader != elected)
-            _nextLeadershipPractice = other._nextLeadershipPractice;
         Leader = elected;
         _electedAt = now;
         other.Leader = null;
-        other._nextLeadershipPractice = null;
     }
 
     private static bool CanAfford(HumanInventory inventory, Vector2I cost) =>
@@ -459,7 +455,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
             double stamina = endurance * candidate.Needs.Health * (1 - candidate.Needs.Fatigue);
             var metrics = new Vector4(Math.Min(relevant / 6f, 1), (float)trust,
                 Math.Min(_completed.GetValueOrDefault(candidate) / 6f, 1), (float)stamina);
-            double score = LeaderWeights[(int)Priority].Dot(metrics);
+            double score = LeaderWeights[(int)Priority].Dot(metrics) + 0.10 * (candidate.Attributes.Leadership - 0.5);
             if (candidate.Traits.Has(HumanTrait.NaturalLeader))
                 score += 0.12;
             if (candidate == Leader)
@@ -478,30 +474,11 @@ internal sealed class HumanVillage(Vector2I stockpile)
             Leader = null;
             LeaderScore = 0;
         }
-        bool leadingOthers = members.Length >= 2;
-        if (!leadingOthers || Leader == null)
-            _nextLeadershipPractice = null;
-        else
-        {
-            // Reviews can be frequent or sparse. Credit each completed interval once,
-            // including any served by the outgoing leader before this election.
-            while (now >= _nextLeadershipPractice && Leader.Skills[HumanSkill.Diplomacy] < 100)
-            {
-                Leader.Skills.Practice(HumanSkill.Diplomacy, Leader.Attributes);
-                _nextLeadershipPractice += Leader.Skills.LeadershipInterval;
-            }
-        }
         if (best != null && (Leader == null || (best != Leader && bestScore > LeaderScore + 0.08 && now - _electedAt >= 20)))
         {
             Leader = best;
             LeaderScore = bestScore;
             _electedAt = now;
-            _nextLeadershipPractice = null;
-        }
-        if (leadingOthers && Leader != null && _nextLeadershipPractice == null)
-        {
-            Leader.Skills.AssumeLeadership();
-            _nextLeadershipPractice = now + Leader.Skills.LeadershipInterval;
         }
     }
 
@@ -510,8 +487,8 @@ internal sealed class HumanVillage(Vector2I stockpile)
         bool tied = Mathf.IsEqualApprox(score, otherScore);
         if (!tied)
             return score > otherScore;
-        int skill = candidate.Skills[HumanSkill.Diplomacy].CompareTo(other.Skills[HumanSkill.Diplomacy]);
-        return skill != 0 ? skill > 0 : candidate.Id < other.Id;
+        int social = candidate.Attributes.Sociability.CompareTo(other.Attributes.Sociability);
+        return social != 0 ? social > 0 : candidate.Id < other.Id;
     }
 
     internal double WorkPreference(HumanWork task)

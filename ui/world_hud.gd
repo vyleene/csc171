@@ -113,7 +113,7 @@ func _ready() -> void:
 	for index in columns.size():
 		_population_table.set_column_title(index, columns[index])
 		_population_table.set_column_expand_ratio(index, 6 if index == 0 else 2)
-	$Traits/SkillRefresh.timeout.connect(_refresh_skills)
+	$Traits/VitalsRefresh.timeout.connect(_refresh_vitals)
 	$FamilyButton.icon = Art.icon(Icon.SPROUT)
 	$FamilyButton.pressed.connect(_toggle_family)
 	$Traits.family_requested.connect(_open_family)
@@ -348,7 +348,7 @@ func show_traits(person: Dictionary) -> void:
 		$Traits.display({})
 
 
-func _refresh_skills() -> void:
+func _refresh_vitals() -> void:
 	if _scene != null and $Traits.visible and not _scene.simulation_busy():
 		$Traits.refresh(_scene._humans)
 

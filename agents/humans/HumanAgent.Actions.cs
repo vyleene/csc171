@@ -132,7 +132,7 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.ShelterRest)
         {
-            Needs.Rest(Traits.RestRate(indoors: true) * delta);
+            Needs.Rest(0.32 * delta);
             if (Needs.Fatigue > HomeRested)
                 return null;
             StoreSurplusAtHome(state);
@@ -140,7 +140,7 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.Rest)
         {
-            double rate = Traits.RestRate(indoors: false);
+            const double rate = 0.22;
             Needs.Rest(rate * Math.Min(delta, Math.Max(0, plan.Duration - state.PhaseTime + delta)));
         }
         if (state.PhaseTime * state.WorkRate < plan.Duration)
@@ -173,12 +173,28 @@ internal sealed partial class HumanAgent
 
     private double WorkRate(Kind action, Vector2 location)
     {
-        double rate = Attributes.WorkRate(action) * Skills.WorkRate(action) * Traits.Productivity(action);
-        if (!Traits.Has(HumanTrait.TeamPlayer | HumanTrait.LoneWolf) || HumanSkills.WorkSkill(action) == null)
+        double rate = Attributes.WorkRate(action);
+        if (action is Kind.Rest or Kind.ShelterRest or Kind.Eat or Kind.Idle or Kind.Roam
+            or Kind.FollowGuardian or Kind.Flee or Kind.Fight or Kind.Hunt)
             return rate;
+
+        if (Traits.Has(HumanTrait.Genius) && action is Kind.CraftAxe or Kind.BuildStructure or Kind.BuildPasture)
+            rate *= 1.2;
+        if (Traits.Has(HumanTrait.Resourceful) && action is Kind.Gather or Kind.GatherWood or Kind.GatherStone)
+            rate *= 1.15;
+        if (Traits.Has(HumanTrait.Methodical) && action is Kind.CraftAxe or Kind.BuildStructure
+            or Kind.BuildPasture or Kind.Plant or Kind.PlantTree or Kind.TreatWounds)
+            rate *= 1.1;
+
+        return rate * CompanyFactor(location);
+    }
+
+    private double CompanyFactor(Vector2 location)
+    {
+        if (!Traits.Has(HumanTrait.TeamPlayer | HumanTrait.LoneWolf)) return 1;
         _world.FindNearby(location, 3, _neighbors, ordered: false);
         bool company = _neighbors.Count > 1 || (_neighbors.Count == 1 && _neighbors[0] != this);
-        return rate * (company == Traits.Has(HumanTrait.TeamPlayer) ? 1.2 : 0.9);
+        return company == Traits.Has(HumanTrait.TeamPlayer) ? 1.2 : 0.9;
     }
 
     private void BeginWork(ActionState state)
@@ -213,13 +229,7 @@ internal sealed partial class HumanAgent
             Memory.Observe(resource, site, false);
             if (string.IsNullOrEmpty(item))
                 return false;
-            bool bonus = _luck?.Next(5) == 0 && (resource switch
-            {
-                HumanResource.Food => Inventory.CanStoreFood(units + 1),
-                HumanResource.Wood => Inventory.HasWoodSpace(2),
-                _ => Inventory.Stone + 2 <= Inventory.StoneCapacity,
-            });
-            state.InventoryDelta = bonus ? units + 1 : units;
+            state.InventoryDelta = units;
             if (resource == HumanResource.Food)
                 Inventory.StoreFood(state.InventoryDelta);
             else if (resource == HumanResource.Wood)
@@ -233,19 +243,10 @@ internal sealed partial class HumanAgent
         }
         switch (plan.Kind)
         {
-            case Kind.Rest:
-                if (Traits.Has(HumanTrait.Scatterbrain))
-                {
-                    Memory.ForgetResources();
-                    _resume = null;
-                    _lastObserved = null;
-                }
-                return true;
             case Kind.Eat:
                 if (!Inventory.TakeMeal())
                     return false;
                 Needs.Eat(_world.Food);
-                if (Traits.Has(HumanTrait.Glutton)) Needs.Rest(0.08);
                 state.InventoryDelta = -1;
                 return true;
             case Kind.CraftAxe:
@@ -293,19 +294,9 @@ internal sealed partial class HumanAgent
                 return _world.Farms.Plant(plan.Target, plan.Group);
             case Kind.Water:
             case Kind.Weed:
-                if (!_world.Farms.Tend(plan.Target, plan.Group, plan.Kind))
-                    return false;
-                if (plan.Kind == Kind.Water && Traits.Has(HumanTrait.Rainmaker))
-                    foreach (var offset in Cardinal)
-                    {
-                        var neighbor = plan.Target + offset;
-                        if (_world.SiteOpen(neighbor, this))
-                            _world.Farms.Tend(neighbor, plan.Group, Kind.Water);
-                    }
-                return true;
+                return _world.Farms.Tend(plan.Target, plan.Group, plan.Kind);
             case Kind.Harvest:
-                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory, _world.Food,
-                    replantWeeded: Traits.Has(HumanTrait.SeedSaver));
+                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory, _world.Food);
                 return state.InventoryDelta > 0;
             case Kind.BuildPasture:
                 return _world.TryBuildPasture(plan.Target, plan.Group, this);
@@ -393,8 +384,6 @@ internal sealed partial class HumanAgent
         {
             Motion.Cancel();
             double cost = state.AttemptFatigue == 0 ? 0.10 : 0.03;
-            if (!tame)
-                cost *= Skills.HuntingEffort * (Traits.Has(HumanTrait.Tracker) ? 0.8 : 1);
             double fatigue = Math.Min(1 - Needs.Fatigue, cost / Stamina);
             state.AttemptFatigue += fatigue;
             Needs.Fatigue += fatigue;
@@ -486,7 +475,7 @@ internal sealed partial class HumanAgent
         if (status != Status.Success)
             Motion.Cancel();
         if (status == Status.Success)
-            Skills.Practice(plan.Kind, Attributes);
+            NetValue += HumanGenetics.NetValue(plan.Kind, state.InventoryDelta);
 
         Memory.Record(new(plan.Kind, status, state.Target, Memory.Now, state.Elapsed,
             state.Distance, state.InventoryDelta, state.AttemptFatigue));

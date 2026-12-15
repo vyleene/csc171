@@ -12,7 +12,7 @@ const ACTION_FRAME_SHIFT := 9
 const SIZE_MASK := 3 << 14
 const POSE_MASK := ((1 << ACTION_FRAME_SHIFT) - 1) | SIZE_MASK
 const BODY_SCALE := [1.0, 1.25, 0.8]
-const TRAVEL_RATE := [1.0, 1.4, 0.75]
+const TRAVEL_RATE := [1.0, 1.2, 0.85]
 
 var _sprites: Dictionary[int, HumanSprite] = {}
 var _art: Dictionary[int, HumanArt] = {}

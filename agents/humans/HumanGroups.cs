@@ -47,8 +47,6 @@ internal sealed class HumanGroups
             || _sites.GetValueOrDefault(second.Village.FoundingSite) != second.Village
             || !first.Motion.Search(avoidDanger: false).Within(6).Contains(second.Motion.Tile))
             return;
-        first.Skills.Practice(HumanSkill.Diplomacy, first.Attributes);
-        second.Skills.Practice(HumanSkill.Diplomacy, second.Attributes);
         _meetings.Add((first, second));
     }
 
@@ -117,12 +115,10 @@ internal sealed class HumanGroups
         var right = humans.Where(h => h.Village == b).ToArray();
         a.UpdatePriority(left, now);
         b.UpdatePriority(right, now);
-        if (a.Leader is not { } first || b.Leader is not { } second)
+        if (a.Leader == null || b.Leader is not { } second)
             return;
         HumanAgent[] residents = [.. left, .. right];
         var elected = ElectLeader(a, b, residents);
-        first.Skills.Practice(HumanSkill.Diplomacy, first.Attributes);
-        second.Skills.Practice(HumanSkill.Diplomacy, second.Attributes);
 
         // Keep the most developed hall regardless of which candidate wins.
         int HallRank(HumanVillage village) => village.TownHall?.Tier ?? -1;
@@ -147,7 +143,7 @@ internal sealed class HumanGroups
     private static HumanAgent ElectLeader(HumanVillage a, HumanVillage b, HumanAgent[] residents)
     {
         // The two incumbents each vote for themselves. Other adults and elders
-        // weigh personal trust, local ties, leadership performance and diplomacy.
+        // weigh personal trust, local ties, leadership performance and sociability.
         int margin = 0;
         foreach (var voter in residents)
         {
@@ -163,16 +159,16 @@ internal sealed class HumanGroups
         }
         if (margin != 0)
             return margin > 0 ? a.Leader : b.Leader;
-        int skill = a.Leader.Skills[HumanSkill.Diplomacy].CompareTo(b.Leader.Skills[HumanSkill.Diplomacy]);
-        if (skill != 0)
-            return skill > 0 ? a.Leader : b.Leader;
+        int social = a.Leader.Attributes.Sociability.CompareTo(b.Leader.Attributes.Sociability);
+        if (social != 0)
+            return social > 0 ? a.Leader : b.Leader;
         if (a.LeaderScore != b.LeaderScore)
             return a.LeaderScore > b.LeaderScore ? a.Leader : b.Leader;
         return a.Leader.Id < b.Leader.Id ? a.Leader : b.Leader;
 
         static double Support(HumanAgent voter, HumanVillage village) =>
             voter.AffinityWith(village.Leader) + (voter.Village == village ? 0.1 : 0)
-            + 0.5 * village.LeaderScore + 0.005 * village.Leader.Skills[HumanSkill.Diplomacy];
+            + 0.5 * village.LeaderScore + 0.005 * village.Leader.Attributes.Sociability;
     }
 
     private void PlanConstruction(HumanEnvironment world, HumanAgent[] humans)

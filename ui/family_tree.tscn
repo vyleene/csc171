@@ -50,7 +50,7 @@ offset_bottom = 50.0
 toggle_mode = true
 mouse_default_cursor_shape = 2
 text = "Show details"
-tooltip_text = "See scores, inherited traits and generation comparisons"
+tooltip_text = "See scores, genetic traits and generation comparisons"
 
 [node name="Close" type="Button" parent="."]
 layout_mode = 1

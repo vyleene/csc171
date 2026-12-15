@@ -33,20 +33,20 @@ func _initialize() -> void:
 	var humans := world.GetHumans()
 	var positions := hash(humans.GetRenderState().positions)
 	print(humans.FamilySummary(), " positions: ", positions)
-	# Baseline recorded before adding route workers, using the same seed and placements.
-	if positions != 1225369915:
+	# Serial genetics baseline (DOTNET_PROCESSOR_COUNT=1), same seed and placements.
+	if positions != 424584609:
 		push_error("Population positions differ from the serial baseline.")
 		quit(1)
 		return
-	# The first town hall opens at tick 5549 with 54 existing fields.
+	# The first roads appear in the batch ending at tick 6072.
 	# Time its four-step batch separately from the original 750-frame sample.
-	world.AdvanceSteps(1.0 / 60, 5548 - 750 * 4)
+	world.AdvanceSteps(1.0 / 60, 6068 - 750 * 4)
 	var hub_start := Time.get_ticks_usec()
 	world.AdvanceSteps(1.0 / 60, 4)
 	print("Town hall opening ms/batch: %.2f" % ((Time.get_ticks_usec() - hub_start) / 1000.0))
-	# The original per-field searches established these road and gate masks.
-	if hash(humans.GetPathRenderState()) != 296002845 or hash(humans.GetFarmRenderState()) != 2903663894:
-		push_error("Town hall roads or farm gates differ from the original layout.")
+	# Check both masks against the same serial run.
+	if hash(humans.GetPathRenderState()) != 840591885 or hash(humans.GetFarmRenderState()) != 175587504:
+		push_error("Town hall roads or farm gates differ from the serial layout.")
 		quit(1)
 		return
 	quit()

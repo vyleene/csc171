@@ -43,7 +43,9 @@ internal sealed partial class HumanAgent
         }
         if (patient == null) return;
         double urgency = 1 - patient.Needs.Health;
-        options.Add(new(Kind.TreatWounds, stand, (specialist ? 0.85 : 0.51) + 0.55 * urgency, 2)
+        double priority = (specialist ? 0.85 : 0.51) + 0.55 * urgency;
+        if (Traits.Has(HumanTrait.Compassionate)) priority *= 1.25;
+        options.Add(new(Kind.TreatWounds, stand, priority, 2)
         {
             Group = group, Recipient = patient, Work = HumanWork.Medicine,
         });
@@ -53,7 +55,7 @@ internal sealed partial class HumanAgent
     {
         if (!patient.CanReceiveCare(this) || !Motion.CanContact(Motion.Position, patient.Motion.Position, 1.5))
             return false;
-        patient.Needs.HP.Heal(10 + Attributes.Empathy / 10.0 + (Traits.Has(HumanTrait.Herbalist) ? 5 : 0));
+        patient.Needs.HP.Heal(10 + Attributes.Aptitude(HumanWork.Medicine) / 10.0);
         patient._nextTreatment = patient.Memory.Now + 30;
         return true;
     }

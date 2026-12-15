@@ -235,14 +235,6 @@ public sealed partial class WorldHumans : RefCounted
     public Batch InspectHuman(int index) =>
         (uint)index < _environment.Humans.Count ? Profile(_environment.Humans[index]) : new();
 
-    private static string Source(HumanAgent person, HumanTrait trait)
-    {
-        var record = person.Inheritance;
-        if (record == null) return "Fresh roll";
-        if (record.Rerolled.Has(trait)) return "Redraw";
-        return record.FatherTraits.Has(trait) ? "Father" : "Mother";
-    }
-
     private Batch Profile(HumanAgent closest)
     {
         if (closest == null || closest.Death != HumanDeath.None)
@@ -252,27 +244,30 @@ public sealed partial class WorldHumans : RefCounted
         {
             var info = new Batch
             {
-                ["icon"] = entry.Icon, ["rarity"] = entry.Rarity.ToString(),
-                ["effect"] = entry.Description() + VillageJobs.FitHint(entry.Trait),
-                ["source"] = closest.Traits.Has(entry.Trait) ? Source(closest, entry.Trait) : "",
-                ["chance"] = entry.Chance(closest.Attributes), ["opposite"] = entry.OppositeName,
+                ["icon"] = entry.Icon, ["category"] = entry.Category.ToString(),
+                ["effect"] = entry.Effect,
+                ["rule"] = entry.Rule, ["opposite"] = entry.OppositeName,
             };
             catalog[entry.Name] = info;
             if (closest.Traits.Has(entry.Trait)) traits[entry.Name] = info;
         }
         Batch origins = new(), changes = new();
-        for (int i = 0; i < Attributes.Length; i++)
+        foreach (var gene in HumanAttributes.Genes)
         {
-            var r = closest.Inheritance;
-            string parent = r == null ? "Fresh roll" : (r.FatherAttributes & (1 << i)) == 0 ? "Mother" : "Father";
-            if (r != null && (r.MutatedAttributes & (1 << i)) != 0)
+            int i = (int)gene;
+            string name = gene.ToString();
+            var record = closest.Inheritance;
+            if (record == null)
             {
-                var (name, read) = Attributes[i];
-                int previous = read(closest.Parents[(r.FatherAttributes >> i) & 1].Attributes);
-                changes[name] = new Batch { ["before"] = previous, ["step"] = (int)r.Steps[i] };
+                origins[name] = closest.Origin.ToString();
+                continue;
             }
-            origins[Attributes[i].Name] = r != null && (r.MutatedAttributes & (1 << i)) != 0
-                ? parent + " + mutation attempt" : parent;
+            int parent = (record.FatherAttributes >> i) & 1;
+            origins[name] = parent == 0 ? "Mother" : "Father";
+            int before = closest.Parents[parent].Attributes[gene];
+            int step = record.Steps?[i] ?? 0;
+            if (step != 0 || before != closest.Attributes[gene])
+                changes[name] = new Batch { ["before"] = before, ["step"] = step };
         }
         return new()
         {
@@ -284,26 +279,14 @@ public sealed partial class WorldHumans : RefCounted
             ["catalog"] = catalog,
             ["max_hp"] = closest.Needs.HP.Maximum,
             ["vitals"] = InspectVitals(closest.Id),
-            ["skills"] = InspectSkills(closest.Id),
             ["scores"] = Scores(closest.Attributes),
         };
     }
 
-    // The order matches the twelve independent draws in HumanGenetics.InheritAttributes.
-    private static readonly (string Name, Func<HumanAttributes, byte> Read)[] Attributes =
-    [
-        (nameof(HumanAttributes.Curiosity), a => a.Curiosity), (nameof(HumanAttributes.Endurance), a => a.Endurance),
-        (nameof(HumanAttributes.Strength), a => a.Strength), (nameof(HumanAttributes.Intelligence), a => a.Intelligence),
-        (nameof(HumanAttributes.Sociability), a => a.Sociability), (nameof(HumanAttributes.Generosity), a => a.Generosity),
-        (nameof(HumanAttributes.Courage), a => a.Courage), (nameof(HumanAttributes.Diligence), a => a.Diligence),
-        (nameof(HumanAttributes.Recall), a => a.Recall), (nameof(HumanAttributes.Vitality), a => a.Vitality),
-        (nameof(HumanAttributes.Dexterity), a => a.Dexterity), (nameof(HumanAttributes.Empathy), a => a.Empathy),
-    ];
-
     private static Batch Scores(HumanAttributes attributes)
     {
         Batch values = new();
-        foreach (var (name, read) in Attributes) values[name] = read(attributes);
+        foreach (var gene in HumanAttributes.Genes) values[gene.ToString()] = attributes[gene];
         return values;
     }
 
@@ -378,25 +361,19 @@ public sealed partial class WorldHumans : RefCounted
         {
             data["father_mask"] = (int)record.FatherAttributes;
             data["mutation_mask"] = (int)record.MutatedAttributes;
-            data["steps"] = record.Steps?.Select(step => (int)step).ToArray() ?? new int[12];
+            data["steps"] = record.Steps?.Select(step => (int)step).ToArray() ?? new int[HumanAttributes.Genes.Length];
         }
-        Godot.Collections.Array<string> absent = [];
-        Batch traits = new(), icons = new();
+        Batch traits = new(), icons = new(), categories = new();
         foreach (var entry in HumanTraits.Catalog)
             if (person.Traits.Has(entry.Trait))
             {
                 icons[entry.Name] = entry.Icon;
-                traits[entry.Name] = Source(person, entry.Trait);
+                categories[entry.Name] = entry.Category.ToString();
+                traits[entry.Name] = entry.Rule;
             }
-            else if (record != null && record.Rerolled.Has(entry.Trait)
-                && !person.Traits.Has(entry.Opposite)
-                && (entry.Opposite == HumanTrait.None || (ulong)entry.Trait < (ulong)entry.Opposite))
-            {
-                absent.Add(entry.Opposite == HumanTrait.None ? entry.Name : entry.Name + " / " + entry.OppositeName);
-            }
-        data["absent_redraws"] = absent;
         data["traits"] = traits;
         data["trait_icons"] = icons;
+        data["trait_categories"] = categories;
         return data;
     }
 
@@ -429,7 +406,13 @@ public sealed partial class WorldHumans : RefCounted
         foreach (var group in _environment.Humans.GroupBy(h => h.Generation).OrderBy(g => g.Key))
         {
             Batch means = new();
-            foreach (var (name, read) in Attributes) means[name] = group.Average(h => (double)read(h.Attributes));
+            double spread = 0;
+            foreach (var gene in HumanAttributes.Genes)
+            {
+                double mean = group.Average(h => (double)h.Attributes[gene]);
+                means[gene.ToString()] = mean;
+                spread += Math.Sqrt(group.Average(h => Math.Pow(h.Attributes[gene] - mean, 2)));
+            }
             var traits = HumanTraits.Catalog.Select(t => (t.Name, Count: group.Count(h => h.Traits.Has(t.Trait))))
                 .OrderByDescending(t => t.Count).First();
             result.Add(new()
@@ -438,6 +421,7 @@ public sealed partial class WorldHumans : RefCounted
                 ["alive"] = group.Count(h => h.Death == HumanDeath.None),
                 ["trait"] = traits.Count == 0 ? "-" : traits.Name, ["carriers"] = traits.Count,
                 ["index"] = group.Last().Id, ["means"] = means,
+                ["diversity"] = spread / HumanAttributes.Genes.Length,
             });
         }
         return result;
@@ -482,22 +466,13 @@ public sealed partial class WorldHumans : RefCounted
                 _ => "",
             },
             ["action"] = (human.Action ?? Kind.Idle).ToString(),
+            ["fitness"] = HumanGenetics.Fitness(human),
+            ["efficiency"] = HumanGenetics.Efficiency(human),
+            ["net_value"] = human.NetValue,
             ["hp"] = human.Needs.HP.Current,
             ["satiety"] = 1 - human.Needs.Hunger,
             ["energy"] = 1 - human.Needs.Fatigue,
-            ["second_chance_spent"] = human.SecondChanceSpent,
         };
-    }
-
-    public Batch InspectSkills(int index)
-    {
-        if ((uint)index >= _environment.Humans.Count || _environment.Humans[index].Death != HumanDeath.None)
-            return new();
-        var skills = _environment.Humans[index].Skills;
-        var scores = new Batch();
-        foreach (var skill in Enum.GetValues<HumanSkill>())
-            scores[skill.ToString()] = skills[skill];
-        return scores;
     }
 
     public Batch GetRenderState()
@@ -545,8 +520,8 @@ public sealed partial class WorldHumans : RefCounted
             }
             // Bits 0–8: art, clip and facing. Bits 9–13: action frame + 1.
             // Bits 14–15: body size. Bits 16–17: locomotion animation rate.
-            int size = human.Traits.Has(HumanTrait.BigGuy) ? 1 : human.Traits.Has(HumanTrait.Tiny) ? 2 : 0;
-            int speed = !human.Motion.IsMoving ? 0 : human.Traits.Has(HumanTrait.LightningFast) ? 1
+            int size = human.Traits.Has(HumanTrait.Strong) ? 1 : human.Traits.Has(HumanTrait.Weak) ? 2 : 0;
+            int speed = !human.Motion.IsMoving ? 0 : human.Traits.Has(HumanTrait.Swift) ? 1
                 : human.Traits.Has(HumanTrait.Sluggish) ? 2 : 0;
             _renderPoses[count] = HumanEntityProfile.ArtId(stage, human.Female)
                 | ((int)Clip(human, stage) << 3) | (facesLeft ? 256 : 0) | (actionFrame << 9)

@@ -11,6 +11,7 @@ namespace Kinfield.People;
 internal sealed class HumanFamilies(int seed)
 {
     private const int SelectionSalt = 0x50414952;
+    private const double FitterPairWinChance = 0.60;
 
     private readonly SimulationRandom _selection = new(seed ^ SelectionSalt);
 
@@ -83,15 +84,11 @@ internal sealed class HumanFamilies(int seed)
     // One less three-second check per hundred residents, down to one check.
     internal static int BirthCooldown(int residents) => 12 - 3 * Math.Min(3, residents / 100);
 
-    // Furthest restriction passed by any pair in this village check.
-
     private sealed class ReadyAdult
     {
         internal HumanAgent Person { get; }
         private readonly HumanAgent _child;
         private readonly bool _atLimit;
-        private double? _fitness;
-        internal double Fitness => _fitness ??= HumanGenetics.Fitness(Person.Needs);
         private double _bestCost = double.PositiveInfinity;
         private bool _available;
         private HumanAgent _partner;
@@ -124,7 +121,11 @@ internal sealed class HumanFamilies(int seed)
     }
 
     private readonly record struct Pair(HumanAgent Mother, HumanAgent Partner,
-        HumanVillage.Shelter Home, List<Vector2I> Tiles, double Fitness);
+        HumanVillage.Shelter Home, List<Vector2I> Tiles)
+    {
+        internal double Fitness => HumanGenetics.PairFitness(
+            HumanGenetics.Fitness(Mother), HumanGenetics.Fitness(Partner));
+    }
 
     // Visit planning needs the nearest compatible partner even during cooldown.
     // One ordered pass supplies both directions and the birth candidate set.
@@ -152,7 +153,6 @@ internal sealed class HumanFamilies(int seed)
 
         BirthSites sites = null;
         List<Pair> candidates = [];
-        double total = 0;
         // Resolve the mutable pedigree cache before splitting large family checks.
         // Keep pair selection, ties, birth sites and RNG on the simulation thread.
         int pairs = mothers.Count * partners.Count;
@@ -187,22 +187,31 @@ internal sealed class HumanFamilies(int seed)
 
             sites ??= new(world, village);
             if (!sites.TryFind(a, b, out var home, out var tiles)) continue;
-            double fitness = HumanGenetics.PairFitness(mother.Fitness, partner.Fitness);
-            total += fitness;
-            candidates.Add(new(a, b, home, tiles, fitness));
+            candidates.Add(new(a, b, home, tiles));
         }
         foreach (var adult in mothers) adult.PlanVisit(village);
         foreach (var adult in partners) adult.PlanVisit(village);
+        return SelectPair(candidates);
+    }
+
+    private Pair? SelectPair(List<Pair> candidates)
+    {
         if (candidates.Count == 0) return null;
         if (candidates.Count == 1) return candidates[0];
 
-        double roll = _selection.NextDouble() * total;
-        foreach (var pair in candidates)
+        // Draw uniformly without replacement by skipping the first index on the second draw.
+        int first = _selection.Next(candidates.Count);
+        int second = _selection.Next(candidates.Count - 1);
+        if (second >= first) second++;
+
+        // Only the two contestants need fitness scores. Rank matters, not the size of the gap.
+        double firstWinChance = candidates[first].Fitness.CompareTo(candidates[second].Fitness) switch
         {
-            roll -= pair.Fitness;
-            if (roll < 0) return pair;
-        }
-        return candidates[^1];
+            > 0 => FitterPairWinChance,
+            < 0 => 1 - FitterPairWinChance,
+            _ => 0.5,
+        };
+        return _selection.NextDouble() < firstWinChance ? candidates[first] : candidates[second];
     }
 
     // Scoped to one village check. A birth or a move can invalidate every entry.
@@ -277,7 +286,7 @@ internal sealed class HumanFamilies(int seed)
 
     private void GiveBirth(HumanEnvironment world, Pair pair, int members, HumanVillage group, double now)
     {
-        var (mother, partner, home, birthTiles, _) = pair;
+        var (mother, partner, home, birthTiles) = pair;
         int spare = group.Beds - members;
         if (!home.Complete || spare <= 0)
             return;
@@ -290,12 +299,10 @@ internal sealed class HumanFamilies(int seed)
             var record = new HumanGenetics.Inheritance();
             var attributes = HumanGenetics.InheritAttributes(profileSeed, mother.Attributes, partner.Attributes,
                 record);
-            var traits = HumanGenetics.InheritTraits(profileSeed, attributes, mother.Traits, partner.Traits,
-                record);
             int decisionSeed = _random.Next();
             bool female = _random.Next(2) == 0;
             _ = new HumanAgent(world, birthTiles[index], decisionSeed, 0, female, parents,
-                attributes: attributes, traits: traits, characteristicSeed: profileSeed) { Village = group, Inheritance = record };
+                attributes: attributes, characteristicSeed: profileSeed) { Village = group, Inheritance = record };
         }
         if (HomePriority(home, mother, partner, group) == 1
             && !group.Homes.Any(other => HomePriority(other, mother, partner, group) == 2))

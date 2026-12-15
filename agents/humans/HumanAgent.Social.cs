@@ -25,7 +25,6 @@ internal sealed partial class HumanAgent
     private readonly List<HumanAgent> _neighbors = [];
     private long _socialScan = 1;
     private double _nextScan;
-    private double _nextStory;
     private double _nextVisit;
     internal HumanExchange.Visit GuestVisit { get; set; }
 
@@ -44,7 +43,7 @@ internal sealed partial class HumanAgent
             return;
         if (Memory.Now < _nextVisit || !FreeToVisit) return;
 
-        _nextVisit = Memory.Now + 6;
+        _nextVisit = Memory.Now + (Traits.Has(HumanTrait.Outgoing) ? 4 : Traits.Has(HumanTrait.Reserved) ? 8 : 6);
         if (GuestVisit is { } visit)
         {
             var destination = visit.Destination.Stockpile;
@@ -202,7 +201,7 @@ internal sealed partial class HumanAgent
                 : dependent && unfed ? 0.80
                 : 0.75 * recipient.Needs.Hunger * (0.65 + 0.35 * (dependent ? 1 : affinity)) * Math.Min(1, 0.7 + 0.15 * surplus);
             if (!dependent)
-                score *= Attributes.Sharing * (Traits.Has(HumanTrait.Kindhearted) ? 1.3 : Traits.Has(HumanTrait.Greedy) ? 0.65 : 1);
+                score *= Attributes.Sharing * (Traits.Has(HumanTrait.Kindhearted) ? 1.3 : Traits.Has(HumanTrait.Selfish) ? 0.65 : 1);
             if (unfed && recipient.Needs.Hunger >= Urgent && Village is { UseLocalPantries: true }
                 && recipient.Village == Village)
             {
@@ -289,14 +288,5 @@ internal sealed partial class HumanAgent
         if (childhood)
             bond.ChildhoodGreetings++;
         GainAffinity(listener, bond, Attributes.GreetingGain * Traits.GreetingFactor(bond.Greetings == 1));
-        if (Traits.Has(HumanTrait.Mentor))
-            Skills.Teach(listener.Skills);
-        if (Traits.Has(HumanTrait.LivingMap))
-            Memory.ShareLocations(listener.Memory);
-        if (Traits.Has(HumanTrait.Storyteller) && listener.Memory.Now >= listener._nextStory)
-        {
-            listener.Needs.Rest(0.08);
-            listener._nextStory = listener.Memory.Now + 10;
-        }
     }
 }
