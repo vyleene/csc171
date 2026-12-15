@@ -43,7 +43,7 @@ internal sealed partial class HumanAgent
         int? characteristicSeed = null)
     {
         _world = world;
-        _random = new(seed);
+        _random = new SimulationRandom(seed);
         // Founders keep their original rolls. Newborn and placement profiles have separate streams.
         int profileSeed = characteristicSeed ?? seed;
         Attributes = attributes ?? HumanAttributes.Generate(profileSeed);
@@ -53,7 +53,7 @@ internal sealed partial class HumanAgent
             ? new(HumanInventory.BaseFood + 4, HumanInventory.BaseWood + 4, HumanInventory.BaseStone + 2)
             : new();
         if (Traits.Has(HumanTrait.Lucky))
-            _luck = new Random(seed ^ 0x4C55434B);
+            _luck = new SimulationRandom(seed ^ 0x4C55434B);
         int maximum = 100 + (Traits.Has(HumanTrait.BigGuy) ? 20 : Traits.Has(HumanTrait.Tiny) ? -15 : 0)
             - (Traits.Has(HumanTrait.Frail) ? 25 : 0);
         Needs = new(Attributes.HealingRate * (Traits.Has(HumanTrait.Regenerative) ? 2 : 1), maximum,

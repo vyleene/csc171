@@ -1,78 +1,67 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Godot;
+using Kinfield.Entities;
+using Kinfield.Regions;
+using Kinfield.Terrain;
 using Profile = Godot.Collections.Dictionary;
 
 namespace Kinfield.Chunks;
 
 public sealed partial class WorldChunks
 {
-    // Version the simulation rules along with the format. Each player action takes
-    // place after exactly Tick steps, including multiple actions while paused.
-    private const int SaveVersion = 12;
-
-    private readonly record struct Step(long Tick, double Delta);
-    private enum ActionKind { Place, SendSupplies }
-    private readonly record struct PlayerAction(long Tick, ActionKind Kind, int Species = 0, int X = 0, int Y = 0);
-    private sealed record Save(int Version, string Seed, int Size, long Ticks,
-        Step[] Steps, PlayerAction[] Actions, string LedgerHash, float X, float Y, float Zoom,
-        int Speed, bool Paused, int Following, int Year, int Founders, int Crates);
+    private const int SaveVersion = 13;
+    private const int HashSize = SHA256.HashSizeInBytes;
+    private sealed record Snapshot(TerrainKernel Terrain, VegetationKernel Vegetation,
+        WorldAnimals Animals, WorldHumans Humans, PopulationLedger Ledger, int SuppliesUsed, bool Started);
+    private sealed record Pending(byte[] Bytes, int Offset, string Seed, int Size, int Year);
 
     private string _seed;
-    private int _size;
-    private int _founders;
-    private long _tick;
-
-    private readonly List<Step> _steps = [];
-    private readonly List<PlayerAction> _actions = [];
-    private Save _pendingSave;
+    private bool _started;
+    private Pending _pendingSave;
     private volatile int _progress;
     private volatile bool _cancel;
-
-    private void ResetHistory(string seed, Vector2I size, int founders)
-    {
-        _seed = seed;
-        _size = size.X;
-        _founders = founders;
-        _tick = 0;
-
-        _steps.Clear();
-        _actions.Clear();
-        _suppliesUsed = 0;
-    }
 
     public bool SaveGame(string path, Vector2 camera, float zoom, int speed, bool paused, int following)
     {
         if (Population == null) return false;
         try
         {
-            var save = new Save(SaveVersion, _seed, _size, _tick,
-                [.. _steps], [.. _actions], Population.Digest, camera.X, camera.Y, zoom, speed, paused,
-                following, _humans.WorldYear(), _founders, Crates);
-
-            var data = JsonSerializer.SerializeToUtf8Bytes(save);
-            // Only replace the previous save after a complete, flushed write.
+            using var data = new MemoryStream();
+            data.Position = HashSize;
+            using var writer = new BinaryWriter(data);
+            writer.Write(SaveVersion);
+            writer.Write(_seed);
+            writer.Write(_terrain.Grid.Size.X);
+            writer.Write(_humans.WorldYear());
+            writer.Write(camera.X);
+            writer.Write(camera.Y);
+            writer.Write(zoom);
+            writer.Write(speed);
+            writer.Write(paused);
+            writer.Write(following);
+            var snapshot = new Snapshot(_terrain, _vegetation, _animals, _humans, Population, _suppliesUsed, _started);
+            new SnapshotCodec(null, writer, _terrain.Grid.Size.X, () => { }).Transfer(snapshot);
+            writer.Flush();
+            var bytes = data.GetBuffer().AsSpan(0, (int)data.Length);
+            SHA256.HashData(bytes[HashSize..], bytes[..HashSize]);
             using (var file = File.Create(path + ".tmp"))
             {
-                file.Write(SHA256.HashData(data));
-                file.Write(data);
+                file.Write(bytes);
                 file.Flush(true);
             }
             File.Move(path + ".tmp", path, true);
             return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error)
         {
-            GD.PushWarning(error.Message);
+            GD.PushWarning(error.ToString());
             return false;
         }
     }
 
-    // Read just the replay instructions on the title screen. World generation and
-    // simulation run later on the worker, once the player chooses Continue.
+    // Validate the file and show metadata now; decode the graph only on Continue.
     public Profile ReadSave(string path)
     {
         _pendingSave = null;
@@ -80,27 +69,32 @@ public sealed partial class WorldChunks
         try
         {
             byte[] bytes = File.ReadAllBytes(path);
-            const int header = SHA256.HashSizeInBytes;
-            if (bytes.Length <= header || !bytes.AsSpan(0, header).SequenceEqual(SHA256.HashData(bytes.AsSpan(header))))
+            if (bytes.Length <= HashSize || !bytes.AsSpan(0, HashSize).SequenceEqual(SHA256.HashData(bytes.AsSpan(HashSize))))
                 return new();
-            var save = JsonSerializer.Deserialize<Save>(bytes.AsSpan(header));
-            if (save is not { Version: SaveVersion, Size: 128 or 256 or 512, Speed: 1 or 2 or 4,
-                    Ticks: >= 0, Steps: not null, Actions: not null, Zoom: > 0 }
-                || save.Founders is not (8 or 22)
-                || string.IsNullOrWhiteSpace(save.Seed)
-                || (save.Ticks > 0 && (save.Steps.Length == 0 || save.Steps[0].Tick != 0)))
-                return new();
-            _pendingSave = save;
+            using var data = new MemoryStream(bytes) { Position = HashSize };
+            using var reader = new BinaryReader(data);
+            if (reader.ReadInt32() != SaveVersion) return new();
+            string seed = reader.ReadString();
+            int size = reader.ReadInt32(), year = reader.ReadInt32();
+            Vector2 camera = new(reader.ReadSingle(), reader.ReadSingle());
+            float zoom = reader.ReadSingle();
+            int speed = reader.ReadInt32();
+            bool paused = reader.ReadBoolean();
+            int following = reader.ReadInt32();
+            if (size is not (128 or 256 or 512) || speed is not (1 or 2 or 4) || year < 1
+                || !camera.IsFinite() || !float.IsFinite(zoom) || zoom <= 0 || string.IsNullOrWhiteSpace(seed)
+                || data.Position == data.Length) return new();
+            _pendingSave = new(bytes, (int)data.Position, seed, size, year);
             _progress = 0;
             _cancel = false;
             return new()
             {
-                ["seed"] = save.Seed, ["year"] = save.Year, ["size"] = save.Size,
-                ["camera"] = new Vector2(save.X, save.Y), ["zoom"] = save.Zoom,
-                ["speed"] = save.Speed, ["paused"] = save.Paused, ["following"] = save.Following,
+                ["seed"] = seed, ["year"] = year, ["size"] = size,
+                ["camera"] = camera, ["zoom"] = zoom, ["speed"] = speed,
+                ["paused"] = paused, ["following"] = following,
             };
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or ArgumentException)
         {
             GD.PushWarning(error.Message);
             return new();
@@ -114,33 +108,47 @@ public sealed partial class WorldChunks
     {
         var save = _pendingSave;
         if (save == null) return default;
-        var bounds = Generate(save.Seed, new(save.Size, save.Size), save.Founders);
-
-        int step = 0, actionIndex = 0;
-        // Use the regular entry points so another save retains the whole history.
-        while (!_cancel)
+        try
         {
-            while (actionIndex < save.Actions.Length && save.Actions[actionIndex].Tick == _tick)
+            using var data = new MemoryStream(save.Bytes) { Position = save.Offset };
+            using var reader = new BinaryReader(data);
+            void Checkpoint()
             {
-                var action = save.Actions[actionIndex++];
-                bool applied = action.Kind switch
-                {
-                    ActionKind.Place => TryPlaceEntity(action.Species, new(action.X, action.Y)),
-                    ActionKind.SendSupplies => SendSupplies() > 0,
-                    _ => false,
-                };
-                if (!applied) return default;
+                if (_cancel) throw new OperationCanceledException();
+                _progress = (int)(99 * data.Position / data.Length);
             }
-            if (_tick == save.Ticks)
-            {
-                if (actionIndex != save.Actions.Length || Crates != save.Crates || Population.Digest != save.LedgerHash) return default;
-                _progress = 100;
-                return bounds;
-            }
-            if (step + 1 < save.Steps.Length && save.Steps[step + 1].Tick == _tick) step++;
-            AdvanceSimulation(save.Steps[step].Delta);
-            if ((_tick & 127) == 0) _progress = (int)(100.0 * _tick / save.Ticks);
+            Checkpoint();
+            var snapshot = new SnapshotCodec(reader, null, save.Size, Checkpoint).Transfer<Snapshot>(null);
+            if (data.Position != data.Length || snapshot.Terrain.Grid.Size != Vector2I.One * save.Size
+                || snapshot.Humans.WorldYear() != save.Year || snapshot.Humans.Environment.Ledger != snapshot.Ledger)
+                return default;
+
+            // Only reconnect runtime services. Never seed populations or advance time here.
+            var tiles = new RegionTilePlanner(snapshot.Terrain, save.Seed, _profiles);
+            snapshot.Vegetation.ConfigurePalettes(_palettes, _profiles.Count);
+            snapshot.Animals.Bind();
+            snapshot.Humans.Bind(snapshot.Terrain, snapshot.Vegetation);
+            if (snapshot.Started)
+                snapshot.Vegetation.BindRegrowth(snapshot.Humans.RegrowthSiteOpen, snapshot.Animals.RestorePerch);
+            Checkpoint();
+            _seed = save.Seed;
+            _terrain = snapshot.Terrain;
+            _tiles = tiles;
+            _vegetation = snapshot.Vegetation;
+            _animals = snapshot.Animals;
+            _humans = snapshot.Humans;
+            Population = snapshot.Ledger;
+            _suppliesUsed = snapshot.SuppliesUsed;
+            _started = snapshot.Started;
+            _pendingSave = null;
+            _progress = 100;
+            return _terrain.Grid.Bounds;
         }
-        return default;
+        catch (OperationCanceledException) { return default; }
+        catch (Exception error)
+        {
+            GD.PushWarning(error.ToString());
+            return default;
+        }
     }
 }

@@ -108,12 +108,17 @@ internal sealed partial class VegetationKernel
 
     internal void EnableRegrowth(Func<Vector2I, HumanAgent, bool> siteAvailable, Action<Vector2I> restorePerch)
     {
-        _siteAvailable = siteAvailable;
-        _restorePerch = restorePerch;
+        BindRegrowth(siteAvailable, restorePerch);
         // Only loose wood replenishes without planting.
         foreach (int index in _harvested)
             if ((_placements[index] & Wood) != 0)
                 Schedule(index, FallenWoodDelay);
+    }
+
+    internal void BindRegrowth(Func<Vector2I, HumanAgent, bool> siteAvailable, Action<Vector2I> restorePerch)
+    {
+        _siteAvailable = siteAvailable;
+        _restorePerch = restorePerch;
     }
 
     private void Schedule(int index, double delay)

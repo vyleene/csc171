@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Godot;
 using Kinfield.People;
 using Kinfield.Regions;
@@ -15,24 +14,23 @@ namespace Kinfield.Entities;
 
 public sealed partial class WorldHumans : RefCounted
 {
-    private readonly Batch _art = HumanEntityProfile.BuildArt();
-    private readonly ConditionalWeakTable<GroundAnimalBehavior, WildlifeIdentity> _wildlifeIds = new();
+    [NonSerialized] private readonly Batch _art = HumanEntityProfile.BuildArt();
     private readonly Dictionary<int, GroundAnimalBehavior> _predators = [];
     private readonly List<HumanSighting> _threats = [];
     private readonly Dictionary<Vector2I, List<int>> _threatBuckets = [];
-    private readonly Stack<List<int>> _unusedThreatBuckets = [];
+    [NonSerialized] private readonly Stack<List<int>> _unusedThreatBuckets = [];
     private readonly List<int> _nearbyThreats = [];
     private readonly List<HumanPrey> _prey = [];
     private readonly Dictionary<int, AnimalMember<GroundAnimalBehavior>> _preyById = [];
     private int _nextWildlifeId;
     private readonly HumanEnvironment _environment = null!;
     private readonly WorldAnimals _animals = null!;
-    private readonly Random _placementRandom;
-    private float[] _renderHealth = [];
-    private int[] _renderIds = [];
-    private Vector2[] _renderPositions = [];
-    private int[] _renderPoses = [];
-    private int _renderCount = -1;
+    private readonly SimulationRandom _placementRandom;
+    [NonSerialized] private float[] _renderHealth = [];
+    [NonSerialized] private int[] _renderIds = [];
+    [NonSerialized] private Vector2[] _renderPositions = [];
+    [NonSerialized] private int[] _renderPoses = [];
+    [NonSerialized] private int _renderCount = -1;
 
     public double SimulationSeconds() => _environment.Time;
     public int WorldYear() => 1 + (int)(_environment.Time / HumanLife.SecondsPerYear);
@@ -68,6 +66,8 @@ public sealed partial class WorldHumans : RefCounted
         return -1;
     }
 
+    internal WorldHumans() { }
+
     internal WorldHumans(string seed, TerrainKernel terrain, WorldAnimals animals, VegetationKernel vegetation,
         PopulationLedger ledger, int founderCount)
     {
@@ -78,41 +78,52 @@ public sealed partial class WorldHumans : RefCounted
         {
             Ledger = ledger,
             Routes = new(terrain.Grid),
-            // Until a group has a stockpile, leave founders free to meet and forage.
-            CanGatherMaterials = human => human.Village != null,
-            CanPlantTree = tile => vegetation.IsStump(tile) && RegrowthSiteOpen(tile, null),
-            PlantTree = vegetation.PlantTree,
-            HasResource = (kind, tile) => kind switch
-            {
-                HumanResource.Food => animals.Ground.HasForage(tile),
-                HumanResource.Tree => vegetation.HasMaterial(kind, tile) && !animals.Flying.IsOccupied(tile),
-                _ => vegetation.HasMaterial(kind, tile),
-            },
-            TakeResource = (kind, tile) => kind switch
-            {
-                HumanResource.Food => animals.Ground.TryTakeForage(tile) ? "food_forage_berries" : null,
-                HumanResource.Tree => HarvestTree(tile),
-                _ => vegetation.TakeMaterial(kind, tile),
-            },
-            StockpileSiteOpen = VillageSiteOpen,
-            BuildingSiteOpen = VillageSiteOpen,
-            FarmSiteOpen = tile => IsInland(tile) && VillageSiteOpen(tile),
-            PastureSiteOpen = tile => IsInland(tile) && vegetation.IsClearVillageSite(tile, allowForage: true)
-                && !animals.Ground.IsOccupied(tile),
-            FarmElevation = FarmLevel,
-            BirthSiteOpen = tile => !animals.Ground.IsOccupied(tile),
-            Threats = _ => _threats,
-            CollectThreats = FindThreats,
-            RepelPredator = RepelPredator,
-            Prey = _ => _prey,
-            ResolvePrey = id => LivePrey(id) is { } prey ? Sighting(id, prey) : null,
-            StrikePrey = StrikePrey,
-            AdoptPrey = Adopt,
         };
-        vegetation.TravelChanged += _environment.Routes.Invalidate;
-        animals.Ground.Humans = _environment;
+        Bind(terrain, vegetation);
         UpdateWildlife();
         SeedFounders(terrain, vegetation, new Random(humanSeed), founderCount);
+    }
+
+    internal void Bind(TerrainKernel terrain, VegetationKernel vegetation)
+    {
+        var animals = _animals;
+        _environment.Walkable = animals.IsWalkable;
+        // Until a group has a stockpile, leave founders free to meet and forage.
+        _environment.CanGatherMaterials = human => human.Village != null;
+        _environment.CanPlantTree = tile => vegetation.IsStump(tile) && RegrowthSiteOpen(tile, null);
+        _environment.PlantTree = vegetation.PlantTree;
+        _environment.HasResource = (kind, tile) => kind switch
+        {
+            HumanResource.Food => animals.Ground.HasForage(tile),
+            HumanResource.Tree => vegetation.HasMaterial(kind, tile) && !animals.Flying.IsOccupied(tile),
+            _ => vegetation.HasMaterial(kind, tile),
+        };
+        _environment.TakeResource = (kind, tile) => kind switch
+        {
+            HumanResource.Food => animals.Ground.TryTakeForage(tile) ? "food_forage_berries" : null,
+            HumanResource.Tree => HarvestTree(tile),
+            _ => vegetation.TakeMaterial(kind, tile),
+        };
+        _environment.StockpileSiteOpen = VillageSiteOpen;
+        _environment.BuildingSiteOpen = VillageSiteOpen;
+        _environment.FarmSiteOpen = tile => IsInland(tile) && VillageSiteOpen(tile);
+        _environment.PastureSiteOpen = tile => IsInland(tile) && vegetation.IsClearVillageSite(tile, allowForage: true)
+            && !animals.Ground.IsOccupied(tile);
+        _environment.FarmElevation = FarmLevel;
+        _environment.BirthSiteOpen = tile => !animals.Ground.IsOccupied(tile);
+        _environment.Threats = _ => _threats;
+        _environment.CollectThreats = FindThreats;
+        _environment.RepelPredator = RepelPredator;
+        _environment.Prey = _ => _prey;
+        _environment.ResolvePrey = id => LivePrey(id) is { } prey ? Sighting(id, prey) : null;
+        _environment.StrikePrey = StrikePrey;
+        _environment.AdoptPrey = Adopt;
+        vegetation.TravelChanged += _environment.Routes.Invalidate;
+        animals.Ground.Humans = _environment;
+        foreach (var human in _environment.Humans)
+            human.Motion.Bind(_environment, human);
+        foreach (var pasture in _environment.Pastures)
+            pasture.Navigation.Bind(pasture.Bounds.HasPoint, pasture.Bounds.HasPoint);
 
         bool VillageSiteOpen(Vector2I tile) => animals.IsWalkable(tile) && vegetation.IsClearVillageSite(tile)
             && !animals.Ground.IsOccupied(tile);
@@ -671,7 +682,8 @@ public sealed partial class WorldHumans : RefCounted
             int food = _environment.Food.Meat(animal.Species);
             if (!threat && food == 0)
                 continue;
-            int id = _wildlifeIds.GetValue(animal, _ => new WildlifeIdentity(++_nextWildlifeId)).Id;
+            if (animal.WildlifeId == 0) animal.WildlifeId = ++_nextWildlifeId;
+            int id = animal.WildlifeId;
             var position = WorldPosition(animal);
             if (threat)
             {
@@ -762,5 +774,4 @@ public sealed partial class WorldHumans : RefCounted
     private static Vector2 WorldPosition(GroundAnimalBehavior animal) =>
         animal.Position + HumanMotion.Anchor(Vector2I.Zero);
 
-    private sealed record WildlifeIdentity(int Id);
 }

@@ -19,6 +19,8 @@ internal sealed class FlyingAnimalMotion(Vector2I start, IReadOnlyList<Vector2I>
     private double _legDuration;
     private bool _landing;
 
+    internal void Bind(Func<Vector2I, bool> occupied) => perchOccupied = occupied;
+
     internal Vector2 Position { get; private set; } = start;
     internal Vector2I Destination { get; private set; } = start;
     internal bool Airborne { get; private set; }

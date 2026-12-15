@@ -30,10 +30,10 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     private readonly HashSet<Vector2I> _roamTargets = [];
     private readonly Dictionary<Vector2I, List<HumanAgent>> _neighborhoods = [];
     private readonly HumanGroups _groups = new();
-    private HumanReachability _decisionSearch;
+    [NonSerialized] private HumanReachability _decisionSearch;
     internal HumanRouteGrid Routes { get; init; }
     private HumanReachability _gridOwner;
-    private readonly RouteJob[] _jobs = new RouteJob[Math.Min(8, System.Environment.ProcessorCount)];
+    [NonSerialized] private RouteJob[] _jobs;
     private RouteJob _prepared;
     private double _time;
 
@@ -54,34 +54,34 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal IReadOnlyList<HumanAgent> Living => _living;
     internal HumanFamilies Families { get; } = new(seed);
 
-    internal Func<Vector2I, bool> CanPlantTree { get; init; } = _ => false;
-    internal Func<Vector2I, HumanAgent, bool> PlantTree { get; init; } = (_, _) => false;
+    internal Func<Vector2I, bool> CanPlantTree { get; set; } = _ => false;
+    internal Func<Vector2I, HumanAgent, bool> PlantTree { get; set; } = (_, _) => false;
 
     internal HumanCharacteristicSeeds CharacteristicSeeds { get; } = new(seed);
     internal HumanNames Names { get; } = new();
     internal PopulationLedger Ledger { get; init; }
     internal double Time => _time;
-    internal Func<Vector2I, bool> Walkable { get; } = walkable;
-    internal Func<HumanResource, Vector2I, bool> HasResource { get; init; } = (_, _) => false;
-    internal Func<HumanAgent, bool> CanGatherMaterials { get; init; } = _ => true;
+    internal Func<Vector2I, bool> Walkable { get; set; } = walkable;
+    internal Func<HumanResource, Vector2I, bool> HasResource { get; set; } = (_, _) => false;
+    internal Func<HumanAgent, bool> CanGatherMaterials { get; set; } = _ => true;
     internal HumanFood Food { get; } = HumanFood.Current;
 
     internal bool NearVillage(Vector2I tile) => _groups.NearVillage(tile);
     // A successful take returns a nonempty marker for one resource site.
-    internal Func<HumanResource, Vector2I, string> TakeResource { get; init; } = (_, _) => null;
-    internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; init; } = _ => [];
-    internal Func<int, Vector2, int, bool> RepelPredator { get; init; }
-    internal Action<Vector2, List<HumanSighting>> CollectThreats { get; init; }
-    internal Func<Vector2, IEnumerable<HumanPrey>> Prey { get; init; } = _ => [];
-    internal Func<int, HumanPrey?> ResolvePrey { get; init; } = _ => null;
-    internal Func<int, Vector2, int, HuntResult> StrikePrey { get; init; } = (_, _, _) => HuntResult.Miss;
-    internal Func<int, LivestockPasture, bool> AdoptPrey { get; init; }
-    internal Func<Vector2I, bool> PastureSiteOpen { get; init; }
-    internal Func<Vector2I, bool> BirthSiteOpen { get; init; } = _ => true;
-    internal Func<Vector2I, bool> StockpileSiteOpen { get; init; }
-    internal Func<Vector2I, bool> BuildingSiteOpen { get; init; }
-    internal Func<Vector2I, bool> FarmSiteOpen { get; init; }
-    internal Func<Vector2I, int> FarmElevation { get; init; } = _ => 0;
+    internal Func<HumanResource, Vector2I, string> TakeResource { get; set; } = (_, _) => null;
+    internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; set; } = _ => [];
+    internal Func<int, Vector2, int, bool> RepelPredator { get; set; }
+    internal Action<Vector2, List<HumanSighting>> CollectThreats { get; set; }
+    internal Func<Vector2, IEnumerable<HumanPrey>> Prey { get; set; } = _ => [];
+    internal Func<int, HumanPrey?> ResolvePrey { get; set; } = _ => null;
+    internal Func<int, Vector2, int, HuntResult> StrikePrey { get; set; } = (_, _, _) => HuntResult.Miss;
+    internal Func<int, LivestockPasture, bool> AdoptPrey { get; set; }
+    internal Func<Vector2I, bool> PastureSiteOpen { get; set; }
+    internal Func<Vector2I, bool> BirthSiteOpen { get; set; } = _ => true;
+    internal Func<Vector2I, bool> StockpileSiteOpen { get; set; }
+    internal Func<Vector2I, bool> BuildingSiteOpen { get; set; }
+    internal Func<Vector2I, bool> FarmSiteOpen { get; set; }
+    internal Func<Vector2I, int> FarmElevation { get; set; } = _ => 0;
     internal HumanFarms Farms { get; } = new();
     internal IEnumerable<HumanVillage> Villages => _groups.Villages;
     internal VillageLayout Layout => _groups.Layout;
@@ -185,6 +185,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
             return;
         _time += delta;
         Farms.Advance(_time);
+        _jobs ??= new RouteJob[Math.Min(8, System.Environment.ProcessorCount)];
         if (Routes != null && _living.Count >= 128 && _jobs.Length > 1)
             AdvanceBatches(delta);
         else

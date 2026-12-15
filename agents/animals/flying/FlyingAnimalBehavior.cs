@@ -30,6 +30,8 @@ internal sealed class FlyingAnimalBehavior
         _machine = new(this, new PerchedState(Action.Idle, Draw(Settings.InitialPauseMin, Settings.InitialPauseMax)));
     }
 
+    internal void Bind(FlyingAnimalPopulation birds) => _flight.Bind(birds.IsOccupied);
+
     internal EntityProfile Profile { get; }
     internal IReadOnlyList<Vector2I> Perches { get; }
     internal AnimalLife Life { get; }

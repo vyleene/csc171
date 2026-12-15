@@ -74,9 +74,13 @@ public sealed partial class GroundAnimalBehavior
         _random = random;
         double decisionOffset = random.NextDouble();
         _decisionRemaining = decisionOffset * Rates.DecisionSeconds;
-        _routeRandom = new((int)(decisionOffset * int.MaxValue));
+        _routeRandom = new SimulationRandom((int)(decisionOffset * int.MaxValue));
         _machine = new(this, WaitingState.Instance);
     }
+
+    internal int WildlifeId { get; set; }
+
+    internal void BindNavigation() => _terrain?.BindExclusion(_navigation, NearVillage);
 
     internal EntityProfile Profile { get; }
     private EntityRates Rates => Profile.Rates;

@@ -14,9 +14,22 @@ public sealed partial class WorldAnimals : RefCounted
 {
     private readonly TerrainKernel _terrain;
     private readonly VegetationKernel _vegetation;
-    private readonly AnimalRenderState _renderState = new();
+    [NonSerialized] private readonly AnimalRenderState _renderState = new();
     private readonly Dictionary<Habitat, GroundAnimalNavigation> _navigation = [];
     private readonly Dictionary<(AnimalSpecies, Vector2I), List<Vector2I>> _birdPerches = [];
+
+    internal WorldAnimals() { }
+
+    internal void Bind()
+    {
+        Ground.Bind(_vegetation.HasForage, _vegetation.TryTakeForage);
+        foreach (var (habitats, navigation) in _navigation)
+            navigation.Bind(IsWalkable, cell => (habitats & (Habitat)(1 << _terrain.RegionTypeAt(cell))) != 0);
+        foreach (var member in Ground.Members)
+            member.Agent.BindNavigation();
+        foreach (var member in Flying.Members)
+            member.Agent.Bind(Flying);
+    }
 
     internal WorldAnimals(string seed, TerrainKernel terrain, VegetationKernel vegetation, PopulationLedger ledger)
     {

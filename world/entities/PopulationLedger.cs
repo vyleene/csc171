@@ -64,7 +64,7 @@ internal sealed class PopulationLedger
         return result;
     }
 
-    // Chain events in replay order without retaining every animal and villager
+    // Chain events in chronological order without retaining every animal and villager
     // that ever lived. Length-prefixed strings keep the encoding unambiguous.
     private void Record(Event entry)
     {

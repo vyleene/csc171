@@ -23,7 +23,16 @@ public sealed class GroundAnimalNavigation(
         (new(-1, -1), Left | Up), (new(1, -1), Right | Up),
         (new(-1, 1), Left | Down), (new(1, 1), Right | Down),
     ];
-    private SearchScratch? _scratch;
+    [NonSerialized] private SearchScratch? _scratch;
+
+    internal void Bind(Func<Vector2I, bool> walkable, Func<Vector2I, bool> preferred)
+    {
+        isWalkable = walkable;
+        isPreferredHabitat = preferred;
+    }
+
+    internal void BindExclusion(GroundAnimalNavigation filtered, Func<Vector2I, bool> excluded) =>
+        filtered.Bind(tile => isWalkable(tile) && !excluded(tile), isPreferredHabitat);
 
     // Share terrain rules without changing the navigator used by other species.
     internal GroundAnimalNavigation Excluding(Func<Vector2I, bool> excluded) =>

@@ -15,6 +15,6 @@ internal sealed class HumanCharacteristicSeeds(int humanSeed)
     private static Random Stream(int seed, string origin)
     {
         string key = FormattableString.Invariant($"{Version}:human-characteristics:{origin}:{seed}");
-        return new Random(unchecked((int)TerrainMath.TextSeed(key)));
+        return new SimulationRandom(unchecked((int)TerrainMath.TextSeed(key)));
     }
 }

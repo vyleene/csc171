@@ -1,7 +1,7 @@
 extends SceneTree
 
 # After dotnet build: godot --headless --script tests/perf.gd -- [save path]
-# Replay read-only; RestoreGame verifies the original population checksum.
+# Read-only snapshot load and simulation benchmark.
 const World = preload("res://world/chunks/WorldChunks.cs")
 const Catalog = preload("res://world/regions/region_catalog.gd")
 
@@ -16,11 +16,11 @@ func _initialize() -> void:
 		push_error("Cannot read save: " + path)
 		quit(1)
 		return
-	print("Replaying seed %s to year %d" % [save.seed, save.year])
+	print("Loading seed %s at year %d" % [save.seed, save.year])
 	var start := Time.get_ticks_msec()
 	var thread := Thread.new()
 	if thread.start(world.RestoreGame) != OK:
-		push_error("Could not start replay")
+		push_error("Could not start restore")
 		quit(1)
 		return
 	var milestone := 5
@@ -30,12 +30,12 @@ func _initialize() -> void:
 			milestone += 5
 		OS.delay_msec(100)
 	var bounds: Rect2i = thread.wait_to_finish()
-	# A failed action leaves a usable simulation prefix, not a valid restore.
-	# Report that prefix separately and still fail the test after timing it.
 	if not bounds.has_area():
-		push_error("Replay failed at %d%%. Timing partial state only." % world.RestoreProgress())
+		push_error("Restore failed at %d%%." % world.RestoreProgress())
+		quit(1)
+		return
 	var humans := world.GetHumans()
-	print("Replay ms: ", Time.get_ticks_msec() - start, " year: ", humans.WorldYear(),
+	print("Restore ms: ", Time.get_ticks_msec() - start, " year: ", humans.WorldYear(),
 			" ", humans.FamilySummary())
 	var total := 0
 	for batch in 5:
@@ -46,4 +46,4 @@ func _initialize() -> void:
 		total += elapsed
 		print("us/tick ", elapsed / 1200.0)
 	print("Mean ms/tick: ", total / 6000000.0)
-	quit(0 if bounds.has_area() else 1)
+	quit(0)

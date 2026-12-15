@@ -13,7 +13,7 @@ internal sealed partial class VegetationKernel
     private enum PropKind { Grass, Forage, Wood, Decor, Tree, Brush, Stone, Ore }
     private const int SharedPalette = 0;
     private readonly record struct VisualProp(Vector2 Height, int Weight, int Frames, bool Animated);
-    private VisualProp[,][] _visuals = new VisualProp[0, 0][];
+    [NonSerialized] private VisualProp[,][] _visuals = new VisualProp[0, 0][];
 
     internal void ConfigurePalettes(Godot.Collections.Array<Godot.Collections.Dictionary> palettes, int regionCount)
     {

@@ -12,11 +12,11 @@ internal sealed class HumanFamilies(int seed)
 {
     private const int SelectionSalt = 0x50414952;
 
-    private readonly Random _selection = new(seed ^ SelectionSalt);
+    private readonly SimulationRandom _selection = new(seed ^ SelectionSalt);
 
     private const double FamilyRadiusSquared = 16;
     internal const int MaxBirthSize = 3;
-    private readonly Random _random = new(seed);
+    private readonly SimulationRandom _random = new(seed);
     private readonly Dictionary<HumanAgent, Pedigree> _pedigrees = [];
     private bool[] _compatible = [];
     private double _nextCheck;

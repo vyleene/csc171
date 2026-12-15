@@ -21,9 +21,9 @@ func _run() -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 	if passed:
-		print("Threaded simulation and replay checks passed.")
+		print("Threaded simulation and snapshot checks passed.")
 	else:
-		push_error("Threaded simulation diverged from the expected frame or replay.")
+		push_error("Threaded simulation diverged from the expected frame or snapshot.")
 	quit(0 if passed else 1)
 
 
@@ -65,7 +65,7 @@ func _check_simulation(scene: WorldScene, path: String) -> bool:
 	var chunks := _chunk_digest(world, bounds)
 	if not world.SaveGame(path, Vector2.ZERO, 1.0, 1, true, -1) or world.ReadSave(path).is_empty():
 		return false
-	# Restore uses the serial tick loop, not the scene's worker batches.
+	# Restoring must reproduce the last completed worker batch.
 	if world.RestoreGame() != bounds:
 		return false
 	return world.GetHumans().GetRenderState().positions == humans.positions \

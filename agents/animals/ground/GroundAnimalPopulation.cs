@@ -18,10 +18,10 @@ internal sealed class GroundAnimalPopulation
     internal readonly record struct SpawnType(AnimalSpecies Species, GroundAnimalNavigation Navigation);
     internal sealed record HabitatMap(GroundAnimalNavigation Navigation, IReadOnlyList<Vector2I> Tiles);
 
-    private readonly Random _random;
+    private readonly SimulationRandom _random;
     private readonly PopulationLedger? _ledger;
-    private readonly Func<Vector2I, bool> _hasForage;
-    private readonly Func<Vector2I, bool> _takeForage;
+    private Func<Vector2I, bool> _hasForage;
+    private Func<Vector2I, bool> _takeForage;
     private readonly List<AnimalMember<GroundAnimalBehavior>> _members = [];
     private readonly List<Egg> _eggs = [];
     private readonly List<GroundAnimalBehavior> _wildlife = [];
@@ -30,9 +30,9 @@ internal sealed class GroundAnimalPopulation
     private readonly Dictionary<AnimalSpecies, int> _capacities = [];
     private readonly Dictionary<AnimalSpecies, int> _residents = [];
     private readonly Dictionary<AnimalSpecies, int> _pending = [];
-    private readonly Func<AnimalSpecies, bool> _canHunt;
+    private Func<AnimalSpecies, bool> _canHunt;
     private readonly Dictionary<Vector2I, int> _forageTargets = [];
-    private readonly Func<Vector2I, int> _foragePenalty;
+    private Func<Vector2I, int> _foragePenalty;
     private double _elapsed;
 
     internal GroundAnimalPopulation(string seed,
@@ -40,6 +40,12 @@ internal sealed class GroundAnimalPopulation
     {
         _random = new(unchecked((int)TerrainMath.TextSeed("farm-animals:" + seed)));
         _ledger = ledger;
+        Bind(hasForage, takeForage);
+    }
+
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_hasForage), nameof(_takeForage), nameof(_canHunt), nameof(_foragePenalty))]
+    internal void Bind(Func<Vector2I, double, bool> hasForage, Func<Vector2I, double, bool> takeForage)
+    {
         _hasForage = tile => hasForage(tile, _elapsed);
         _takeForage = tile => takeForage(tile, _elapsed);
         _canHunt = HasHuntableStock;
@@ -380,7 +386,7 @@ internal sealed class GroundAnimalPopulation
         LivestockPasture? pasture = null)
     {
         var profile = EntityProfiles.Get(species);
-        var random = new Random(_random.Next());
+        var random = new SimulationRandom(_random.Next());
         double age = staggerAges ? profile.Life.MaturitySeconds + random.NextDouble() * profile.Life.LifespanSeconds * 0.40 : 0;
         var animal = new GroundAnimalBehavior(profile, tile, navigation, random, age);
         if (staggerAges)

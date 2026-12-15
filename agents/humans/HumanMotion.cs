@@ -11,7 +11,7 @@ internal sealed class HumanMotion
 {
     private readonly GroundAnimalNavigation _terrain;
     private readonly GroundAnimalNavigation _safeTerrain;
-    private readonly Action<Vector2I, Vector2I> _onStepChanged;
+    private Action<Vector2I, Vector2I> _onStepChanged;
     private readonly Random _routeRandom;
     private readonly HumanRouteGrid _grid;
     private IReadOnlyList<Vector2> _danger = [];
@@ -31,7 +31,14 @@ internal sealed class HumanMotion
         _safeTerrain = new(cell => walkable(cell) && (!HasAvoidance || IsSafe(cell)), _ => true);
         _routeTerrain = _terrain;
         _onStepChanged = onStepChanged;
-        _routeRandom = routeSeed is { } seed ? new Random(seed) : null;
+        _routeRandom = routeSeed is { } seed ? new SimulationRandom(seed) : null;
+    }
+
+    internal void Bind(HumanEnvironment world, HumanAgent human)
+    {
+        _terrain.Bind(world.Walkable, _ => true);
+        _safeTerrain.Bind(cell => world.Walkable(cell) && (!HasAvoidance || IsSafe(cell)), _ => true);
+        _onStepChanged = (tile, target) => world.Move(human, tile, target);
     }
 
     internal Vector2 Position { get; private set; }

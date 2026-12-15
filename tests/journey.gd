@@ -14,9 +14,9 @@ func _initialize() -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 	if passed:
-		print("Journey and replay checks passed.")
+		print("Journey and snapshot checks passed.")
 	else:
-		push_error("Starting party, crate delivery or save replay failed.")
+		push_error("Starting party, crate delivery or save snapshot failed.")
 	quit(0 if passed else 1)
 
 

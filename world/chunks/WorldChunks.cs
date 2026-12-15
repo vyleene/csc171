@@ -49,7 +49,10 @@ public sealed partial class WorldChunks : RefCounted
         _animals = animals;
         _humans = humans;
         Population = population;
-        ResetHistory(seed, size, founders);
+        _pendingSave = null;
+        _seed = seed;
+        _suppliesUsed = 0;
+        _started = false;
         return terrain.Grid.Bounds;
     }
 
@@ -61,7 +64,7 @@ public sealed partial class WorldChunks : RefCounted
     public int GetPopulationRevision() => Population?.Revision ?? 0;
 
     // One worker owns the entire batch. Keep fixed steps and agent order intact
-    // so claims, random draws and population events match save replay.
+    // so claims, random draws and population events stay consistent.
     public void AdvanceSteps(double delta, int steps)
     {
         for (int step = 0; step < steps; step++)
@@ -70,11 +73,11 @@ public sealed partial class WorldChunks : RefCounted
 
     public void AdvanceSimulation(double delta)
     {
-        if (_tick == 0)
+        if (!_started)
+        {
             _vegetation.EnableRegrowth(_humans.RegrowthSiteOpen, _animals.RestorePerch);
-        if (_steps.Count == 0 || _steps[^1].Delta != delta)
-            _steps.Add(new(_tick, delta));
-        _tick++;
+            _started = true;
+        }
         _vegetation.AdvanceTreeFalls(delta);
         _humans.Advance(delta);
         _animals.Advance(delta);
@@ -163,12 +166,9 @@ public sealed partial class WorldChunks : RefCounted
     {
         if (_terrain == null || !_terrain.Grid.Bounds.HasPoint(tile))
             return false;
-        bool placed = id == HumanPlacementId ? _humans.TryPlace(tile)
+        return id == HumanPlacementId ? _humans.TryPlace(tile)
             : EntityProfiles.TryGet((AnimalSpecies)id, out var profile) && profile.Art != null
                 && _animals.TryPlace(profile, tile, _humans.IsOccupied(tile));
-        if (placed)
-            _actions.Add(new(_tick, ActionKind.Place, id, tile.X, tile.Y));
-        return placed;
     }
 
     public Godot.Collections.Dictionary BuildChunk(Vector2I chunk) => BuildChunkData(chunk, fullDetail: true);

@@ -23,7 +23,7 @@ public sealed partial class WorldChunks
     public int SendSupplies()
     {
         if (_humans == null || Crates <= 0) return 0;
-        // Stable roster order breaks ties, including during save replay.
+        // Stable roster order breaks ties.
         var recipients = _humans.Environment.Humans
             .Where(h => h.Death == HumanDeath.None && h.Inventory.HasFoodSpace)
             .OrderByDescending(h => h.Needs.Hunger)
@@ -33,7 +33,6 @@ public sealed partial class WorldChunks
             if (person.Inventory.StoreFood(1)) delivered++;
         if (delivered == 0) return 0;
         _suppliesUsed++;
-        _actions.Add(new(_tick, ActionKind.SendSupplies));
         return delivered;
     }
 }

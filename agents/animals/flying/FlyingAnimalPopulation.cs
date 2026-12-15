@@ -13,7 +13,7 @@ internal sealed class FlyingAnimalPopulation(string seed, PopulationLedger? ledg
     internal sealed record Egg(EntityProfile Profile, Vector2I Perch, IReadOnlyList<Vector2I> Perches,
         double HatchAt, long Mother, long Father);
 
-    private readonly Random _random = new(unchecked((int)TerrainMath.TextSeed("birds:" + seed)));
+    private readonly SimulationRandom _random = new(unchecked((int)TerrainMath.TextSeed("birds:" + seed)));
     private readonly List<AnimalMember<FlyingAnimalBehavior>> _members = [];
     private readonly List<Egg> _eggs = [];
     private double _elapsed;
@@ -170,7 +170,7 @@ internal sealed class FlyingAnimalPopulation(string seed, PopulationLedger? ledg
     private void Spawn(EntityProfile profile, Vector2I perch, IReadOnlyList<Vector2I> perches, bool isFemale,
         EntryOrigin origin, long mother = 0, long father = 0, bool staggerAges = false)
     {
-        var random = new Random(_random.Next());
+        var random = new SimulationRandom(_random.Next());
         double age = staggerAges ? profile.Life.MaturitySeconds + random.NextDouble() * profile.Life.LifespanSeconds * 0.40 : 0;
         var bird = new FlyingAnimalBehavior(profile, perch, perches, random, age, IsOccupied);
         if (staggerAges)
