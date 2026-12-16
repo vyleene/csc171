@@ -17,6 +17,7 @@ const CONTROLS := [
 	["G   /   [   ]", "Find or cycle living humans"],
 	["I", "Inspect the person you follow"],
 	["F   /   C", "Family tree   /   Population ledger"],
+	["E", "Evolution and yearly trends"],
 	["P", "Open or close placement tray"],
 	["Left-click", "Place selected human or animal"],
 	["Esc", "Cancel, close or open the game menu"],
@@ -35,8 +36,6 @@ const POPULATION_FIELDS := ["alive", "introduced", "born", "died"]
 @onready var _population_button: Button = $Census/PopulationButton
 @onready var _population_panel: PanelContainer = $PopulationPanel
 @onready var _population_table: Tree = $PopulationPanel/Contents/PopulationTable
-@onready var _supplies: Button = $PopulationPanel/Contents/Supplies
-@onready var _delivery: Label = $PopulationPanel/Contents/Delivery
 @onready var _population_timer: Timer = $PopulationRefresh
 
 @onready var _farm: TextureRect = $GuideToggle/Landscape
@@ -65,9 +64,9 @@ func _ready() -> void:
 	$Traits.scale = Vector2.ONE / HUD_SCALE
 	# A wheel event over a panel should never also zoom the world.
 	for panel: Control in [$Census, $SpeedDock, $Guide, $GuideToggle, $Traits, $FamilyTree,
-			$Help, $MenuButton, $PopulationPanel, $FamilyButton, $Find]:
+			$Help, $MenuButton, $PopulationPanel, $FamilyButton, $EvolutionButton, $Evolution, $Find]:
 		panel.mouse_force_pass_scroll_events = false
-	for panel: Control in [$Guide, $Traits, $PopulationPanel, $Help, $FamilyTree]:
+	for panel: Control in [$Guide, $Traits, $PopulationPanel, $Help, $FamilyTree, $Evolution]:
 		panel.visibility_changed.connect(_transition.bind(panel))
 	navigation.profile_requested.connect(_show_profile)
 	navigation.follow_started.connect(_close_panels)
@@ -102,13 +101,11 @@ func _ready() -> void:
 	_counts.get_node("Paw").texture = Art.icon(Icon.PAW)
 	$GuideToggle.toggled.connect(_toggle_guide)
 	$SpeedDock/Valley.pressed.connect(_toggle_pause)
-	_population_button.tooltip_text = "View goals, supplies and population  (C)"
+	_population_button.tooltip_text = "View population  (C)"
 	for control: Button in [_population_button, $SpeedDock/Valley, $GuideToggle]:
 		var art: Control = control.get_node("Landscape")
 		control.mouse_entered.connect(func() -> void: art.self_modulate = Color(1.14, 1.14, 1.14))
 		control.mouse_exited.connect(func() -> void: art.self_modulate = Color.WHITE)
-	_supplies.icon = Art.icon(Icon.SCROLL)
-	_supplies.add_theme_constant_override("icon_max_width", 24)
 	var columns := ["Species", "Alive", "Arrived", "Born", "Died"]
 	for index in columns.size():
 		_population_table.set_column_title(index, columns[index])
@@ -116,12 +113,13 @@ func _ready() -> void:
 	$Traits/VitalsRefresh.timeout.connect(_refresh_vitals)
 	$FamilyButton.icon = Art.icon(Icon.SPROUT)
 	$FamilyButton.pressed.connect(_toggle_family)
+	$EvolutionButton.pressed.connect(_toggle_evolution)
+	$Evolution.family_requested.connect(_open_family)
 	$Traits.family_requested.connect(_open_family)
 	$FamilyTree.profile_requested.connect(_show_profile)
 	$FamilyTree/More.toggled.connect(func(_expanded: bool) -> void: _update_navigation())
 	_population_button.toggled.connect(_toggle_population)
 	_population_timer.timeout.connect(_refresh_population)
-	_supplies.pressed.connect(_send_supplies)
 	_entity_group.allow_unpress = true
 	for speed: int in SPEED_ICONS:
 		var button := _make_button(_speed_group)
@@ -144,9 +142,9 @@ func _ready() -> void:
 
 func _update_navigation() -> void:
 	var expanded: bool = $FamilyTree.visible and $FamilyTree/More.button_pressed
-	for dock: Control in [navigation, $Census, $FamilyButton, $Find]:
+	for dock: Control in [navigation, $Census, $FamilyButton, $EvolutionButton, $Find]:
 		dock.visible = not expanded
-	navigation.set_covered(($Guide.visible and not has_selection()) or $Help.visible or $Traits.visible or $FamilyTree.visible)
+	navigation.set_covered(($Guide.visible and not has_selection()) or $Help.visible or $Traits.visible or $FamilyTree.visible or $Evolution.visible)
 
 
 func _transition(panel: Control) -> void:
@@ -230,7 +228,7 @@ func _input(event: InputEvent) -> void:
 				show()
 			elif has_selection():
 				clear_selection()
-			elif $Guide.visible or $Help.visible or $Traits.visible or $FamilyTree.visible or _population_panel.visible:
+			elif $Guide.visible or $Help.visible or $Traits.visible or $FamilyTree.visible or $Evolution.visible or _population_panel.visible:
 				_close_panels()
 			elif navigation.is_following():
 				navigation.stop_following()
@@ -242,6 +240,7 @@ func _input(event: InputEvent) -> void:
 		KEY_BRACKETLEFT: navigation.cycle(-1)
 		KEY_I: navigation.inspect()
 		KEY_F: _toggle_family()
+		KEY_E: _toggle_evolution()
 		KEY_C: _toggle(_population_button)
 		KEY_P: _toggle($GuideToggle)
 		KEY_F1: _toggle_help()
@@ -296,6 +295,7 @@ func _close_panels(except: Button = null) -> void:
 		if button != except:
 			button.button_pressed = false
 	$FamilyTree.hide()
+	$Evolution.hide()
 	$Help.hide()
 	$Traits.display({})
 
@@ -321,6 +321,14 @@ func _toggle_guide(open: bool) -> void:
 	$GuideToggle/Title.text = "PLACE  -" if open else "PLACE  +"
 
 
+func _toggle_evolution() -> void:
+	if $Evolution.visible:
+		$Evolution.hide()
+	elif _scene != null:
+		_close_panels()
+		$Evolution.open(_scene)
+
+
 func _toggle_family() -> void:
 	if $FamilyTree.visible:
 		$FamilyTree.hide()
@@ -342,7 +350,7 @@ func _show_profile(index: int) -> void:
 func show_traits(person: Dictionary) -> void:
 	if not person.is_empty():
 		_close_panels()
-		$Traits.display(person)
+		$Traits.display(person, _scene._humans.EvolutionPopulation())
 	else:
 		$FamilyTree.hide()
 		$Traits.display({})
@@ -358,7 +366,6 @@ func bind_population(scene: WorldScene) -> void:
 	_scene = scene
 	$FamilyTree/More.button_pressed = false
 	_population_revision = -1
-	_delivery.hide()
 	_population_timer.start()
 	_refresh_population()
 
@@ -367,7 +374,7 @@ func _toggle_population(open: bool) -> void:
 	if open:
 		_close_panels(_population_button)
 	_population_panel.visible = open
-	_population_button.tooltip_text = "Close the population ledger  (C)" if open else "View goals, supplies and population  (C)"
+	_population_button.tooltip_text = "Close the population ledger  (C)" if open else "View population  (C)"
 	if open:
 		_population_revision = -1
 		_refresh_population()
@@ -378,6 +385,8 @@ func _refresh_population() -> void:
 		return
 	if $FamilyTree.visible:
 		$FamilyTree.refresh()
+	if $Evolution.visible:
+		$Evolution.refresh()
 	var revision := _scene._world.GetPopulationRevision()
 	if revision == _population_revision:
 		return
@@ -391,7 +400,6 @@ func _refresh_population() -> void:
 			humans = count.alive
 	_counts.get_node("Humans").text = str(humans)
 	$Find.disabled = humans == 0
-	_refresh_journey()
 	_counts.get_node("Animals").text = str(alive - humans)
 	_counts.get_node("Total").text = " | %d" % alive if alive >= 1000 else " | %d total" % alive
 	_population_button.accessibility_name = "%d humans, %d animals. Open census" % [humans, alive - humans]
@@ -408,33 +416,6 @@ func _refresh_population() -> void:
 			row.set_text_alignment(index + 1, HORIZONTAL_ALIGNMENT_RIGHT)
 		for index in 5:
 			row.set_selectable(index, false)
-
-
-func _refresh_journey() -> void:
-	var progress := _scene._world.JourneyProgress()
-	var generations: int = progress.generations
-	var goal := "Raise four generations   ·   %d / 4" % generations
-	var hint := "Settlers need food, spare beds and a partner to start a family. Each new generation earns a supply crate."
-	if generations >= 4:
-		goal = "Legacy secured   ·   %d generations" % generations
-		hint = "Your family tree spans four generations! Keep growing it to earn more supplies."
-	if $Find.disabled:
-		goal = "No settlers left   ·   P to rebuild"
-		hint = "Place settlers near one another and close to food. Your family history and supplies are safe."
-	navigation.show_goal(goal + "   [C]")
-	$PopulationPanel/Contents/Journey.text = goal
-	$PopulationPanel/Contents/Hint.text = hint
-	_supplies.text = "Send supplies   ·   Crates: %d" % progress.crates
-	_supplies.tooltip_text = "Give one meal each to up to %d of the hungriest settlers." % progress.meals
-	_supplies.disabled = progress.crates == 0 or $Find.disabled
-
-
-func _send_supplies() -> void:
-	_scene._flush_simulation()
-	var delivered := _scene._world.SendSupplies()
-	_delivery.text = "Meals delivered: %d" % delivered if delivered else "No room for supplies yet."
-	_delivery.show()
-	_refresh_journey()
 
 
 func populate(options: Array[Dictionary]) -> void:

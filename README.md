@@ -12,9 +12,9 @@ At 128 living humans, groups of pending route searches can use up to eight worke
 
 ## Saving and testing
 
-Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. Snapshots use version 15. Older saves are incompatible because the chromosome order, trait flags and agent state changed. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
+Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. New saves use version 18. Version 17 saves still load; earlier versions are incompatible. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
 
-After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and snapshot consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks positions against the serial baseline after 750 frames. It then times the batch containing the first roads (batch ending at tick 6,072) and checks roads and farm gates against the serial layout.
+After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and snapshot consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks positions against the serial baseline after 750 frames. It then times the batch containing the first roads (batch ending at tick 6,584) and checks roads and farm gates against the serial layout.
 
 After a Debug build, run `godot --headless --script tests/genetics.gd`. The [genetics checks](tests/GeneticsChecks.cs) exercise all trait thresholds and attribute effects, sample 100,000 founder/child pairs and compare tournament outcomes across 5,000 seeds per scenario. The [simulation test](tests/genetics.gd) checks displayed rules, fitness, births, placement and snapshot restoration in a seeded world.
 
@@ -33,6 +33,23 @@ The three groups share a single budget. Their totals can vary; there is no 200-p
 | Personality | Courage, Sociability, Empathy, Discipline | Risk tolerance, relationships, caring for others, willingness to work |
 
 Perception determines what people notice, while Memory affects how long they remember it. For example, someone with high Perception and low Memory may spot a distant food source but soon forget its location. Sharing combines Empathy, Sociability and Discipline rather than using a separate cooperation gene.
+
+### Age and environment
+
+The [age multipliers](docs/genetics-roadmap.md#age-dependent-performance) apply to work, travel, healing and perception, not inheritance, trait checks or the 600-point budget. Effective Agility replaces the old stage speed penalty. Hunger retains its existing age rates. Hover over age in a profile to compare inherited and effective scores, or over the current action to see terrain, search range and travel fatigue.
+
+| Environment | Effect |
+|---|---|
+| Tundra | Outdoors, hunger rises 5–25% faster depending on Vitality and Endurance. |
+| Mountain | On walkable tiles sharing an edge with a peak, travel costs 10–35% more fatigue depending on Strength, Agility and Endurance. Peaks remain blocked. |
+| Forest and birch woods | Resource searches lose four tiles and prey detection loses two. Remembered sites remain available. |
+| Savanna | Only half the tile positions can supply human forage. Wildlife still grazes normally. |
+| Beach | Trees yield three wood instead of four. Gathering materials takes 5–25% longer depending on Intelligence and Curiosity. |
+| Large village (13+ residents) | Pantry runs target two meals instead of up to four. Care starts below 92% health rather than 85%. Sociability, Empathy and Discipline reduce the extra coordination time. |
+
+Run `godot --headless --script tests/adaptation.gd -- kinfield valley` after a Debug build for matched 20-year simulations. To isolate one pressure, put e.g. `--pressure=Forest` before the seeds (choices: Tundra, Mountain, Forest, Savanna, Beach, Village, All). The control disables environmental effects only. Both arms use identical starting populations, age effects and trait trade-offs.
+
+The [experiment](tests/AdaptationChecks.cs) reports exposure time, founder outcomes by trait and starting gene score, and cohort means. Work counts successful positive-value actions. Distinct tiles, time near threats, time visiting and HP lost are proxies for exploration, risk, social commitments and injury. Travel ratios use total distance; home distance uses time with a completed home. Groups overlap. Check exposure and cohort sizes before interpreting differences; a single pair cannot establish adaptation.
 
 ### Occupations and decisions
 
@@ -60,7 +77,13 @@ The [fitness score](agents/humans/HumanGenetics.cs) weights age (40%, capped at 
 
 Completed production earns one point per resource unit. Services such as building, healing, tending crops and delivering food earn weighted credits; ordinary inventory transfers earn none. Each personal meal costs one point. Net points are divided by observed years plus one to smooth early results. For annual rate **r**, efficiency is **0.5 + 0.5 × r / (4 + |r|)**, so zero net production is neutral and four net points per year score 0.75.
 
-The profile shows fitness and trait requirements. Hover a changed gene to distinguish mutation from budget balancing. The family tree reports diversity as the mean of the 12 within-generation population standard deviations, including deceased members.
+Press **C** to view current residents.
+
+Press **E** for Evolution. Population and the profile catalog compare living humans with the original founders, even after they die. History samples the living population at the start of each simulation year. Select a trait and hover over its chart to read that year's prevalence, mean fitness and population. Generations includes deceased members and counts placements in G1. Diversity is the mean of the 12 within-generation population standard deviations. Run `godot --headless --script tests/evolution.gd` to check the panel and yearly sampling.
+
+In **Evolution → Lineages**, double-click a founder or placement to open their family tree. Children counts all direct births. Living descendants counts each person once per origin, even when two branches reconnect. Gene-source share tracks the origin of each living gene position through recorded parent choices, not unchanged DNA. A mutation does not erase the source. The [roadmap](docs/genetics-roadmap.md#founder-contributions) explains parent concentration, annual population declines and the eight experimental candidates.
+
+Press **F**, then **Show details** to compare a child with both parents. The starred value is the inherited score. Mutation, clipping to 0–100 and balancing to 600 points appear separately. Newly expressed traits were absent in both parents and may arise through crossover alone.
 
 ## Human traits
 
@@ -70,10 +93,10 @@ A human expresses every rule satisfied by their final genes. Opposite rules cann
 
 | Trait | Rule | Effect |
 |---|---|---|
-| Strong | Strength >= 69 | Has a larger build and carries 2 extra food, 2 extra wood and 1 extra stone. |
+| Strong | Strength >= 69 | Carries 2 extra food, 2 extra wood and 1 extra stone. Gains hunger 8% faster. |
 | Weak | Strength <= 31 | Has a smaller build and carries 2 fewer units each of food and wood. |
-| Swift | Agility >= 69 | Moves 20% faster. |
-| Sluggish | Agility <= 31 | Moves 15% slower. |
+| Swift | Agility >= 69 | Moves 20% faster but gains 10% more fatigue per tile. |
+| Sluggish | Agility <= 31 | Moves 15% slower but gains 10% less fatigue per tile. |
 | Tireless | Endurance >= 85 | Uses 30% less energy for travel and exertion. |
 | Frail | Vitality <= 31 | Reduces maximum health by 15 HP. |
 | Iron Body | Vitality >= 74 and Endurance >= 65 | Takes 25% less damage from predators. |

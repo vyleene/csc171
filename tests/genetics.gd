@@ -3,6 +3,7 @@ extends SceneTree
 const World = preload("res://world/chunks/WorldChunks.cs")
 const Catalog = preload("res://world/regions/region_catalog.gd")
 const Checks = preload("res://tests/GeneticsChecks.cs")
+const Profile = preload("res://ui/human_profile.gd")
 
 
 func _initialize() -> void:
@@ -24,11 +25,26 @@ func _check(path: String) -> bool:
 	world.Generate("kinfield", Vector2i(128, 128), 22)
 	var humans := world.GetHumans()
 	var founder: Dictionary = humans.InspectHuman(0)
+	var baseline: Dictionary = humans.EvolutionPopulation()
+	if baseline.alive != 22 or baseline.counts.size() != 32 or baseline.counts != baseline.founders.counts:
+		return false
+	var empty := {"alive": 0, "founders": baseline}
+	if Profile.prevalence(empty, "Strong") != "No data" or Profile.prevalence_change(empty, "Strong") != "":
+		return false
+	var example := {"alive": 156, "counts": {"Strong": 24}, "founders": {"alive": 22, "counts": {"Strong": 2}}}
+	if Profile.prevalence_change(example, "Strong") != "+6.29":
+		return false
 	if founder.vitals.efficiency != 0.5 or not _valid_profile(founder):
 		return false
-	world.SendSupplies()
-	world.AdvanceSteps(1.0 / 30, 10800)
+	const YEARS := 20
+	world.AdvanceSteps(1.0 / 30, YEARS * 1080)
 	var family: Dictionary = humans.FamilySummary()
+	var history: Array = humans.EvolutionHistory()
+	if history.size() != YEARS + 1 or history.size() != humans.WorldYear() or history[0] != baseline.founders:
+		return false
+	for i in history.size():
+		if history[i].year != i + 1:
+			return false
 	var groups: Array = humans.FamilyGenerations()
 	if family.births == 0 or groups.size() < 2 or groups[0].diversity <= 0:
 		return false
@@ -42,6 +58,17 @@ func _check(path: String) -> bool:
 		var record: Dictionary = humans.InspectFamily(index)
 		if record.parents.is_empty():
 			continue
+		var mother: Dictionary = humans.InspectFamily(record.parents[0].index).traits
+		var father: Dictionary = humans.InspectFamily(record.parents[1].index).traits
+		for trait_name: String in person.catalog:
+			var parental := mother.has(trait_name) or father.has(trait_name)
+			var expressed: bool = person.traits.has(trait_name)
+			if record.comparisons.has(trait_name) != (parental or expressed):
+				return false
+			if expressed and not parental and record.comparisons[trait_name] != "Newly expressed":
+				return false
+			if parental and not expressed and not "child:" in record.comparisons[trait_name]:
+				return false
 		# Reconstruct the pre-budget chromosome from the actual crossover draws.
 		var adjustments: Array[int] = []
 		for i in 12:
@@ -59,21 +86,41 @@ func _check(path: String) -> bool:
 	var adult: Dictionary = humans.InspectHuman(0)
 	if mutations == 0 or adult.scores != founder.scores or adult.vitals.net_value == 0:
 		return false
-	var annual: float = adult.vitals.net_value / 11.0 # Ten observed years plus one neutral year.
+	var annual: float = adult.vitals.net_value / (YEARS + 1.0) # One neutral prior year.
 	if not is_equal_approx(adult.vitals.efficiency, 0.5 + 0.5 * annual / (4 + absf(annual))):
 		return false
 	var child: Dictionary = humans.InspectFamily(family.latest)
+	var lineages: Dictionary = humans.EvolutionLineages()
+	if lineages.births != family.births or lineages.origins.size() != 22:
+		return false
+	var slots := 0
+	for origin: Dictionary in lineages.origins:
+		slots += origin.positions
+	if slots != 12 * family.alive:
+		return false
 	if not world.SaveGame(path, Vector2.ZERO, 1.0, 1, true, -1) or world.ReadSave(path).is_empty():
 		return false
 	if not world.RestoreGame().has_area():
 		return false
 	humans = world.GetHumans()
+	if humans.EvolutionHistory() != history or humans.EvolutionLineages() != lineages:
+		return false
 	if humans.InspectVitals(0) != adult.vitals or humans.InspectFamily(family.latest) != child:
 		return false
 	var target := world.PlacementTarget(-1, Vector2i.ZERO)
 	if not target.has("tile") or not world.TryPlaceEntity(-1, target.tile):
 		return false
-	return _valid_profile(humans.InspectHuman(family.count))
+	var current: Dictionary = humans.EvolutionPopulation()
+	var after: Dictionary = humans.EvolutionLineages()
+	var placed: Dictionary = after.origins.back()
+	if after.origins.size() != 23 or placed.origin != "Placement" or placed.positions != 12 or placed.descendants:
+		return false
+	if current.alive != family.alive + 1 or current.founders != baseline.founders or humans.EvolutionHistory() != history:
+		return false
+	if humans.FamilyGenerations()[0].total != 23 or not _valid_profile(humans.InspectHuman(family.count)):
+		return false
+	world.AdvanceSteps(1.0 / 30, 1080)
+	return humans.EvolutionHistory().size() == humans.WorldYear() and humans.WorldYear() > history.size()
 
 
 func _valid_profile(person: Dictionary) -> bool:

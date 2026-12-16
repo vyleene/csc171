@@ -9,6 +9,7 @@
 
 [ext_resource type="PackedScene" path="res://ui/human_profile.tscn" id="profile"]
 [ext_resource type="PackedScene" path="res://ui/family_tree.tscn" id="family"]
+[ext_resource type="PackedScene" path="res://ui/evolution.tscn" id="evolution"]
 
 [ext_resource type="PackedScene" path="res://ui/world_navigation.tscn" id="nav"]
 [ext_resource type="PackedScene" path="res://ui/game_menu.tscn" id="menu"]
@@ -115,6 +116,18 @@ mouse_default_cursor_shape = 2
 tooltip_text = "Explore the family tree  (F)"
 text = "Family tree"
 theme_override_constants/icon_max_width = 22
+
+[node name="EvolutionButton" type="Button" parent="."]
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -168.0
+offset_right = -12.0
+offset_top = 140.0
+offset_bottom = 176.0
+mouse_default_cursor_shape = 2
+tooltip_text = "Explore evolution  (E)"
+text = "Evolution"
 
 [node name="Find" type="Button" parent="."]
 layout_mode = 1
@@ -366,25 +379,6 @@ columns = 5
 column_titles_visible = true
 hide_root = true
 
-[node name="Journey" type="Label" parent="PopulationPanel/Contents"]
-layout_mode = 2
-theme_type_variation = &"Heading"
-theme_override_colors/font_color = Color(0.54, 0.91, 0.67, 1)
-
-[node name="Hint" type="Label" parent="PopulationPanel/Contents"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 15
-autowrap_mode = 3
-
-[node name="Supplies" type="Button" parent="PopulationPanel/Contents"]
-layout_mode = 2
-mouse_default_cursor_shape = 2
-
-[node name="Delivery" type="Label" parent="PopulationPanel/Contents"]
-visible = false
-layout_mode = 2
-horizontal_alignment = 1
-
 [node name="PopulationRefresh" type="Timer" parent="."]
 wait_time = 0.5
 
@@ -400,6 +394,9 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="FamilyTree" parent="." instance=ExtResource("family")]
+visible = false
+
+[node name="Evolution" parent="." instance=ExtResource("evolution")]
 visible = false
 
 [node name="SceneryTimer" type="Timer" parent="."]

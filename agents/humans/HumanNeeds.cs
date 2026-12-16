@@ -6,17 +6,18 @@ namespace Kinfield.People;
 internal enum HumanStage { Child, Adult, Elder }
 internal enum HumanDeath { None, OldAge, Deprivation, Predation }
 
-internal sealed class HumanNeeds(double healingRate = 0.2, int maximum = 100)
+internal sealed class HumanNeeds(int maximum = 100)
 {
     internal double Hunger { get; set; } = 0.12;
     internal double Fatigue { get; set; } = 0.04;
     internal HitPoints HP { get; } = new(maximum);
     internal double Health => HP.Fraction;
 
-    internal void Advance(double delta, double distance, double endurance, HumanStage stage, HumanFood food)
+    internal void Advance(double delta, double distance, double endurance, HumanStage stage, HumanFood food,
+        double hungerFactor, double healingRate)
     {
         double rate = stage switch { HumanStage.Child => 0.73, HumanStage.Elder => 0.92, _ => 1 };
-        Hunger = Math.Min(1, Hunger + HungerGain(delta, food, rate));
+        Hunger = Math.Min(1, Hunger + HungerGain(delta, food, rate * hungerFactor));
         Fatigue = Math.Min(1, Fatigue + TravelFatigue(distance, endurance));
         if (Hunger >= 0.95)
             HP.Damage(0.8 * delta, combat: false);
@@ -39,7 +40,6 @@ internal sealed class HumanLife(double age)
 
     internal double Age { get; private set; } = age;
     internal HumanStage Stage => Age < AdultAge ? HumanStage.Child : Age < ElderAge ? HumanStage.Adult : HumanStage.Elder;
-    internal float Pace => Stage switch { HumanStage.Child => 0.86f, HumanStage.Elder => 0.75f, _ => 1f };
     internal bool SeekingFamily { get; set; }
 
     internal void Advance(double delta)

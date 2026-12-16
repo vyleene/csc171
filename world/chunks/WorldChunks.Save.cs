@@ -11,11 +11,18 @@ namespace Kinfield.Chunks;
 
 public sealed partial class WorldChunks
 {
-    private const int SaveVersion = 15;
+    private const int SaveVersion = 18;
     private const int HashSize = SHA256.HashSizeInBytes;
     private sealed record Snapshot(TerrainKernel Terrain, VegetationKernel Vegetation,
-        WorldAnimals Animals, WorldHumans Humans, PopulationLedger Ledger, int SuppliesUsed, bool Started);
-    private sealed record Pending(byte[] Bytes, int Offset, string Seed, int Size, int Year);
+        WorldAnimals Animals, WorldHumans Humans, PopulationLedger Ledger, bool Started);
+    // Version 17 had an extra integer between Started and Terrain in field-name order.
+    private sealed record SnapshotV17(TerrainKernel Terrain, VegetationKernel Vegetation,
+        WorldAnimals Animals, WorldHumans Humans, PopulationLedger Ledger, int Superseded, bool Started)
+    {
+        internal Snapshot Upgrade() => new(Terrain, Vegetation, Animals, Humans, Ledger, Started);
+    }
+
+    private sealed record Pending(int Version, byte[] Bytes, int Offset, string Seed, int Size, int Year);
 
     private string _seed;
     private bool _started;
@@ -41,7 +48,7 @@ public sealed partial class WorldChunks
             writer.Write(speed);
             writer.Write(paused);
             writer.Write(following);
-            var snapshot = new Snapshot(_terrain, _vegetation, _animals, _humans, Population, _suppliesUsed, _started);
+            var snapshot = new Snapshot(_terrain, _vegetation, _animals, _humans, Population, _started);
             new SnapshotCodec(null, writer, _terrain.Grid.Size.X, () => { }).Transfer(snapshot);
             writer.Flush();
             var bytes = data.GetBuffer().AsSpan(0, (int)data.Length);
@@ -73,7 +80,8 @@ public sealed partial class WorldChunks
                 return new();
             using var data = new MemoryStream(bytes) { Position = HashSize };
             using var reader = new BinaryReader(data);
-            if (reader.ReadInt32() != SaveVersion) return new();
+            int version = reader.ReadInt32();
+            if (version is not (17 or SaveVersion)) return new();
             string seed = reader.ReadString();
             int size = reader.ReadInt32(), year = reader.ReadInt32();
             Vector2 camera = new(reader.ReadSingle(), reader.ReadSingle());
@@ -84,7 +92,7 @@ public sealed partial class WorldChunks
             if (size is not (128 or 256 or 512) || speed is not (1 or 2 or 4) || year < 1
                 || !camera.IsFinite() || !float.IsFinite(zoom) || zoom <= 0 || string.IsNullOrWhiteSpace(seed)
                 || data.Position == data.Length) return new();
-            _pendingSave = new(bytes, (int)data.Position, seed, size, year);
+            _pendingSave = new(version, bytes, (int)data.Position, seed, size, year);
             _progress = 0;
             _cancel = false;
             return new()
@@ -118,7 +126,10 @@ public sealed partial class WorldChunks
                 _progress = (int)(99 * data.Position / data.Length);
             }
             Checkpoint();
-            var snapshot = new SnapshotCodec(reader, null, save.Size, Checkpoint).Transfer<Snapshot>(null);
+            var codec = new SnapshotCodec(reader, null, save.Size, Checkpoint);
+            var snapshot = save.Version == 17
+                ? codec.Transfer<SnapshotV17>(null).Upgrade()
+                : codec.Transfer<Snapshot>(null);
             if (data.Position != data.Length || snapshot.Terrain.Grid.Size != Vector2I.One * save.Size
                 || snapshot.Humans.WorldYear() != save.Year || snapshot.Humans.Environment.Ledger != snapshot.Ledger)
                 return default;
@@ -138,7 +149,6 @@ public sealed partial class WorldChunks
             _animals = snapshot.Animals;
             _humans = snapshot.Humans;
             Population = snapshot.Ledger;
-            _suppliesUsed = snapshot.SuppliesUsed;
             _started = snapshot.Started;
             _pendingSave = null;
             _progress = 100;

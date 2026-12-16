@@ -35,9 +35,8 @@ func _check(path: String) -> bool:
 		return false
 	if fresh.GetHumans().SimulationSeconds() != 0.0 or not _same_state(original, fresh):
 		return false
-	original.SendSupplies()
 	original.AdvanceSteps(STEP, 12000)
-	# Mining is not a placement or a supply delivery. The actual edited map must survive.
+	# The edited map must survive mining and reloading.
 	var ore := _find_ore(original, bounds)
 	if not bounds.has_point(ore) or original.TakeOre(ore).is_empty():
 		return false
@@ -102,4 +101,4 @@ func _same_state(a: World, b: World) -> bool:
 			and first.GetPathRenderState() == second.GetPathRenderState() \
 			and _positions(a.GetAnimals().GetGroundRenderState()) == _positions(b.GetAnimals().GetGroundRenderState()) \
 			and _positions(a.GetAnimals().GetFlyingRenderState()) == _positions(b.GetAnimals().GetFlyingRenderState()) \
-			and a.GetPopulationCensus() == b.GetPopulationCensus() and a.JourneyProgress() == b.JourneyProgress()
+			and a.GetPopulationCensus() == b.GetPopulationCensus()

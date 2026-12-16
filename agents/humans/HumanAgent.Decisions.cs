@@ -480,7 +480,8 @@ internal sealed partial class HumanAgent
             || (!volunteerFood && (Needs.Hunger < 0.62 || Inventory.Food > 0)))
             return;
         bool forage = options.Exists(option => option.Kind == Kind.Gather);
-        double range = 6 + (Attributes.Perception - 50) / 50.0 + (Traits.Has(HumanTrait.KeenSenses) ? 1 : 0);
+        double range = (InForest ? 4 : 6) + (Effective(Gene.Perception) - 50) / 50.0
+            + (Traits.Has(HumanTrait.KeenSenses) ? 1 : 0);
         foreach (var prey in _world.Prey(Motion.Position))
         {
             double distance = Motion.Position.DistanceTo(prey.Position);

@@ -173,7 +173,7 @@ internal sealed partial class HumanAgent
 
     private double WorkRate(Kind action, Vector2 location)
     {
-        double rate = Attributes.WorkRate(action);
+        double rate = Attributes.WorkRate(action, Life.Stage);
         if (action is Kind.Rest or Kind.ShelterRest or Kind.Eat or Kind.Idle or Kind.Roam
             or Kind.FollowGuardian or Kind.Flee or Kind.Fight or Kind.Hunt)
             return rate;
@@ -186,6 +186,10 @@ internal sealed partial class HumanAgent
             or Kind.BuildPasture or Kind.Plant or Kind.PlantTree or Kind.TreatWounds)
             rate *= 1.1;
 
+        if (action is Kind.GatherWood or Kind.GatherStone or Kind.Chop && LocalPressure == Pressure.Beach)
+            rate /= 1.25 - (Effective(Gene.Intelligence) + Attributes.Curiosity) / 1000;
+        if (BusyVillage && action is Kind.FetchProvisions or Kind.StockPantry or Kind.TreatWounds)
+            rate /= 1.20 - (Attributes.Sociability + Attributes.Empathy + Attributes.Discipline) / 1500.0;
         return rate * CompanyFactor(location);
     }
 
@@ -258,9 +262,9 @@ internal sealed partial class HumanAgent
                     || !CanChop(plan.Site.Value)
                     || string.IsNullOrEmpty(_world.TakeResource(HumanResource.Tree, plan.Site.Value)))
                     return false;
-                Inventory.Wood += HumanInventory.ChopYield;
+                state.InventoryDelta = WoodYield(plan.Site.Value);
+                Inventory.Wood += state.InventoryDelta;
                 ClearWorksite(plan.Site.Value, HumanResource.Tree);
-                state.InventoryDelta = HumanInventory.ChopYield;
                 return true;
             case Kind.StockpileDeposit or Kind.StockpileWithdraw:
                 var group = plan.Group;

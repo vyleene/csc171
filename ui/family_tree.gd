@@ -353,7 +353,7 @@ func _details() -> void:
 	var inherited := _person.has("father_mask")
 	$Details.text = "Inheritance" if inherited else "Attributes"
 	if inherited:
-		$Description.text = "Child of %s and %s\nGeneration %d" % [
+		$Description.text = "Child of %s and %s\nG%d  /  * Inherited score  /  Mut. = mutation" % [
 			_person.parents[0].given_name, _person.parents[1].given_name, _person.generation + 1]
 		$Description.tooltip_text = "Each gene comes from one parent. Mutation and balancing to 600 points can change its score."
 	else:
@@ -361,10 +361,10 @@ func _details() -> void:
 		$Description.tooltip_text = ""
 	_label($Numbers, "Attribute", Rect2(10, 5, 144, 22), GOLD, false)
 	if inherited:
-		_label($Numbers, "Mother", Rect2(155, 5, 77, 22), MOTHER)
-		_label($Numbers, "Father", Rect2(232, 5, 77, 22), FATHER)
-		_label($Numbers, "Child", Rect2(309, 5, 65, 22), GOLD)
-		_label($Numbers, "Source", Rect2(374, 5, 98, 22), MINT)
+		for col in 6:
+			var title: String = ["Mom", "Dad", "Mut.", "Clip", "Budget", "Final"][col]
+			var tint: Color = [MOTHER, FATHER, MINT, MINT, MINT, GOLD][col]
+			_label($Numbers, title, Rect2(115 + col * 59, 5, 59, 22), tint)
 	else:
 		_label($Numbers, "Score / 100", Rect2(162, 5, 300, 22), MINT)
 	var i := 0
@@ -374,19 +374,25 @@ func _details() -> void:
 		_gene_label($Numbers, key, y, i)
 		if inherited:
 			var source: int = (_person.father_mask >> i) & 1
-			for p in 2:
-				var color := MOTHER if p == 0 else FATHER
-				_label($Numbers, str(_person.parents[p].scores[key]), Rect2(155 + 77 * p, y, 77, 20),
-					color if p == source else MUTED)
-			_label($Numbers, str(score), Rect2(309, y, 65, 20), GOLD)
-			var delta: int = score - _person.parents[source].scores[key]
+			var before: int = _person.parents[source].scores[key]
+			var step: int = _person.steps[i]
+			var clipped := clampi(before + step, 0, 100)
 			var origin := "Mother" if source == 0 else "Father"
-			var change := origin if delta == 0 else "%s%+d" % [origin, delta]
-			var label := _label($Numbers, change, Rect2(374, y, 98, 20),
-				MINT if delta != 0 else (MOTHER if source == 0 else FATHER))
-			label.tooltip_text = origin + " / " + Profile.gene_change(
-				_person.parents[source].scores[key], _person.steps[i], score)
-			label.mouse_filter = Control.MOUSE_FILTER_PASS
+			var values := [_person.parents[0].scores[key], _person.parents[1].scores[key],
+				step, clipped - before - step, score - clipped, score]
+			for col in 6:
+				var value: int = values[col]
+				var tint := GOLD if col == 5 else MUTED
+				var caption := str(value)
+				if col == source:
+					tint = MOTHER if source == 0 else FATHER
+					caption = "*" + caption
+				elif col in [2, 3, 4] and value:
+					tint = MINT
+					caption = "%+d" % value
+				var label := _label($Numbers, caption, Rect2(115 + col * 59, y, 59, 20), tint)
+				label.tooltip_text = origin + " / " + Profile.gene_change(before, step, score)
+				label.mouse_filter = Control.MOUSE_FILTER_PASS
 		else:
 			_bar($Numbers, y, score, 235)
 			_label($Numbers, str(score), Rect2(407, y, 60, 20), GOLD)
@@ -395,7 +401,7 @@ func _details() -> void:
 		var empty := Label.new()
 		empty.text = "No named traits"
 		$Traits/Rows.add_child(empty)
-	for key: String in _person.traits:
+	for key: String in _person.comparisons:
 		var row := HBoxContainer.new()
 		var icon := TextureRect.new()
 		icon.texture = Profile.trait_icon(_person.trait_icons[key])
@@ -404,10 +410,10 @@ func _details() -> void:
 		var category: String = _person.trait_categories[key]
 		name_label.add_theme_color_override("font_color", Profile.GROUP_COLORS[category])
 		name_label.mouse_filter = Control.MOUSE_FILTER_PASS
-		name_label.tooltip_text = category + " / " + _person.traits[key]
+		name_label.tooltip_text = category + " / " + _person.traits.get(key, _person.comparisons[key])
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var source := Label.new()
-		source.text = _person.traits[key]
+		source.text = _person.comparisons[key]
 		source.add_theme_color_override("font_color", PAPER)
 		source.custom_minimum_size.x = 290
 		source.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

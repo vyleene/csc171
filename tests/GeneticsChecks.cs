@@ -18,6 +18,9 @@ public sealed partial class GeneticsChecks : RefCounted
             CheckAttributes();
             CheckInheritance();
             CheckEffects();
+            CheckAdaptation();
+            CheckLineages();
+            CheckCandidates();
             CheckFarming();
             CheckFitness();
             CheckSelection();
@@ -101,15 +104,15 @@ public sealed partial class GeneticsChecks : RefCounted
         (Gene Gene, Func<HumanAttributes, double> Effect, double AtZero, double AtMax)[] effects =
         [
             (Gene.Curiosity, a => a.Preference(Kind.Roam), 0.8, 1.2),
-            (Gene.Endurance, a => a.Stamina, 0.9, 1.1),
+            (Gene.Endurance, a => a.Stamina(HumanStage.Adult), 0.9, 1.1),
             (Gene.Strength, a => a.WorkRate(Kind.BuildStructure), 0.90, 1.10),
             (Gene.Intelligence, a => a.Preference(Kind.CraftAxe), 0.85, 1.15),
             (Gene.Sociability, a => a.GreetingGain, 0.08, 0.12),
-            (Gene.Perception, a => a.ResourceRange, 14, 22),
+            (Gene.Perception, a => a.ResourceRange(HumanStage.Adult), 14, 22),
             (Gene.Courage, a => a.Preference(Kind.Hunt), 0.85, 1.15),
             (Gene.Discipline, a => a.Preference(Kind.FeedLivestock), 0.85, 1.15),
             (Gene.Memory, a => a.RecallSeconds, 90, 150),
-            (Gene.Vitality, a => a.HealingRate, 0.15, 0.25),
+            (Gene.Vitality, a => a.HealingRate(HumanStage.Adult), 0.15, 0.25),
             (Gene.Agility, a => a.WorkRate(Kind.Plant), 0.925, 1.075),
             (Gene.Empathy, a => a.NeighborHunger, 0.68, 0.52),
         ];
@@ -208,6 +211,64 @@ public sealed partial class GeneticsChecks : RefCounted
             .OrderBy(t => carriers[t.Index]).Take(5).Select(t => $"{t.Name}: {carriers[t.Index]}")));
     }
 
+    private static void CheckAdaptation()
+    {
+        var genes = Genome((Gene.Strength, 90));
+        double[] child = [0.55, 0.75, 0.90, 0.85, 0.75, 0.90, 1, 1, 1, 1, 1, 1];
+        double[] elder = [0.75, 0.80, 0.70, 0.75, 1, 0.85, 1, 1, 1, 1, 1, 1];
+        foreach (var gene in HumanAttributes.Genes)
+        {
+            Expect(genes.Effective(gene, HumanStage.Child), genes[gene] * child[(int)gene], $"Child {gene}");
+            Expect(genes.Effective(gene, HumanStage.Adult), genes[gene], $"Adult {gene}");
+            Expect(genes.Effective(gene, HumanStage.Elder), genes[gene] * elder[(int)gene], $"Elder {gene}");
+        }
+        var region = RegionType.Coast;
+        var env = new HumanEnvironment(_ => true) { RegionAt = _ => region };
+        var strong = new HumanAgent(env, default, 1, age: 0, attributes: genes);
+        double work = strong.TestRate(Kind.BuildStructure);
+        Expect(genes.Effective(Gene.Strength, strong.Life.Stage), 49.5, "Child strength");
+        strong.Life.Advance(HumanLife.AdultAge);
+        Require(strong.TestRate(Kind.BuildStructure) > work, "Adult construction");
+        strong.Life.Advance(HumanLife.ElderAge - HumanLife.AdultAge);
+        Require(strong.Attributes == genes && strong.Traits.Has(T.Strong), "Age changed inheritance");
+        Expect(strong.HungerFactor, 1.08, "Strong hunger");
+
+        var adult = new HumanAgent(env, new(1, 0), 2, attributes: Genome());
+        var swift = new HumanAgent(env, new(2, 0), 3, attributes: Genome((Gene.Agility, 75), (Gene.Endurance, 50)));
+        var slow = new HumanAgent(env, new(3, 0), 4, attributes: Genome((Gene.Agility, 25), (Gene.Endurance, 50)));
+        Require(swift.Pace > adult.Pace && adult.Pace > slow.Pace, "Travel time trade-off");
+        Expect(HumanNeeds.TravelFatigue(1, swift.TravelStamina), 0.0275, "Swift cost");
+        Expect(HumanNeeds.TravelFatigue(1, slow.TravelStamina), 0.0225, "Sluggish saving");
+        double fitness = HumanGenetics.Fitness(adult);
+        env.RegionAt = tile => tile == adult.Motion.Tile + Vector2I.Left ? RegionType.Mountain : region;
+        Expect(HumanNeeds.TravelFatigue(1, adult.TravelStamina), 0.025 * 1.225, "Mountain fatigue");
+        env.RegionAt = _ => region;
+        region = RegionType.Tundra;
+        Expect(adult.HungerFactor, 1.15, "Cold exposure");
+        region = RegionType.Forest;
+        Expect(adult.ResourceRange, 14, "Forest visibility");
+        region = RegionType.Savanna;
+        Require(env.Edible(default) && !env.Edible(Vector2I.Right), "Savanna forage spacing");
+        region = RegionType.Beach;
+        Expect(adult.WoodYield(default), 3, "Beach wood");
+        Expect(adult.TestRate(Kind.GatherStone), 1 / 1.15, "Beach salvage");
+        adult.Village = new HumanVillage(default);
+        Expect(adult.DeliveryLimit, 4, "Small village");
+        for (int i = 4; i < 16; i++)
+            _ = new HumanAgent(env, new(i, 0), i + 1) { Village = adult.Village };
+        adult.Village.Jobs.Review(adult.Village.Residents, true, false, 0, 1);
+        Expect(adult.DeliveryLimit, 2, "Crowded delivery");
+        Expect(adult.TreatBelow, 0.92, "Crowded care");
+        Expect(adult.TestRate(Kind.TreatWounds), 1 / 1.10, "Care coordination");
+        Expect(HumanGenetics.Fitness(adult), fitness, "No direct fitness bonus");
+        env.Pressures = Pressure.None;
+        Expect(adult.TreatBelow, 0.85, "Control care");
+        Expect(adult.WoodYield(default), 4, "Control timber");
+        region = RegionType.Savanna;
+        Require(env.Edible(Vector2I.Right), "Control forage");
+        GD.Print("Life stages, trait costs and six environmental pressures checked.");
+    }
+
     private static void CheckEffects()
     {
         var world = new HumanEnvironment(_ => true);
@@ -233,7 +294,7 @@ public sealed partial class GeneticsChecks : RefCounted
             attributes: Genome((Gene.Strength, 75), (Gene.Vitality, 90), (Gene.Endurance, 85)));
         Expect(strong.MaximumAge, 117 * HumanLife.SecondsPerYear, "Long-Lived");
         Expect(strong.Inventory.FoodCapacity, 10, "Strong");
-        Expect(strong.Stamina, strong.Attributes.Stamina / 0.7, "Tireless");
+        Expect(strong.Stamina, strong.Attributes.Stamina(HumanStage.Adult) / 0.7, "Tireless");
         strong.TryTakePredatorHit(20);
         Expect(strong.Needs.HP.Current, 97, "Iron Body");
         var builder = Genome((Gene.Strength, 80), (Gene.Intelligence, 60), (Gene.Discipline, 40));

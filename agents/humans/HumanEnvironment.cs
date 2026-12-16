@@ -13,6 +13,13 @@ internal readonly record struct HumanSighting(int Id, Vector2 Position, bool Pur
 internal readonly record struct HumanPrey(int Id, Vector2 Position, int FoodUnits, AnimalSpecies? Species = null, bool Female = false);
 internal enum HuntResult { Miss, Wounded, Captured }
 
+[Flags]
+internal enum Pressure
+{
+    None = 0, Tundra = 1, Mountain = 2, Forest = 4, Savanna = 8, Beach = 16, Village = 32,
+    All = Tundra | Mountain | Forest | Savanna | Beach | Village,
+}
+
 // A simulation fixture or world adapter supplies terrain and live sites.
 // Claims are shared by all humans in the environment; read queries don't mutate sites.
 internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0)
@@ -62,6 +69,26 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal PopulationLedger Ledger { get; init; }
     internal double Time => _time;
     internal Func<Vector2I, bool> Walkable { get; set; } = walkable;
+    internal Pressure Pressures { get; set; } = Pressure.All;
+    internal Func<Vector2I, RegionType> RegionAt { get; set; } = _ => RegionType.Coast;
+
+    internal Pressure PressureAt(Vector2I tile) => Pressures & (RegionAt(tile) switch
+    {
+        RegionType.Tundra => Pressure.Tundra,
+        RegionType.Forest or RegionType.BirchWoods => Pressure.Forest,
+        RegionType.Savanna => Pressure.Savanna,
+        RegionType.Beach => Pressure.Beach,
+        _ => Pressure.None,
+    });
+
+    // Peaks block travel. The walkable approaches can also be forest, tundra, etc.
+    internal bool MountainTrail(Vector2I tile) =>
+        RegionAt(tile + Vector2I.Left) == RegionType.Mountain || RegionAt(tile + Vector2I.Right) == RegionType.Mountain
+        || RegionAt(tile + Vector2I.Up) == RegionType.Mountain || RegionAt(tile + Vector2I.Down) == RegionType.Mountain;
+
+    // Some savanna grazing patches feed wildlife but not humans. A stable
+    // tile mask keeps observations and harvests consistent without RNG draws.
+    internal bool Edible(Vector2I tile) => ((tile.X ^ tile.Y) & 1) == 0 || PressureAt(tile) != Pressure.Savanna;
     internal Func<HumanResource, Vector2I, bool> HasResource { get; set; } = (_, _) => false;
     internal Func<HumanAgent, bool> CanGatherMaterials { get; set; } = _ => true;
     internal HumanFood Food { get; } = HumanFood.Current;

@@ -54,11 +54,7 @@ internal sealed partial class HumanAgent
         Inventory = new(HumanInventory.BaseFood + load, HumanInventory.BaseWood + load,
             HumanInventory.BaseStone + (load > 0 ? 1 : 0));
         int maximum = Attributes.MaxHealth - (Traits.Has(HumanTrait.Frail) ? 15 : 0);
-        Needs = new(Attributes.HealingRate * (Traits.Has(HumanTrait.Hardy) ? 1.5 : 1), maximum);
-        Stamina = Attributes.Stamina / (Traits.Has(HumanTrait.Tireless) ? 0.7 : 1);
-        TravelStamina = Stamina / (Traits.Has(HumanTrait.Athletic) ? 0.85 : 1);
-        ResourceRange = Attributes.ResourceRange + (Traits.Has(HumanTrait.Observant) ? 3
-            : Traits.Has(HumanTrait.Oblivious) ? -3 : 0);
+        Needs = new(maximum);
 
         MaximumAge = HumanLife.MaximumAge * (Traits.Has(HumanTrait.LongLived) ? 1.3 : 1);
         Memory = new(Attributes.RecallSeconds * (Traits.Has(HumanTrait.PhotographicMemory) ? 1.5
@@ -94,11 +90,31 @@ internal sealed partial class HumanAgent
     internal HumanLife Life { get; }
     internal HumanMotion Motion { get; }
     internal HumanTrait Traits { get; }
-    internal double Stamina { get; }
-    internal double TravelStamina { get; }
-    internal int ResourceRange { get; }
+    private double Effective(Gene gene) => Attributes.Effective(gene, Life.Stage);
+    private Pressure LocalPressure => _world.PressureAt(Motion.Tile);
+    private bool InForest => LocalPressure == Pressure.Forest;
+    internal int WoodYield(Vector2I site) => _world.PressureAt(site) == Pressure.Beach
+        ? HumanInventory.ChopYield - 1 : HumanInventory.ChopYield;
+    internal double Stamina => Attributes.Stamina(Life.Stage) / (Traits.Has(HumanTrait.Tireless) ? 0.7 : 1);
+    internal double TravelStamina
+    {
+        get
+        {
+            double cost = Traits.Has(HumanTrait.Swift) ? 1.10 : Traits.Has(HumanTrait.Sluggish) ? 0.90 : 1;
+            if ((_world.Pressures & Pressure.Mountain) != 0 && _world.MountainTrail(Motion.Tile))
+                cost *= 1.35 - (Effective(Gene.Strength) + Effective(Gene.Agility) + Effective(Gene.Endurance)) / 1200;
+            return Stamina / (cost * (Traits.Has(HumanTrait.Athletic) ? 0.85 : 1));
+        }
+    }
+
+    internal double HungerFactor => (Traits.Has(HumanTrait.Strong) ? 1.08 : 1)
+        * (!IsIndoors && LocalPressure == Pressure.Tundra
+            ? 1.25 - (Effective(Gene.Vitality) + Effective(Gene.Endurance)) / 1000 : 1);
+    internal int ResourceRange => Attributes.ResourceRange(Life.Stage)
+        + (Traits.Has(HumanTrait.Observant) ? 3 : Traits.Has(HumanTrait.Oblivious) ? -3 : 0)
+        - (InForest ? 4 : 0);
     internal double MaximumAge { get; }
-    internal float Pace => Life.Pace * Attributes.PaceFactor
+    internal float Pace => Attributes.PaceFactor(Life.Stage)
         * (Traits.Has(HumanTrait.Swift) ? 1.2f : Traits.Has(HumanTrait.Sluggish) ? 0.85f : 1);
     internal float BodyScale => Traits.Has(HumanTrait.Strong) ? 1.25f : Traits.Has(HumanTrait.Weak) ? 0.8f : 1;
     internal double NetValue { get; private set; }
@@ -176,7 +192,8 @@ internal sealed partial class HumanAgent
         double distance = Motion.Advance(delta);
         if (_active != null)
             _active.Distance += distance;
-        Needs.Advance(delta, distance, TravelStamina, Life.Stage, _world.Food);
+        Needs.Advance(delta, distance, distance > 0 ? TravelStamina : 1, Life.Stage, _world.Food,
+            HungerFactor, Attributes.HealingRate(Life.Stage) * (Traits.Has(HumanTrait.Hardy) ? 1.5 : 1));
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else if (!IsIndoors)
@@ -233,7 +250,7 @@ internal sealed partial class HumanAgent
         // Adults give passing wildlife space without abandoning work at the edge of sight.
         if (Life.Stage == HumanStage.Adult && _threats.Count > 0)
         {
-            double caution = 3 - Attributes.Courage / 100.0 + (Attributes.Perception - 50) / 200.0
+            double caution = 3 - Attributes.Courage / 100.0 + (Effective(Gene.Perception) - 50) / 200.0
                 + (Traits.Has(HumanTrait.Coward) ? 1 : 0) + (Traits.Has(HumanTrait.KeenSenses) ? 0.5 : 0);
             for (int i = _threats.Count - 1; i >= 0; i--)
                 if (!_threats[i].PursuingHuman

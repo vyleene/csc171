@@ -51,7 +51,6 @@ public sealed partial class WorldChunks : RefCounted
         Population = population;
         _pendingSave = null;
         _seed = seed;
-        _suppliesUsed = 0;
         _started = false;
         return terrain.Grid.Bounds;
     }

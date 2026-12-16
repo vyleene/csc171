@@ -78,13 +78,13 @@ internal static class HumanTraits
     internal static readonly IReadOnlyList<Definition> Catalog =
     [
         // Physical
-        new(T.Strong, "Strong", 0, TraitCategory.Physical, "Has a larger build and carries 2 extra food, 2 extra wood and 1 extra stone.",
+        new(T.Strong, "Strong", 0, TraitCategory.Physical, "Carries 2 extra food, 2 extra wood and 1 extra stone. Gains hunger 8% faster.",
             [Min(Strength, 69)], T.Weak),
         new(T.Weak, "Weak", 1, TraitCategory.Physical, "Has a smaller build and carries 2 fewer units each of food and wood.",
             [Max(Strength, 31)], T.Strong),
-        new(T.Swift, "Swift", 2, TraitCategory.Physical, "Moves 20% faster.",
+        new(T.Swift, "Swift", 2, TraitCategory.Physical, "Moves 20% faster but gains 10% more fatigue per tile.",
             [Min(Agility, 69)], T.Sluggish),
-        new(T.Sluggish, "Sluggish", 3, TraitCategory.Physical, "Moves 15% slower.",
+        new(T.Sluggish, "Sluggish", 3, TraitCategory.Physical, "Moves 15% slower but gains 10% less fatigue per tile.",
             [Max(Agility, 31)], T.Swift),
         new(T.Tireless, "Tireless", 6, TraitCategory.Physical, "Uses 30% less energy for travel and exertion.",
             [Min(Endurance, 85)]),

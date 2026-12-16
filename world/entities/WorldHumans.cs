@@ -33,7 +33,8 @@ public sealed partial class WorldHumans : RefCounted
     [NonSerialized] private int _renderCount = -1;
 
     public double SimulationSeconds() => _environment.Time;
-    public int WorldYear() => 1 + (int)(_environment.Time / HumanLife.SecondsPerYear);
+    // Repeated 1/30 or 1/60 steps can land a few nanoseconds short of a boundary.
+    public int WorldYear() => 1 + (int)((_environment.Time + 1e-7) / HumanLife.SecondsPerYear);
 
     // Family indices are stable even when people die or leave the renderer indoors.
     public Vector2 HumanPosition(int index) =>
@@ -82,11 +83,13 @@ public sealed partial class WorldHumans : RefCounted
         Bind(terrain, vegetation);
         UpdateWildlife();
         SeedFounders(terrain, vegetation, new Random(humanSeed), founderCount);
+        _history.Add(MeasurePopulation());
     }
 
     internal void Bind(TerrainKernel terrain, VegetationKernel vegetation)
     {
         var animals = _animals;
+        _environment.RegionAt = tile => (RegionType)terrain.RegionTypeAt(tile);
         _environment.Walkable = animals.IsWalkable;
         // Until a group has a stockpile, leave founders free to meet and forage.
         _environment.CanGatherMaterials = human => human.Village != null;
@@ -94,13 +97,13 @@ public sealed partial class WorldHumans : RefCounted
         _environment.PlantTree = vegetation.PlantTree;
         _environment.HasResource = (kind, tile) => kind switch
         {
-            HumanResource.Food => animals.Ground.HasForage(tile),
+            HumanResource.Food => animals.Ground.HasForage(tile) && _environment.Edible(tile),
             HumanResource.Tree => vegetation.HasMaterial(kind, tile) && !animals.Flying.IsOccupied(tile),
             _ => vegetation.HasMaterial(kind, tile),
         };
         _environment.TakeResource = (kind, tile) => kind switch
         {
-            HumanResource.Food => animals.Ground.TryTakeForage(tile) ? "food_forage_berries" : null,
+            HumanResource.Food => _environment.Edible(tile) && animals.Ground.TryTakeForage(tile) ? "food_forage_berries" : null,
             HumanResource.Tree => HarvestTree(tile),
             _ => vegetation.TakeMaterial(kind, tile),
         };
@@ -173,6 +176,8 @@ public sealed partial class WorldHumans : RefCounted
     {
         UpdateWildlife();
         _environment.Advance(delta);
+        if (WorldYear() > _history[^1].Year)
+            _history.Add(MeasurePopulation());
     }
 
     public int GetFarmRevision() => _environment.Farms.Revision;
@@ -363,14 +368,29 @@ public sealed partial class WorldHumans : RefCounted
             data["mutation_mask"] = (int)record.MutatedAttributes;
             data["steps"] = record.Steps?.Select(step => (int)step).ToArray() ?? new int[HumanAttributes.Genes.Length];
         }
-        Batch traits = new(), icons = new(), categories = new();
+        Batch traits = new(), icons = new(), categories = new(), comparisons = new();
         foreach (var entry in HumanTraits.Catalog)
-            if (person.Traits.Has(entry.Trait))
+        {
+            bool expressed = person.Traits.Has(entry.Trait);
+            bool mother = person.Parents.Any(p => p.Female && p.Traits.Has(entry.Trait));
+            bool father = person.Parents.Any(p => !p.Female && p.Traits.Has(entry.Trait));
+            if (!expressed && !mother && !father) continue;
+            icons[entry.Name] = entry.Icon;
+            categories[entry.Name] = entry.Category.ToString();
+            if (expressed) traits[entry.Name] = entry.Rule;
+            string source = (mother, father) switch
             {
-                icons[entry.Name] = entry.Icon;
-                categories[entry.Name] = entry.Category.ToString();
-                traits[entry.Name] = entry.Rule;
-            }
+                (true, true) => "Both parents",
+                (true, false) => "Mother",
+                (false, true) => "Father",
+                _ => "Newly expressed",
+            };
+            comparisons[entry.Name] = record == null ? entry.Rule : expressed ? source :
+                $"{source} only: " + string.Join(", ", entry.Requirements
+                    .Where(r => !r.Met(person.Attributes))
+                    .Select(r => $"{r} (child: {person.Attributes[r.Gene]})"));
+        }
+        data["comparisons"] = comparisons;
         data["traits"] = traits;
         data["trait_icons"] = icons;
         data["trait_categories"] = categories;
@@ -379,14 +399,13 @@ public sealed partial class WorldHumans : RefCounted
 
     public Batch FamilySummary()
     {
-        int latest = -1, births = 0, depth = 0, alive = 0, adults = 0, elders = 0;
+        int latest = -1, births = 0, alive = 0, adults = 0, elders = 0;
         foreach (var person in _environment.Humans)
         {
             if (person.Origin == EntryOrigin.Birth)
             {
                 births++;
                 latest = person.Id;
-                depth = Math.Max(depth, person.Generation);
             }
             if (person.Death != HumanDeath.None) continue;
             alive++;
@@ -396,8 +415,20 @@ public sealed partial class WorldHumans : RefCounted
         return new()
         {
             ["count"] = _environment.Humans.Count, ["alive"] = alive, ["births"] = births,
-            ["latest"] = latest, ["depth"] = depth, ["adults"] = adults, ["elders"] = elders,
+            ["latest"] = latest, ["depth"] = _environment.DeepestGeneration, ["adults"] = adults, ["elders"] = elders,
         };
+    }
+
+    private static double Diversity(IEnumerable<HumanAgent> people, Batch means = null)
+    {
+        double spread = 0;
+        foreach (var gene in HumanAttributes.Genes)
+        {
+            double mean = people.Average(h => (double)h.Attributes[gene]);
+            if (means != null) means[gene.ToString()] = mean;
+            spread += Math.Sqrt(people.Average(h => Math.Pow(h.Attributes[gene] - mean, 2)));
+        }
+        return spread / HumanAttributes.Genes.Length;
     }
 
     public Godot.Collections.Array<Batch> FamilyGenerations()
@@ -406,13 +437,7 @@ public sealed partial class WorldHumans : RefCounted
         foreach (var group in _environment.Humans.GroupBy(h => h.Generation).OrderBy(g => g.Key))
         {
             Batch means = new();
-            double spread = 0;
-            foreach (var gene in HumanAttributes.Genes)
-            {
-                double mean = group.Average(h => (double)h.Attributes[gene]);
-                means[gene.ToString()] = mean;
-                spread += Math.Sqrt(group.Average(h => Math.Pow(h.Attributes[gene] - mean, 2)));
-            }
+            double diversity = Diversity(group, means);
             var traits = HumanTraits.Catalog.Select(t => (t.Name, Count: group.Count(h => h.Traits.Has(t.Trait))))
                 .OrderByDescending(t => t.Count).First();
             result.Add(new()
@@ -421,7 +446,7 @@ public sealed partial class WorldHumans : RefCounted
                 ["alive"] = group.Count(h => h.Death == HumanDeath.None),
                 ["trait"] = traits.Count == 0 ? "-" : traits.Name, ["carriers"] = traits.Count,
                 ["index"] = group.Last().Id, ["means"] = means,
-                ["diversity"] = spread / HumanAttributes.Genes.Length,
+                ["diversity"] = diversity,
             });
         }
         return result;
@@ -466,6 +491,15 @@ public sealed partial class WorldHumans : RefCounted
                 _ => "",
             },
             ["action"] = (human.Action ?? Kind.Idle).ToString(),
+            ["region"] = _environment.RegionAt(human.Motion.Tile).ToString(),
+            ["mountain_trail"] = _environment.MountainTrail(human.Motion.Tile),
+            ["range"] = human.ResourceRange,
+            ["travel_cost"] = HumanNeeds.TravelFatigue(1, human.TravelStamina),
+            ["large_village"] = human.Village is { UseLocalPantries: true },
+            ["age_effects"] = stage == HumanStage.Adult ? "Adult: full gene scores for actions." :
+                "Age-adjusted scores for actions (not inherited):\n" + string.Join("\n",
+                    HumanAttributes.Genes.Where(g => human.Attributes.Effective(g, stage) != human.Attributes[g])
+                        .Select(g => $"{g}: {human.Attributes[g]} -> {human.Attributes.Effective(g, stage):0.##}")),
             ["fitness"] = HumanGenetics.Fitness(human),
             ["efficiency"] = HumanGenetics.Efficiency(human),
             ["net_value"] = human.NetValue,

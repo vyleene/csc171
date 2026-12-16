@@ -34,6 +34,7 @@ var _selected_badge: Button
 var _badges := ButtonGroup.new()
 var _traits: Dictionary
 var _catalog: Dictionary
+var _population: Dictionary
 var _showing_catalog := false
 
 
@@ -50,6 +51,26 @@ static func trait_icon(index: int) -> Texture2D:
 func _describe(badge: Button) -> void:
 	_selected_badge = badge
 	$Contents/Detail.text = badge.text + " / " + badge.tooltip_text
+	if _showing_catalog and not _population.is_empty():
+		var key: String = badge.get_meta("trait")
+		$Contents/Detail.text += "\nLiving: %s   /   Original founders: %s" % [
+			prevalence(_population, key), prevalence(_population.founders, key)]
+		var change := prevalence_change(_population, key)
+		if change:
+			$Contents/Detail.text += "\nChange: " + change + " percentage points"
+
+
+static func prevalence(sample: Dictionary, key: String) -> String:
+	if not sample.alive:
+		return "No data"
+	return "%d of %d (%.2f%%)" % [sample.counts[key], sample.alive, 100.0 * sample.counts[key] / sample.alive]
+
+
+static func prevalence_change(sample: Dictionary, key: String) -> String:
+	var base: Dictionary = sample.founders
+	if not sample.alive or not base.alive:
+		return ""
+	return "%+.2f" % (100.0 * sample.counts[key] / sample.alive - 100.0 * base.counts[key] / base.alive)
 
 
 @onready var _info: VBoxContainer = $Contents/Header/Info
@@ -62,6 +83,7 @@ var inspected_index := -1
 func _ready() -> void:
 	minimum_size_changed.connect(_center)
 	_info.get_node("Age").mouse_filter = Control.MOUSE_FILTER_PASS
+	_info.get_node("Action").mouse_filter = Control.MOUSE_FILTER_PASS
 	_info.get_node("Line/Close").pressed.connect(display.bind({}))
 	_info.get_node("Line/Family").pressed.connect(func() -> void: family_requested.emit(inspected_index))
 	_info.get_node("Line/Follow").pressed.connect(func() -> void: follow_requested.emit(inspected_index))
@@ -92,7 +114,8 @@ func _select_tab(index: int) -> void:
 	_center()
 
 
-func display(person: Dictionary) -> void:
+func display(person: Dictionary, population := {}) -> void:
+	_population = population
 	$VitalsRefresh.stop()
 	_traits = person.get("traits", {})
 	_catalog = person.get("catalog", {})
@@ -132,6 +155,7 @@ func _fill_traits(catalog: bool) -> void:
 	for key: String in entries:
 		var entry: Dictionary = entries[key]
 		var badge := Button.new()
+		badge.set_meta("trait", key)
 		badge.custom_minimum_size.y = 42
 		badge.toggle_mode = true
 		badge.button_group = _badges
@@ -163,6 +187,9 @@ func refresh(humans) -> void:
 		display({})
 		return
 	_update_vitals(vitals)
+	_population = humans.EvolutionPopulation()
+	if _showing_catalog:
+		_describe(_selected_badge)
 
 
 func _update_vitals(data: Dictionary) -> void:
@@ -173,14 +200,17 @@ func _update_vitals(data: Dictionary) -> void:
 	_info.get_node("Age").text = age + (" / Leader" if data.get("is_leader", false) else "")
 	var leader := "Village leader: %s (#%d)" % [data.leader_name, data.leader_id] if data.get("leader_id", 0) else ""
 	_info.get_node("Age").tooltip_text = ("Fitness: 40%% age, 40%% efficiency, 20%% condition.\nNet contribution: %.1f / Efficiency: %.1f%%" % [
-		data.net_value, 100 * data.efficiency]) + ("\n" + leader if leader else "")
+		data.net_value, 100 * data.efficiency]) + ("\n" + leader if leader else "") + "\n" + data.age_effects
 	var job := String(data.get("job", ""))
 	_info.get_node("Job").visible = not job.is_empty()
 	_info.get_node("Job").text = job
 	_info.get_node("Job").tooltip_text = String(data.get("job_detail", ""))
 	var action := String(data.action).capitalize()
 	_info.get_node("Action").text = action
-	_info.get_node("Action").tooltip_text = action
+	_info.get_node("Action").tooltip_text = "%s / %s\nResource search: %d tiles\nTravel fatigue: %.2f%% per tile" % [
+		action, String(data.region).capitalize() + (" foothills" if data.mountain_trail else ""), data.range, 100 * data.travel_cost]
+	if data.large_village:
+		_info.get_node("Action").tooltip_text += "\nLarge village: smaller deliveries and earlier care."
 	_vitals.get_node("HP/Value").text = "%d/%d" % [ceili(data.hp), _maximum]
 	_vitals.get_node("HP/Bar").value = 100.0 * data.hp / _maximum
 	_vitals.get_node("HP/Bar").tooltip_text = "Health"
@@ -194,14 +224,8 @@ func _update_vitals(data: Dictionary) -> void:
 
 static func gene_change(before: int, step: int, score: int) -> String:
 	var mutated := clampi(before + step, 0, 100)
-	var detail := "Inherited %d" % before
-	if step != 0:
-		detail += " / Mutation %+d" % step
-		if mutated != before + step:
-			detail += " (limited to %d)" % mutated
-	if mutated != score:
-		detail += " / Budget %+d" % (score - mutated)
-	return detail + " / Final %d" % score
+	return "Inherited %d / Mutation %+d / Clipping %+d / Budget %+d / Final %d" % [
+		before, step, mutated - before - step, score - mutated, score]
 
 
 func _fill_scores(rows: HBoxContainer, scores: Dictionary, sources: Dictionary, changes: Dictionary) -> void:

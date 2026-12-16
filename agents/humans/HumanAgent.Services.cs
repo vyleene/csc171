@@ -8,7 +8,9 @@ namespace Kinfield.People;
 
 internal sealed partial class HumanAgent
 {
-    internal const double TreatBelow = 0.85;
+    private bool BusyVillage => (_world.Pressures & Pressure.Village) != 0 && Village is { UseLocalPantries: true };
+    internal double TreatBelow => BusyVillage ? 0.92 : 0.85;
+    internal int DeliveryLimit => BusyVillage ? 2 : 4;
     private HumanAgent _medic;
     private double _nextTreatment;
 
@@ -172,7 +174,7 @@ internal sealed partial class HumanAgent
         foreach (var resident in group.Residents)
             if (resident.Home == pantry) occupants++;
         if (occupants == 0) return 0;
-        int missing = local ? Math.Min(4, occupants + 1) - pantry.Stored.Food : 2;
+        int missing = local ? Math.Min(DeliveryLimit, occupants + 1) - pantry.Stored.Food : 2;
         if (fetch)
         {
             int amount = Math.Min(group.SpareProvisions(members), missing + HumanVillage.FoodReserve - Inventory.Food);

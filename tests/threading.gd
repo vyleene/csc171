@@ -37,7 +37,7 @@ func _check_simulation(scene: WorldScene, path: String) -> bool:
 		if not is_equal_approx(scene._humans.SimulationSeconds(), ticks * STEP):
 			return false
 		if speed == 0:
-			if scene.is_physics_processing() or not world.SendSupplies():
+			if scene.is_physics_processing():
 				return false
 			if scene._human_renderer.positions != scene._humans.GetRenderState().positions:
 				return false

@@ -1,0 +1,82 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://ui/evolution.gd" id="script"]
+
+[node name="Evolution" type="PanelContainer"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -450.0
+offset_top = -290.0
+offset_right = 450.0
+offset_bottom = 290.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("script")
+
+[node name="Contents" type="VBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Contents"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Contents/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Heading"
+text = "Evolution"
+
+[node name="Close" type="Button" parent="Contents/Header"]
+layout_mode = 2
+text = "Close"
+
+[node name="Tabs" type="HBoxContainer" parent="Contents"]
+layout_mode = 2
+
+[node name="Population" type="Button" parent="Contents/Tabs"]
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "Population"
+
+[node name="History" type="Button" parent="Contents/Tabs"]
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "History"
+
+[node name="Generations" type="Button" parent="Contents/Tabs"]
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "Generations"
+
+[node name="Lineages" type="Button" parent="Contents/Tabs"]
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+text = "Lineages"
+
+[node name="Summary" type="Label" parent="Contents"]
+layout_mode = 2
+autowrap_mode = 2
+
+[node name="Sort" type="OptionButton" parent="Contents"]
+layout_mode = 2
+
+[node name="Trait" type="OptionButton" parent="Contents"]
+layout_mode = 2
+
+[node name="Table" type="Tree" parent="Contents"]
+layout_mode = 2
+size_flags_vertical = 3
+hide_root = true
+column_titles_visible = true
+
+[node name="Chart" type="Control" parent="Contents"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 0

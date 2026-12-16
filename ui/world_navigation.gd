@@ -50,16 +50,12 @@ func bind(world: WorldScene, seed_text: String) -> void:
 	$MapToggle.icon = _terrain.texture
 	$WorldInfo/Seed.text = "Seed " + seed_text
 	var tiles := Vector2i(world._map.size / world.TILE_SIZE)
-	$WorldInfo.tooltip_text = "Seed %s\n%d × %d tiles\nOpen the ledger (C) for goals and supplies." % [
+	$WorldInfo.tooltip_text = "Seed %s\n%d × %d tiles" % [
 		seed_text, tiles.x, tiles.y]
 	stop_following()
 	_refresh()
 	_update_map()
 	set_process(true)
-
-
-func show_goal(title: String) -> void:
-	$WorldInfo/Goal.text = title
 
 
 func set_covered(covered: bool) -> void:
