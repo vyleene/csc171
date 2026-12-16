@@ -46,7 +46,7 @@ internal sealed partial class HumanAgent
         if (patient == null) return;
         double urgency = 1 - patient.Needs.Health;
         double priority = (specialist ? 0.85 : 0.51) + 0.55 * urgency;
-        if (Traits.Has(HumanTrait.Compassionate)) priority *= 1.25;
+        priority *= 1 + 0.25 * Traits.Bias(HumanTrait.Compassionate, HumanTrait.Indifferent);
         options.Add(new(Kind.TreatWounds, stand, priority, 2)
         {
             Group = group, Recipient = patient, Work = HumanWork.Medicine,

@@ -32,6 +32,37 @@ public sealed partial class WorldHumans
         }
     }
 
+    internal void UpgradeTraitHistory()
+    {
+        // Old yearly counts describe unrelated traits. Reconstruct cohorts
+        // from recorded lifetimes where possible, preserving fitness and totals.
+        foreach (var sample in _history)
+        {
+            sample.Counts = new int[HumanTraits.Catalog.Count];
+            sample.Unexpressed = 0;
+        }
+        foreach (var human in _environment.Humans)
+        {
+            // Founders are present in year one; adult placements join after
+            // that year's sample. Version 19 lacks dates for archived people.
+            if (human.BirthTime == null && human.Origin != EntryOrigin.Founder) continue;
+            double arrival = human.Origin == EntryOrigin.Placement
+                ? human.BirthTime.Value + HumanLife.AdultAge : human.BirthTime ?? 0;
+            int first = human.Origin == EntryOrigin.Founder ? 0
+                : human.Origin == EntryOrigin.Placement ? 1 + (int)((arrival + 1e-7) / HumanLife.SecondsPerYear)
+                : (int)System.Math.Ceiling((arrival - 1e-7) / HumanLife.SecondsPerYear);
+            for (int i = first; i < _history.Count; i++)
+            {
+                var sample = _history[i];
+                if (human.DeathTime is { } death && death <= (sample.Year - 1) * HumanLife.SecondsPerYear + 1e-7) break;
+                if (i > 0 && human.Death != HumanDeath.None && human.DeathTime == null) break;
+                if (human.Traits == HumanTrait.None) sample.Unexpressed++;
+                foreach (var trait in HumanTraits.Catalog)
+                    if (human.Traits.Has(trait.Trait)) sample.Counts[trait.Index]++;
+            }
+        }
+    }
+
     private PopulationSample MeasurePopulation()
     {
         var sample = new PopulationSample { Year = WorldYear() };

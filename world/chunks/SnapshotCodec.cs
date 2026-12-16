@@ -76,6 +76,11 @@ internal sealed class SnapshotCodec(BinaryReader input, BinaryWriter output, int
         }
         if (type.IsEnum)
         {
+            if (Reading && version < 21 && type == typeof(HumanTrait))
+            {
+                input.ReadUInt32(); // Obsolete mask. Re-express after loading the complete graph.
+                return HumanTrait.None;
+            }
             var storage = Enum.GetUnderlyingType(type);
             if (Reading) return Enum.ToObject(type, Value(storage, null));
             Value(storage, Convert.ChangeType(value, storage));

@@ -46,10 +46,26 @@ internal static class HumanGenetics
     internal static double PairFitness(double motherFitness, double fatherFitness) =>
         Math.Sqrt(motherFitness * fatherFitness);
 
+    // Bounded SBX, eta = 10. Sample only the selected side of the symmetric pair.
+    internal static byte BoundedSbx(int anchor, int other, double draw)
+    {
+        if (anchor == other) return (byte)anchor;
+        const double power = 11;
+        int gap = Math.Abs(anchor - other);
+        int room = anchor < other ? anchor : 100 - anchor;
+        double limit = 1 + 2.0 * room / gap;
+        double scaled = draw * (2 - Math.Pow(limit, -power));
+        double spread = Math.Pow(scaled <= 1 ? scaled : 1 / (2 - scaled), 1 / power);
+        double score = (anchor + other + (anchor - other) * spread) / 2;
+        return (byte)Math.Clamp(Math.Round(score), 0, 100);
+    }
+
     internal static HumanAttributes InheritAttributes(int seed, HumanAttributes mother, HumanAttributes father,
-        Inheritance record)
+        Inheritance record, bool useSbx = false)
     {
         var random = new Random(seed ^ 0x47415454);
+        // Preserve the uniform branch, mutation and repair streams for matched seeds.
+        var spread = useSbx ? new Random(seed ^ 0x534258) : null;
         Span<byte> scores = stackalloc byte[HumanAttributes.Genes.Length];
         foreach (var gene in HumanAttributes.Genes)
         {
@@ -58,6 +74,9 @@ internal static class HumanGenetics
             bool paternal = random.Next(2) != 0;
             if (paternal) record.FatherAttributes |= bit;
             scores[i] = paternal ? father[gene] : mother[gene];
+            // In benchmark worlds the mask denotes the anchor, not an exact copy.
+            if (spread != null)
+                scores[i] = BoundedSbx(scores[i], paternal ? mother[gene] : father[gene], spread.NextDouble());
             if (random.NextDouble() >= MutationRate) continue;
 
             int step = random.Next(1, 11) * (random.Next(2) == 0 ? -1 : 1);

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Godot;
 using Kind = Kinfield.People.HumanActionKind;
+using T = Kinfield.People.HumanTrait;
 using Status = Kinfield.People.HumanActionStatus;
 
 namespace Kinfield.People;
@@ -171,40 +172,31 @@ internal sealed partial class HumanAgent
         return state.Elapsed >= state.Plan.Duration ? Status.Success : null;
     }
 
-    private double WorkRate(Kind action, Vector2 location)
+    private double WorkRate(Kind action)
     {
         double rate = Attributes.WorkRate(action, Life.Stage);
         if (action is Kind.Rest or Kind.ShelterRest or Kind.Eat or Kind.Idle or Kind.Roam
             or Kind.FollowGuardian or Kind.Flee or Kind.Fight or Kind.Hunt)
             return rate;
 
-        if (Traits.Has(HumanTrait.Genius) && action is Kind.CraftAxe or Kind.BuildStructure or Kind.BuildPasture)
-            rate *= 1.2;
-        if (Traits.Has(HumanTrait.Resourceful) && action is Kind.Gather or Kind.GatherWood or Kind.GatherStone)
-            rate *= 1.15;
-        if (Traits.Has(HumanTrait.Methodical) && action is Kind.CraftAxe or Kind.BuildStructure
-            or Kind.BuildPasture or Kind.Plant or Kind.PlantTree or Kind.TreatWounds)
-            rate *= 1.1;
+        if (action is Kind.CraftAxe or Kind.BuildStructure or Kind.BuildPasture && Traits.Has(T.Ingenious))
+            rate *= 1.18;
+        if (action is Kind.Chop or Kind.GatherStone or Kind.BuildStructure or Kind.BuildPasture)
+            rate *= 1 + 0.10 * Traits.Bias(T.Brawny, T.Delicate);
+        if (action is Kind.CraftAxe or Kind.Plant or Kind.PlantTree or Kind.TreatWounds or Kind.Weed)
+            rate *= 1 + 0.10 * Traits.Bias(T.Nimble, T.Clumsy);
 
         if (action is Kind.GatherWood or Kind.GatherStone or Kind.Chop && LocalPressure == Pressure.Beach)
             rate /= 1.25 - (Effective(Gene.Intelligence) + Attributes.Curiosity) / 1000;
         if (BusyVillage && action is Kind.FetchProvisions or Kind.StockPantry or Kind.TreatWounds)
             rate /= 1.20 - (Attributes.Sociability + Attributes.Empathy + Attributes.Discipline) / 1500.0;
-        return rate * CompanyFactor(location);
-    }
-
-    private double CompanyFactor(Vector2 location)
-    {
-        if (!Traits.Has(HumanTrait.TeamPlayer | HumanTrait.LoneWolf)) return 1;
-        _world.FindNearby(location, 3, _neighbors, ordered: false);
-        bool company = _neighbors.Count > 1 || (_neighbors.Count == 1 && _neighbors[0] != this);
-        return company == Traits.Has(HumanTrait.TeamPlayer) ? 1.2 : 0.9;
+        return rate;
     }
 
     private void BeginWork(ActionState state)
     {
         state.Phase = Phase.Work;
-        state.WorkRate = WorkRate(state.Plan.Kind, Motion.Position);
+        state.WorkRate = WorkRate(state.Plan.Kind);
         state.PhaseTime = 0;
         var plan = state.Plan;
         if (plan.Home == null && !((plan.Kind is Kind.StockpileDeposit or Kind.StockpileWithdraw)
@@ -250,7 +242,7 @@ internal sealed partial class HumanAgent
             case Kind.Eat:
                 if (!Inventory.TakeMeal())
                     return false;
-                Needs.Eat(_world.Food);
+                Needs.Eat(_world.Food, 1 + 0.20 * Traits.Bias(T.LightEater, T.Gluttonous));
                 state.InventoryDelta = -1;
                 return true;
             case Kind.CraftAxe:
@@ -471,7 +463,7 @@ internal sealed partial class HumanAgent
         if (state.ClaimedWork)
             plan.Group.Release(plan.Work.Value, this, status == Status.Success);
         if (status == Status.Cancelled && HasThreat && ResourceFor(plan.Kind) is { } resource)
-            _resume = (resource, plan.Site.Value, Memory.Now + 24);
+            _resume = (resource, plan.Site.Value, Memory.Now + 24 + 16 * Traits.Bias(T.Persistent, T.EasilyDiscouraged));
         if (status == Status.Failure && state.Phase == Phase.Move && !PursuesPrey(plan.Kind))
             Memory.Block(plan.Target);
         if (status == Status.Success && plan.Kind == Kind.Roam)

@@ -5,7 +5,6 @@ using System.Linq;
 using Godot;
 using Kinfield.Chunks;
 using Kind = Kinfield.People.HumanActionKind;
-using T = Kinfield.People.HumanTrait;
 
 namespace Kinfield.People;
 
@@ -101,9 +100,8 @@ public sealed partial class AdaptationChecks : RefCounted
             Report($"{gene} <50", founders.Where(o => o.Person.Attributes[gene] < 50).ToArray());
             Report($"{gene} >=50", founders.Where(o => o.Person.Attributes[gene] >= 50).ToArray());
         }
-        foreach (var trait in new[] { T.Strong, T.Swift, T.Sluggish, T.Adventurous, T.Homebody,
-                     T.Workaholic, T.Lazy, T.Outgoing, T.Reserved, T.Brave, T.Coward })
-            Report(trait.ToString(), founders.Where(o => o.Person.Traits.Has(trait)).ToArray());
+        foreach (var entry in HumanTraits.Catalog)
+            Report(entry.Name, founders.Where(o => o.Person.Traits.Has(entry.Trait)).ToArray());
         return true;
     }
 

@@ -11,7 +11,7 @@ namespace Kinfield.Chunks;
 
 public sealed partial class WorldChunks
 {
-    private const int SaveVersion = 20;
+    private const int SaveVersion = 21;
     private const int HashSize = SHA256.HashSizeInBytes;
     private sealed record Snapshot(TerrainKernel Terrain, VegetationKernel Vegetation,
         WorldAnimals Animals, WorldHumans Humans, PopulationLedger Ledger, bool Started);
@@ -74,7 +74,7 @@ public sealed partial class WorldChunks
             using var data = new MemoryStream(bytes) { Position = HashSize };
             using var reader = new BinaryReader(data);
             int version = reader.ReadInt32();
-            if (version is not (19 or SaveVersion)) return new();
+            if (version is not (19 or 20 or SaveVersion)) return new();
             string seed = reader.ReadString();
             int size = reader.ReadInt32(), year = reader.ReadInt32();
             Vector2 camera = new(reader.ReadSingle(), reader.ReadSingle());
@@ -128,6 +128,9 @@ public sealed partial class WorldChunks
             if (save.Version == 19)
                 foreach (var human in snapshot.Humans.Environment.Humans)
                     human.UpgradeLegacyProfile(snapshot.Humans.SimulationSeconds());
+            foreach (var human in snapshot.Humans.Environment.Humans)
+                human.RestoreTraitLimits(save.Version < 21);
+            if (save.Version < 21) snapshot.Humans.UpgradeTraitHistory();
 
             // Only reconnect runtime services. Never seed populations or advance time here.
             var tiles = new RegionTilePlanner(snapshot.Terrain, save.Seed, _profiles);

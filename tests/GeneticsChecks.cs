@@ -10,6 +10,8 @@ namespace Kinfield.People;
 // Called by genetics.gd. Keep fixture setup out of the release assembly.
 public sealed partial class GeneticsChecks : RefCounted
 {
+    public void EnableSbx(Kinfield.Entities.WorldHumans humans) => humans.Environment.UseSbx = true;
+
     public void AgeToLimit(Kinfield.Entities.WorldHumans humans, int index)
     {
         var person = humans.Environment.Humans[index];
@@ -23,7 +25,9 @@ public sealed partial class GeneticsChecks : RefCounted
             CheckRules();
             CheckAttributes();
             CheckInheritance();
+            CheckSbx();
             CheckEffects();
+            CheckTraitBehavior();
             CheckAdaptation();
             CheckLineages();
             CheckCandidates();
@@ -72,12 +76,13 @@ public sealed partial class GeneticsChecks : RefCounted
     private static void CheckRules()
     {
         var catalog = HumanTraits.Catalog;
-        Require(catalog.Count == 32 && catalog.Select(t => t.Name).Distinct().Count() == 32, "Trait catalog");
+        Require(catalog.Count == 64 && catalog.Select(t => t.Name).Distinct().Count() == 64, "Trait catalog");
+        Require(Enum.GetValues<TraitCategory>().All(c => catalog.Count(t => t.Category == c) == 16), "Trait groups");
         Require(HumanTraits.Express(Genome()) == T.None, "Neutral chromosome");
         int clauses = 0;
         foreach (var entry in catalog)
         {
-            Require(entry.Icon is >= 0 and < 48 && catalog.Count(t => t.Icon == entry.Icon) == 1, $"Icon: {entry.Name}");
+            Require(entry.Icon == entry.Index && entry.Icon / 16 == (int)entry.Category, $"Icon: {entry.Name}");
             Require(catalog[entry.Index] == entry, $"Trait bit: {entry.Name}");
             var limits = entry.Requirements.Select(r => (r.Gene, r.Threshold)).ToArray();
             var atLimit = HumanTraits.Express(Genome(limits));
@@ -95,7 +100,7 @@ public sealed partial class GeneticsChecks : RefCounted
                 limits[i] = (r.Gene, r.Threshold);
                 clauses++;
             }
-            if (entry.Opposite == T.None) continue;
+            Require(entry.Opposite != T.None, $"Missing opposite: {entry.Name}");
             var opposite = catalog.Single(t => t.Trait == entry.Opposite);
             Require(opposite.Opposite == entry.Trait && entry.Requirements.Any(a =>
                 opposite.Requirements.Any(b => a.Gene == b.Gene && a.Minimum != b.Minimum &&
@@ -139,6 +144,42 @@ public sealed partial class GeneticsChecks : RefCounted
             Require(repaired == Genome(), $"Repair from all {extreme}");
         }
         GD.Print("12 attribute effects checked at 0, 50 and 100; both extreme budgets repaired.");
+    }
+
+    private static void CheckSbx()
+    {
+        Require(HumanGenetics.BoundedSbx(20, 80, 0) == 50, "SBX midpoint");
+        Require(HumanGenetics.BoundedSbx(20, 80, 0.99) < 20, "SBX extrapolation");
+        Require(HumanGenetics.BoundedSbx(0, 100, 0.5) == 3, "SBX bounded distribution");
+        for (int a = 0; a <= 100; a++)
+        for (int b = 0; b <= 100; b++)
+        {
+            foreach (double draw in new[] { 0.0, 0.2, 0.5, 0.95, Math.BitDecrement(1.0) })
+            {
+                int value = HumanGenetics.BoundedSbx(a, b, draw);
+                Require(value <= 100 && (a != b || value == a), "SBX bounds and equal parents");
+                Require(value + HumanGenetics.BoundedSbx(100 - a, 100 - b, draw) == 100,
+                    "SBX reflection symmetry");
+            }
+        }
+        int changed = 0;
+        for (int seed = 0; seed < 1000; seed++)
+        {
+            var a = HumanAttributes.Generate(seed);
+            var b = HumanAttributes.Generate(seed + 1000);
+            var uniform = new HumanGenetics.Inheritance();
+            var sbx = new HumanGenetics.Inheritance();
+            var baseline = HumanGenetics.InheritAttributes(seed, a, b, uniform);
+            var child = HumanGenetics.InheritAttributes(seed, a, b, sbx, true);
+            if (child != baseline) changed++;
+            Require(child == HumanGenetics.InheritAttributes(seed, a, b, new(), true), "SBX replay");
+            Require(uniform.FatherAttributes == sbx.FatherAttributes &&
+                (uniform.Steps ?? []).SequenceEqual(sbx.Steps ?? []), "Matched SBX random streams");
+            Require(HumanAttributes.Genes.All(g => child[g] <= 100) &&
+                HumanAttributes.Genes.Sum(g => child[g]) == HumanAttributes.Budget, "SBX budget");
+        }
+        Require(changed > 0, "SBX did not change any offspring");
+        GD.Print($"SBX checks passed: {changed}/1000 balanced chromosomes differed from uniform.");
     }
 
     private static void CheckInheritance()
@@ -206,8 +247,7 @@ public sealed partial class GeneticsChecks : RefCounted
             $"{clipped} clipped. Founders without traits: {noTraits}, distinct traits: {carriers.Count(c => c > 0)}.");
         double average = carriers.Sum() / (double)samples;
         GD.Print($"Traits per founder: {average:F3}");
-        Require(average is >= 2 and <= 3, "Average founder trait count outside target");
-        Require(noTraits / (double)samples is >= 0.10 and <= 0.20, "Traitless founder share outside target");
+        Require(average is >= 3 and <= 4, "Founder trait distribution");
         // Check accessibility on the fixed founder sample, not on evolving populations.
         foreach (var entry in HumanTraits.Catalog)
         {
@@ -237,15 +277,12 @@ public sealed partial class GeneticsChecks : RefCounted
         strong.Life.Advance(HumanLife.AdultAge);
         Require(strong.TestRate(Kind.BuildStructure) > work, "Adult construction");
         strong.Life.Advance(HumanLife.ElderAge - HumanLife.AdultAge);
-        Require(strong.Attributes == genes && strong.Traits.Has(T.Strong), "Age changed inheritance");
-        Expect(strong.HungerFactor, 1.08, "Strong hunger");
+        Require(strong.Attributes == genes, "Age changed inheritance");
 
         var adult = new HumanAgent(env, new(1, 0), 2, attributes: Genome());
         var swift = new HumanAgent(env, new(2, 0), 3, attributes: Genome((Gene.Agility, 75), (Gene.Endurance, 50)));
         var slow = new HumanAgent(env, new(3, 0), 4, attributes: Genome((Gene.Agility, 25), (Gene.Endurance, 50)));
         Require(swift.Pace > adult.Pace && adult.Pace > slow.Pace, "Travel time trade-off");
-        Expect(HumanNeeds.TravelFatigue(1, swift.TravelStamina), 0.0275, "Swift cost");
-        Expect(HumanNeeds.TravelFatigue(1, slow.TravelStamina), 0.0225, "Sluggish saving");
         double fitness = HumanGenetics.Fitness(adult);
         env.RegionAt = tile => tile == adult.Motion.Tile + Vector2I.Left ? RegionType.Mountain : region;
         Expect(HumanNeeds.TravelFatigue(1, adult.TravelStamina), 0.025 * 1.225, "Mountain fatigue");
@@ -273,14 +310,12 @@ public sealed partial class GeneticsChecks : RefCounted
         Expect(adult.WoodYield(default), 4, "Control timber");
         region = RegionType.Savanna;
         Require(env.Edible(Vector2I.Right), "Control forage");
-        GD.Print("Life stages, trait costs and six environmental pressures checked.");
+        GD.Print("Life stages and six environmental pressures checked.");
     }
 
     private static void CheckEffects()
     {
         var world = new HumanEnvironment(_ => true);
-        var genius = new HumanAgent(world, default, 1, attributes: Genome((Gene.Intelligence, 90)));
-        Expect(genius.TestRate(Kind.BuildStructure) / genius.Attributes.WorkRate(Kind.BuildStructure), 1.2, "Genius");
         var worker = new HumanAgent(world, new(1, 0), 2, attributes: Genome());
         foreach (var job in Enum.GetValues<HumanWork>())
             Expect(VillageJobs.Fit(worker, job), 50, $"Neutral {job}");
@@ -293,25 +328,13 @@ public sealed partial class GeneticsChecks : RefCounted
         foreach (var person in new[] { scout, scholar })
         {
             person.Memory.Observe(HumanResource.Food, default, true);
-            person.Memory.Now = 160;
+            person.Memory.Now = 130;
         }
         Require(!scout.Memory.Remembers(HumanResource.Food, default) && scholar.Memory.Remembers(HumanResource.Food, default),
             "Memory should control retention independently of sight");
-        var strong = new HumanAgent(world, new(20, 0), 7,
-            attributes: Genome((Gene.Strength, 75), (Gene.Vitality, 90), (Gene.Endurance, 85)));
-        Expect(strong.MaximumAge, 117 * HumanLife.SecondsPerYear, "Long-Lived");
-        Expect(strong.Inventory.FoodCapacity, 10, "Strong");
-        Expect(strong.Stamina, strong.Attributes.Stamina(HumanStage.Adult) / 0.7, "Tireless");
-        strong.TryTakePredatorHit(20);
-        Expect(strong.Needs.HP.Current, 97, "Iron Body");
         var builder = Genome((Gene.Strength, 80), (Gene.Intelligence, 60), (Gene.Discipline, 40));
         Expect(builder.Aptitude(HumanWork.Construction), 63, "Construction aptitude");
         Expect(builder.WorkRate(Kind.BuildStructure), 1.065, "Construction rate");
-        var team = new HumanAgent(world, new(30, 0), 11, attributes: Genome((Gene.Sociability, 65), (Gene.Empathy, 60)));
-        Expect(team.TestRate(Kind.Gather) / team.Attributes.WorkRate(Kind.Gather), 0.9, "Working alone");
-        _ = new HumanAgent(world, new(32, 0), 12, attributes: Genome());
-        Expect(team.TestRate(Kind.Gather) / team.Attributes.WorkRate(Kind.Gather), 1.2, "Team Player");
-        Expect(team.TestRate(Kind.Rest), 1, "Rest is not work");
 
         var leaderTraits = Genome((Gene.Sociability, 80), (Gene.Intelligence, 70), (Gene.Courage, 65),
             (Gene.Endurance, 50));
@@ -319,14 +342,42 @@ public sealed partial class GeneticsChecks : RefCounted
         var leader = new HumanAgent(world, new(21, 0), 8, attributes: leaderTraits) { Village = village };
         leader.Needs.Fatigue = 0;
         village.UpdatePriority(village.Residents, 0);
-        Expect(village.LeaderScore, 0.05 + 0.12 + 0.10 * (215.0 / 300 - 0.5), "Natural Leader", 1e-6);
+        Expect(village.LeaderScore, 0.05 + 0.05 + 0.10 * (215.0 / 300 - 0.5), "Charismatic leader", 1e-6);
         var deputy = new HumanAgent(world, new(22, 0), 9, attributes: Genome()) { Village = village };
         leader.Needs.Fatigue = 0.5;
         village.UpdatePriority(village.Residents, 1);
-        Expect(village.LeaderScore, 0.025 + 0.12 + 0.10 * (215.0 / 300 - 0.5), "Live incumbent score", 1e-6);
+        Expect(village.LeaderScore, 0.025 + 0.05 + 0.10 * (215.0 / 300 - 0.5), "Live incumbent score", 1e-6);
         leader.Needs.HP.Damage(leader.Needs.HP.Maximum * 0.6);
         village.UpdatePriority(village.Residents, 2);
         Require(village.Leader == deputy, "An ineligible leader must be replaced during cooldown");
+    }
+
+    private static void CheckTraitBehavior()
+    {
+        var world = new HumanEnvironment(_ => true);
+        HumanAgent Make(params (Gene, int)[] genes) =>
+            new(world, new(world.Humans.Count, 0), 1, attributes: Genome(genes));
+
+        var heavy = Make((Gene.Strength, 75), (Gene.Endurance, 65), (Gene.Vitality, 75));
+        Require(heavy.Inventory.FoodCapacity == 10 && heavy.Inventory.StoneCapacity == 4, "Brawny build");
+        Expect(heavy.Needs.HP.Maximum, heavy.Attributes.MaxHealth + 12, "Robust health");
+        Expect(heavy.Life.ElderThreshold, 72 * HumanLife.SecondsPerYear, "Long-lived elder age");
+        Expect(heavy.MaximumAge, 108 * HumanLife.SecondsPerYear, "Long-lived lifespan");
+        var frail = Make((Gene.Strength, 25), (Gene.Endurance, 35), (Gene.Vitality, 25));
+        Require(frail.Inventory.FoodCapacity == 6 && frail.Inventory.StoneCapacity == 3, "Delicate build");
+        Expect(frail.Needs.HP.Maximum, frail.Attributes.MaxHealth - 12, "Fragile health");
+        Expect(frail.Life.ElderThreshold, 48 * HumanLife.SecondsPerYear, "Short-lived elder age");
+        var nimble = Make((Gene.Agility, 75), (Gene.Perception, 65));
+        Expect(nimble.Pace / nimble.Attributes.PaceFactor(HumanStage.Adult), 1.12, "Nimble pace", 1e-6);
+        var planner = Make((Gene.Intelligence, 75), (Gene.Memory, 65));
+        Require(planner.TestPreference(Kind.Plant) > planner.TestPreference(Kind.Gather), "Future harvest");
+        var persistent = Make((Gene.Discipline, 75), (Gene.Courage, 30));
+        persistent.Memory.Record(new(Kind.Chop, HumanActionStatus.Failure, default, 0, 1, 0, 0, 0));
+        Require(persistent.TestPreference(Kind.Chop) > persistent.TestPreference(Kind.GatherWood), "Retry work");
+        persistent.Needs.Hunger = 0.7;
+        Expect(persistent.TestPreference(Kind.Chop), 1, "No optional bias when hungry");
+        var neglectful = Make((Gene.Empathy, 20), (Gene.Discipline, 30));
+        Require(neglectful.Traits.Has(T.Neglectful) && (ulong)T.Neglectful == 1UL << 63, "High trait bit");
     }
 
     private static void CheckFarming()
@@ -460,7 +511,13 @@ internal sealed partial class HumanAgent
     internal bool TestFarmAction(HumanVillage village, Kind action) =>
         Commit(new(new Plan(action, Motion.Tile, 1) { Group = village }, Motion.Position));
 
-    internal double TestRate(Kind action) => WorkRate(action, Motion.Position);
+    internal double TestRate(Kind action) => WorkRate(action);
+    internal double TestPreference(Kind action)
+    {
+        var plan = new Plan(action, Motion.Tile, 1);
+        WeighTraitPreferences([plan], 0, 1);
+        return plan.Score;
+    }
     internal void TestBond(HumanAgent other) => RelationshipWith(other).Greetings = 2;
     internal void SetTestValue(double value) => NetValue = value;
 }

@@ -63,7 +63,7 @@ internal sealed partial class HumanAgent
                     var action = plot.Watered || (scaled && !plot.Weeded) ? Kind.Weed : Kind.Water;
                     var anchor = HumanMotion.Anchor(tile);
                     double travel = Motion.Position.DistanceTo(anchor) / (HumanMotion.BaseSpeed * Pace);
-                    if (plot.ReadyAt - _world.Time <= travel + duration / WorkRate(action, anchor))
+                    if (plot.ReadyAt - _world.Time <= travel + duration / WorkRate(action))
                         continue;
                     tend = new(action, tile, 0.32, duration) { Group = village, Site = tile };
                     if (scaled && action == Kind.Weed && tile == Motion.Tile)

@@ -1,6 +1,6 @@
 # Kinfield
 
-A civilization simulation where a genetic algorithm shapes human traits across overlapping generations.
+A civilization simulation where a genetic algorithm shapes human attributes and traits across overlapping generations.
 
 ## Multithreading
 
@@ -14,11 +14,11 @@ At 128 living humans, groups of pending route searches can use up to eight worke
 
 For a read-only benchmark of the saved world, run `dotnet build` and then `godot --fixed-fps 60 --disable-vsync --script tests/frametime.gd`. Append `-- "path/to/save"` to use another snapshot. The benchmark restores the saved camera and speed, unpauses in memory, streams the view, warms up for 120 frames and times 900 frames of the world scene without the HUD. It waits for each simulation batch before the next physics callback so slower runs cannot skip presentations. Compare wall-clock percentiles and frames over 16.67 ms on the same machine, and check that tick counts and state hashes match. Add `--headless` before `--script` to exclude GPU rendering.
 
-Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. New saves use version 20. Version 19 saves still load; older versions lack exclusive partnerships and are incompatible. Dates not recorded for people already deceased in version 19 appear as unknown. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
+Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. New saves use version 21. Versions 19 and 20 still load: traits are recalculated from genes and yearly counts are reconstructed from available lifetimes. Version 19 lacks some historical dates, so those counts can be incomplete. Versions before 19 lack exclusive partnerships and are incompatible. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
 
 After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and snapshot consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks positions against the serial baseline after 750 frames. It then times the batch containing the first roads (batch ending at tick 6,584) and checks roads and farm gates against the serial layout.
 
-After a Debug build, run `godot --headless --script tests/genetics.gd`. The [genetics checks](tests/GeneticsChecks.cs) exercise all trait thresholds and attribute effects, sample 100,000 founder/child pairs and compare tournament outcomes across 5,000 seeds per scenario. The [simulation test](tests/genetics.gd) checks displayed rules, fitness, births, placement and snapshot restoration in a seeded world.
+After a Debug build, run `godot --headless --script tests/genetics.gd`. The [genetics checks](tests/GeneticsChecks.cs) exercise trait thresholds and attribute effects, sample 100,000 founder/child pairs and compare tournament outcomes across 5,000 seeds per scenario. The [simulation test](tests/genetics.gd) checks displayed rules, fitness, births, placement and snapshot restoration in a seeded world.
 
 ## Human genetics
 
@@ -49,13 +49,13 @@ The [age multipliers](docs/genetics-roadmap.md#age-dependent-performance) apply 
 | Beach | Trees yield three wood instead of four. Gathering materials takes 5–25% longer depending on Intelligence and Curiosity. |
 | Large village (13+ residents) | Pantry runs target two meals instead of up to four. Care starts below 92% health rather than 85%. Sociability, Empathy and Discipline reduce the extra coordination time. |
 
-Run `godot --headless --script tests/adaptation.gd -- kinfield valley` after a Debug build for matched 20-year simulations. To isolate one pressure, put e.g. `--pressure=Forest` before the seeds (choices: Tundra, Mountain, Forest, Savanna, Beach, Village, All). The control disables environmental effects only. Both arms use identical starting populations, age effects and trait trade-offs.
+Run `godot --headless --script tests/adaptation.gd -- kinfield valley` after a Debug build for matched 20-year simulations. To isolate one pressure, put e.g. `--pressure=Forest` before the seeds (choices: Tundra, Mountain, Forest, Savanna, Beach, Village, All). The control disables environmental effects only. Both arms use identical starting populations and age effects.
 
 The [experiment](tests/AdaptationChecks.cs) reports exposure time, founder outcomes by trait and starting gene score, and cohort means. Work counts successful positive-value actions. Distinct tiles, time near threats, time visiting and HP lost are proxies for exploration, risk, social commitments and injury. Travel ratios use total distance; home distance uses time with a completed home. Groups overlap. Check exposure and cohort sizes before interpreting differences; a single pair cannot establish adaptation.
 
 ### Occupations and decisions
 
-Villages assign jobs by [attribute aptitude](agents/humans/HumanAttributes.cs), not by inherited professions. Each weighted score runs from 0 to 100. A score of 50 gives normal work speed; each point above or below 50 changes it by 0.5 percentage points before trait modifiers.
+Villages assign jobs by [attribute aptitude](agents/humans/HumanAttributes.cs), not by inherited professions. Each weighted score runs from 0 to 100. A score of 50 gives normal work speed; each point above or below 50 changes it by 0.5 percentage points.
 
 | Work | Aptitude |
 |---|---|
@@ -85,57 +85,106 @@ Press **C** to view current residents.
 
 Choose a portrait in the bottom bar, then click the map to place that human or animal. Click the portrait again, right-click, or press **Esc** to cancel placement.
 
-Right-click a human to see their attributes and family tree side by side. Hover over a trait badge for its requirements and effects, or an attribute for its origin. Clicking a blood relative updates the profile and highlight without moving the tree. Clicking someone unrelated by blood to the tree's root opens their own family tree instead. Partner cards show the other parents of children and later descendants. Hover over a child to see both parents' names. Deceased relatives keep a read-only profile with their identity, ancestry, traits and genes, but no active tasks, routes or needs. Hover over their age to see birth and death years and cause of death. Use **+** and **−** to zoom, and drag to pan without changing the inspected person.
+Right-click a human to see their attributes and family tree side by side. Hover over an attribute for its origin. Click any family member to open their profile and rebuild the tree around them, with all relationship labels relative to that person. Use **Back** to revisit earlier profiles with their previous zoom and pan. Closing the window clears this history. The tree shows grandparents, parents, aunts, uncles and first cousins on both sides, plus siblings, direct co-parents and children. Maternal relatives appear on the left and paternal relatives on the right. A relative on both sides appears once. Hover over a child to see both parents' names. Deceased relatives keep a read-only profile with their identity, ancestry, traits and genes, but no active tasks, routes or needs. Hover over their age to see birth and death years and cause of death. The tree opens on the inspected person and their immediate family. Use **−** to reveal extended relatives, **+** to zoom in, and drag to pan without changing the inspected person.
 
 The standalone Evolution panel is no longer part of the HUD. Run `godot --headless --script tests/evolution.gd` to check yearly sampling, lineage statistics and the profile-to-family-tree flow. The [roadmap](docs/genetics-roadmap.md#founder-contributions) explains founder contributions and the eight experimental candidates.
 
 ## Human traits
 
-A human expresses every rule satisfied by their final genes. Opposite rules cannot overlap. Physical, Mental and Personality describe what a trait affects. Frequency depends on the population's genes, not a fixed label or a random roll. The [trait catalog](agents/humans/HumanTraits.cs) defines 32 traits. Each rule below requires every listed condition.
+The [catalog](agents/humans/HumanTraits.cs) contains 64 traits in 32 opposing pairs. Both gene thresholds must hold after balancing. A person can express neither side of a pair, but never both. There is no random trait roll, preset job, or direct fitness bonus. Social traits use the existing genes, not a fourth chromosome group.
+
+Right-click a human and hover over a badge for its effect, requirements and opposite. When there are more than eight traits, click the **+N** badge for the full list. Each sheet below is ordered left to right, top to bottom.
+
+The seeded sample of 100,000 founders averaged 3.642 traits per person; 7,295 had none. These are observations, not quotas. Work preferences apply to discretionary decisions, not emergency food priorities. Regular adulthood begins at 21; the usual elder and lifespan thresholds are 60 and 90 years.
 
 ### Physical traits
 
+![Physical trait icons](assets/ui/hud/traits_1_4x4.svg)
+
 | Trait | Rule | Effect |
 |---|---|---|
-| Strong | Strength >= 69 | Carries 2 extra food, 2 extra wood and 1 extra stone. Gains hunger 8% faster. |
-| Weak | Strength <= 31 | Has a smaller build and carries 2 fewer units each of food and wood. |
-| Swift | Agility >= 69 | Moves 20% faster but gains 10% more fatigue per tile. |
-| Sluggish | Agility <= 31 | Moves 15% slower but gains 10% less fatigue per tile. |
-| Tireless | Endurance >= 85 | Uses 30% less energy for travel and exertion. |
-| Frail | Vitality <= 31 | Reduces maximum health by 15 HP. |
-| Iron Body | Vitality >= 74 and Endurance >= 65 | Takes 25% less damage from predators. |
-| Long-Lived | Vitality >= 85 | Can live to 117 years instead of 90. |
-| Athletic | Strength >= 58 and Agility >= 58 and Endurance >= 55 | Uses 15% less energy when walking. |
-| Hardy | Vitality >= 65 and Endurance >= 60 | Heals 50% faster while well fed. |
+| Brawny | Strength >= 65 and Endurance >= 55 | Carries 2 extra food, 2 extra wood and 1 extra stone. Heavy work is 10% faster; hunger rises 8% faster. |
+| Delicate | Strength <= 35 and Endurance <= 45 | Carries 2 fewer units each of food and wood. Heavy work is 10% slower; hunger rises 8% slower. |
+| Nimble | Agility >= 64 and Perception >= 56 | Moves 12% faster and does fine work 10% faster. |
+| Clumsy | Agility <= 36 and Perception <= 44 | Moves 12% slower and does fine work 10% slower. |
+| Energetic | Endurance >= 65 and Agility >= 55 | Gains 15% less fatigue from activity but gets hungry 6% faster. |
+| Lethargic | Endurance <= 35 and Agility <= 45 | Gains 15% more fatigue from activity but gets hungry 15% slower while resting. |
+| Robust | Vitality >= 65 and Strength >= 55 | Gains 12 maximum HP and takes 10% less predator damage. |
+| Fragile | Vitality <= 35 and Strength <= 45 | Loses 12 maximum HP and takes 10% more predator damage. |
+| Fast Healer | Vitality >= 63 and Discipline >= 57 | Heals 35% faster while well fed. |
+| Slow Healer | Vitality <= 37 and Discipline <= 43 | Heals 35% slower while well fed. |
+| Light Eater | Strength <= 43 and Discipline >= 64 | Gets 20% more relief per meal and waits longer before eating. |
+| Gluttonous | Strength >= 57 and Discipline <= 36 | Gets 20% less relief per meal and eats sooner. |
+| Cold Adapted | Endurance >= 62 and Vitality <= 41 | Uses 15% less food outdoors in tundra but 15% more in savanna. |
+| Heat Adapted | Endurance <= 38 and Vitality >= 59 | Uses 15% less food outdoors in savanna but 15% more in tundra. |
+| Long-Lived | Vitality >= 69 and Endurance >= 53 | Becomes an elder at 72 and can live to 108 years. |
+| Short-Lived | Vitality <= 31 and Endurance <= 47 | Becomes an elder at 48 and can live to 72 years. |
 
 ### Mental traits
 
+![Mental trait icons](assets/ui/hud/traits_2_4x4.svg)
+
 | Trait | Rule | Effect |
 |---|---|---|
-| Genius | Intelligence >= 85 | Crafts and builds 20% faster. |
-| Observant | Perception >= 69 | Searches 3 steps farther for resources. |
-| Oblivious | Perception <= 31 | Searches 3 fewer steps for resources. |
-| Photographic Memory | Memory >= 85 | Remembers resource sites 50% longer. |
-| Forgetful | Memory <= 31 | Remembers resource sites 30% less time. |
-| Adventurous | Curiosity >= 69 | Explores up to 20 steps during leisure, even after settling. |
-| Homebody | Curiosity <= 31 | Roams up to 5 steps during leisure and favors home. |
-| Resourceful | Intelligence >= 65 and Perception >= 60 | Gathers food, wood and stone 15% faster. |
-| Methodical | Intelligence >= 65 and Discipline >= 60 | Crafts, builds, plants and treats wounds 10% faster. |
-| Keen Senses | Perception >= 70 and Memory >= 55 | Spots prey 1 tile farther away and reacts to passing predators half a tile sooner. |
+| Ingenious | Intelligence >= 66 and Curiosity >= 54 | Crafts and builds 18% faster. |
+| Simple-Minded | Intelligence <= 34 and Curiosity <= 46 | Prefers gathering over crafting and building. |
+| Observant | Perception >= 64 and Intelligence >= 55 | Searches 3 steps farther for resources and spots prey 1 tile farther away. |
+| Oblivious | Perception <= 36 and Intelligence <= 45 | Searches 3 fewer steps for resources and spots prey 1 tile later. |
+| Retentive | Memory >= 65 and Perception >= 55 | Remembers sites, hazards and blocked routes 40% longer. |
+| Forgetful | Memory <= 35 and Perception <= 45 | Remembers sites, hazards and blocked routes 30% less time. |
+| Inquisitive | Curiosity >= 64 and Perception >= 55 | Strongly favors unexplored areas when roaming. |
+| Uncurious | Curiosity <= 36 and Perception <= 45 | Favors familiar areas when roaming. |
+| Strategic | Intelligence >= 62 and Memory >= 58 | Prioritizes planting, tending crops and stocking pantries for later. |
+| Impulsive | Intelligence <= 38 and Curiosity >= 59 | Prefers immediately available resources over future harvests. |
+| Focused | Discipline >= 64 and Memory >= 55 | Favors continuing the last productive activity. |
+| Distractible | Discipline <= 36 and Curiosity >= 58 | Favors switching activities instead of repeating work. |
+| Adaptable | Perception >= 61 and Memory <= 41 | Switches tasks more readily after an interruption. |
+| Rigid | Perception <= 39 and Memory >= 59 | Favors returning to interrupted tasks. |
+| Creative | Curiosity >= 61 and Agility >= 56 | Tries different work after a failure. |
+| Conventional | Curiosity <= 39 and Agility <= 44 | Prefers the last successful type of work after a failure. |
 
 ### Personality traits
 
+![Personality trait icons](assets/ui/hud/traits_3_4x4.svg)
+
 | Trait | Rule | Effect |
 |---|---|---|
-| Brave | Courage >= 69 | Can defend at 55% health rather than 65% as an adult. |
-| Coward | Courage <= 31 | Avoids fighting and reacts to passing predators a tile sooner as an adult. |
-| Kindhearted | Empathy >= 69 | Gives voluntary food offers 30% higher priority. |
-| Selfish | Empathy <= 31 | Reduces voluntary food offer priority by 35% and routine stockpile deposit priority by 20%. |
-| Workaholic | Discipline >= 69 | Prioritizes optional work 15% more while fed and rested. |
-| Lazy | Discipline <= 31 | Prioritizes optional work 15% less while fed and rested and leisure roaming 15% more. |
-| Outgoing | Sociability >= 69 | Seeks social visits every 4 seconds and gains 30% more trust on first greetings. |
-| Reserved | Sociability <= 31 | Checks for visits every 8 seconds. Gains 20% less trust on first greetings and 30% more thereafter. |
-| Team Player | Sociability >= 65 and Empathy >= 60 | Prefers shared work sites. Works 20% faster with someone within 3 tiles and 10% slower alone. |
-| Lone Wolf | Sociability <= 35 and Courage >= 60 | Prefers quiet work sites. Works 20% faster alone and 10% slower with someone within 3 tiles. |
-| Natural Leader | Sociability >= 70 and Intelligence >= 60 and Courage >= 55 | Adds 0.12 to the village leadership score. |
-| Compassionate | Empathy >= 65 and Discipline >= 60 | Gives treating wounded villagers 25% higher priority. |
+| Fearless | Courage >= 66 and Perception <= 43 | Tolerates closer wildlife and defends at lower health. |
+| Fearful | Courage <= 34 and Perception >= 57 | Avoids confrontation and gives wildlife a wider berth. |
+| Diligent | Discipline >= 64 and Endurance >= 55 | Gives optional work 15% higher priority. |
+| Lazy | Discipline <= 36 and Endurance <= 45 | Gives optional work 15% less priority and favors leisure. |
+| Patient | Discipline >= 62 and Agility <= 41 | Accepts longer journeys to work sites. |
+| Impatient | Discipline <= 38 and Agility >= 59 | Prefers nearby work over long trips. |
+| Ambitious | Courage >= 64 and Discipline >= 56 | Seeks complex work and gains a leadership advantage. |
+| Content | Courage <= 36 and Discipline <= 44 | Prefers routine work and is less likely to lead. |
+| Optimistic | Courage >= 63 and Vitality >= 57 | Remains willing to take on work after setbacks. |
+| Pessimistic | Courage <= 37 and Vitality <= 43 | Becomes reluctant to work after setbacks. |
+| Calm | Courage >= 63 and Memory >= 57 | Stays on task under moderate hunger or fatigue and reacts later to passing threats. |
+| Anxious | Courage <= 37 and Memory >= 59 | Rests earlier and reacts sooner to passing threats. |
+| Persistent | Discipline >= 63 and Courage <= 42 | Retries failed activities and remembers interrupted gathering goals longer. |
+| Easily Discouraged | Discipline <= 37 and Courage >= 58 | Avoids retrying failed activities and drops interrupted gathering goals sooner. |
+| Adventurous | Curiosity >= 65 and Courage >= 55 | Explores up to 20 steps even after settling. |
+| Homebody | Curiosity <= 35 and Courage <= 45 | Roams at most 5 steps during leisure and favors home. |
+
+### Social traits
+
+![Social trait icons](assets/ui/hud/traits_4_4x4.svg)
+
+| Trait | Rule | Effect |
+|---|---|---|
+| Extroverted | Sociability >= 65 and Curiosity >= 55 | Looks for social visits every 4 seconds. |
+| Introverted | Sociability <= 35 and Curiosity <= 45 | Looks for social visits every 9 seconds. |
+| Generous | Empathy >= 64 and Sociability >= 55 | Favors sharing food and depositing supplies. |
+| Greedy | Empathy <= 36 and Sociability <= 45 | Favors keeping supplies over voluntary sharing and deposits. |
+| Compassionate | Empathy >= 64 and Perception >= 55 | Gives treating wounds and helping hungry neighbors higher priority. |
+| Indifferent | Empathy <= 36 and Perception <= 45 | Gives treating wounds and helping hungry neighbors lower priority. |
+| Cooperative | Sociability >= 63 and Discipline >= 57 | Prefers work sites with others nearby. |
+| Independent | Sociability <= 37 and Intelligence >= 59 | Prefers working away from others. |
+| Charismatic | Sociability >= 66 and Courage >= 54 | Gains 25% more trust on first greetings and has a leadership advantage. |
+| Awkward | Sociability <= 34 and Courage <= 46 | Gains 25% less trust on first greetings and is less likely to lead. |
+| Loyal | Empathy >= 63 and Memory >= 57 | Builds trust faster with familiar people and favors helping friends. |
+| Fickle | Empathy <= 37 and Memory <= 43 | Builds trust more slowly with familiar people and favors new contacts. |
+| Protective | Courage >= 63 and Empathy >= 57 | More willing to defend when children or vulnerable villagers are nearby. |
+| Self-Preserving | Courage <= 37 and Empathy <= 43 | Retreats rather than defending when health is below 85%. |
+| Nurturing | Empathy >= 64 and Discipline >= 56 | Offers food to dependents earlier and prioritizes their care. |
+| Neglectful | Empathy <= 36 and Discipline <= 44 | Waits longer before offering extra food to dependents. Emergency care still takes priority. |

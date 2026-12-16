@@ -514,7 +514,9 @@ internal sealed class HumanVillage(Vector2I stockpile)
         var metrics = new Vector4(Math.Min(relevant / 6f, 1), (float)trust,
             Math.Min(_completed.GetValueOrDefault(candidate) / 6f, 1), (float)stamina);
         double score = LeaderWeights[(int)Priority].Dot(metrics) + 0.10 * (candidate.Attributes.Leadership - 0.5);
-        return candidate.Traits.Has(HumanTrait.NaturalLeader) ? score + 0.12 : score;
+        score += 0.06 * candidate.Traits.Bias(HumanTrait.Ambitious, HumanTrait.Content)
+            + 0.05 * candidate.Traits.Bias(HumanTrait.Charismatic, HumanTrait.Awkward);
+        return score;
     }
 
     private bool Outranks(HumanAgent candidate, double score, HumanAgent other, double otherScore)

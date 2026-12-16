@@ -16,6 +16,8 @@ internal sealed class HumanMemory(double recallSeconds = 120)
     private readonly OrderedDictionary<Vector2I, double> _blocked = new();
     private readonly Queue<HumanOutcome> _outcomes = new();
 
+    internal void SetRecall(double seconds) => recallSeconds = seconds;
+
     internal double Now { get; set; }
     internal IReadOnlyCollection<HumanOutcome> Outcomes => _outcomes;
 

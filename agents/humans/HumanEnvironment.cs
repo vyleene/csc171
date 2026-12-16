@@ -26,6 +26,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
 
 {
     internal const float ThreatSightRadius = 4;
+    [NonSerialized] internal bool UseSbx = false;
     private readonly Dictionary<Vector2I, HumanAgent> _sites = [];
     private readonly Dictionary<int, HumanAgent> _preyClaims = [];
     private readonly HashSet<Vector2I> _pastureTiles = [];

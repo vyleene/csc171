@@ -1,8 +1,8 @@
 # Genetics and evolution roadmap
 
-**Status: Phases 1–3 implemented.** Open Evolution with **E** and the family tree with **F**. Phase 3 adds the Lineages tab and tests eight candidates without changing the live catalog. See [age and environment](../README.md#age-and-environment) for the active rules and matched simulation commands.
+**Status:** The live [64-trait catalog](../README.md#human-traits) replaces the original 32. The standalone Evolution panel is now a test fixture. The earlier experiments below describe their original conditions.
 
-Kinfield has [12 genes and 32 traits](../README.md#human-genetics), a shared 600-point budget, [60/40 tournament selection](../agents/humans/HumanFamilies.cs), uniform crossover and [mutation](../agents/humans/HumanGenetics.cs). The examples in Phase 1 are illustrative. The checks in Phases 2 and 3 report measured results.
+Kinfield has [12 genes and 64 traits](../README.md#human-genetics), a shared 600-point budget, [60/40 tournament selection](../agents/humans/HumanFamilies.cs), uniform crossover and [mutation](../agents/humans/HumanGenetics.cs). The examples in Phase 1 are illustrative. The checks in Phases 2 and 3 report measured results.
 
 | Phase | Priority | Main question | Work |
 |---|---|---|---|
@@ -16,8 +16,8 @@ Kinfield has [12 genes and 32 traits](../README.md#human-genetics), a shared 600
 
 Show how many living humans express each trait, including traits with no current carriers. Compare that percentage with the original founding population, not a fixed rarity label.
 
-> **Strong · Physical**  
-> Strength ≥ 69  
+> **Brawny · Physical**<br>
+> Strength ≥ 65 and Endurance ≥ 55<br>
 > Living population: 24 of 156 (15.38%)  
 > Original founders: 2 of 22 (9.09%)  
 > Change: +6.29 percentage points
@@ -45,7 +45,7 @@ Keep the existing maternal and paternal indicators. Show the inherited value, mu
 
 Compare the child's expressed traits with both parents. Mark traits present in neither parent as **newly expressed**, and show which requirement prevented a parental trait from appearing in the child. Do not label a newly expressed trait as a mutation unless the gene record supports that explanation.
 
-For example, [Athletic](../README.md#physical-traits) requires Strength ≥ 58, Agility ≥ 58 and Endurance ≥ 55. A mother with 72/45/60 and a father with 43/70/56 both miss one requirement. A child with 72/70/56 can express Athletic through crossover alone. These are three scores from each chromosome; the remaining nine still share the global budget.
+For example, [Brawny](../README.md#physical-traits) requires Strength ≥ 65 and Endurance ≥ 55. Parents with scores of 72/45 and 43/60 both miss one requirement. A child with 72/60 can express Brawny through crossover alone.
 
 ## Phase 2: Make adaptation depend on circumstances
 
@@ -70,12 +70,12 @@ Test both benefits and costs. Some costs already follow from the [existing behav
 
 | Traits | Trade-off to evaluate |
 |---|---|
-| Strong | More carrying capacity versus greater food needs |
-| Swift / Sluggish | Travel time versus fatigue per tile |
+| Brawny / Delicate | More carrying capacity versus greater food needs |
+| Energetic / Lethargic | Activity fatigue versus food needs |
 | Adventurous / Homebody | Discovery versus exposure to danger and distance from shelter |
-| Workaholic / Lazy | Completed work versus time spent resting |
-| Outgoing / Reserved | New relationships versus interruptions to work |
-| Brave / Coward | Protecting others versus personal injury risk |
+| Diligent / Lazy | Completed work versus time spent resting |
+| Extroverted / Introverted | New relationships versus interruptions to work |
+| Fearless / Fearful | Protecting others versus personal injury risk |
 
 ### Age-dependent performance
 
@@ -121,7 +121,7 @@ The panel reports diversity across living people and the largest percentage fall
 
 ### Candidate traits
 
-Keep the current 32 until a candidate produces a distinct, observable decision or performance difference. Test each proposed rule against existing traits, including opposites, and measure its frequency before adoption.
+These prototype rules were evaluated against the original catalog. Some names now appear in the live catalog with different rules or effects.
 
 | Candidate | Category | Proposed rule | Behavior to test |
 |---|---|---|---|
@@ -136,7 +136,7 @@ Keep the current 32 until a candidate produces a distinct, observable decision o
 
 ### Phase 3 checks
 
-Run `godot --headless --script tests/genetics.gd` after a Debug build. The [candidate checks](../tests/GeneticsChecks.Candidates.cs) use founder seeds 0–99,999, check both boundaries of each rule, and compare matches with all 32 traits and their opposites. Overlap is the fraction of candidate carriers who also express the listed trait. The last column compares the same threshold chromosome with just the prototype effect off and on, in a controlled scenario.
+Run `godot --headless --script tests/genetics.gd` after a Debug build. The [candidate checks](../tests/GeneticsChecks.Candidates.cs) use founder seeds 0–99,999, check both boundaries of each rule, and compare matches with the current catalog and its opposites. The table below records the earlier 32-trait run. Overlap is the fraction of candidate carriers who also express the listed trait. The last column compares the same threshold chromosome with just the prototype effect off and on, in a controlled scenario.
 
 | Candidate | Frequency | Largest overlap | Control → prototype |
 |---|---:|---|---|
@@ -149,4 +149,4 @@ Run `godot --headless --script tests/genetics.gd` after a Debug build. The [cand
 | Independent | 3.036% | Reserved 1,980/3,036 | Withdraw shared food → gather personally |
 | Dependable | 1.736% | Workaholic 100% | Gather → resume construction |
 
-These fixtures demonstrate possible differences, not how often they would matter in a full world. Clumsy, Distracted, Reckless and Dependable are subsets of existing traits. Adding them would stack effects on those carriers. No candidate is enabled in normal play.
+These fixtures demonstrate possible differences, not how often they would matter in a full world. Prototype effects remain isolated from normal play.

@@ -81,8 +81,8 @@ public sealed partial class GeneticsChecks
             }
             string baseline = Probe(false), trial = Probe(true);
             Require(baseline != trial, $"No behavioral contrast: {name}");
-            var top = catalog.OrderByDescending(Joint).First();
-            GD.Print($"{name}: {hits[i]}/{samples}; highest overlap {top.Name} {Joint(top)}/{hits[i]}; {baseline} -> {trial}");
+            var top = catalog.OrderByDescending(Joint).FirstOrDefault();
+            GD.Print($"{name}: {hits[i]}/{samples}; highest overlap {top?.Name ?? "none"} {(top == null ? 0 : Joint(top))}/{hits[i]}; {baseline} -> {trial}");
         }
     }
 }
@@ -100,7 +100,7 @@ internal sealed partial class HumanAgent
             case Candidate.Resilient:
                 Needs.Fatigue = 0.65;
                 var rest = new Plan(Kind.Rest, default, Needs.Fatigue);
-                var task = new Plan(Kind.GatherWood, default, 0.75 * TaskPreference(Kind.GatherWood));
+                var task = new Plan(Kind.GatherWood, default, 0.75 * Attributes.Preference(Kind.GatherWood));
                 return Needs.Fatigue < (enabled ? 0.70 : RestAt) ? Choose(rest, task) : rest.Kind.ToString();
             case Candidate.Clumsy:
                 var craft = new ActionState(new(Kind.CraftAxe, default, 1, 1), Motion.Position);
@@ -144,9 +144,9 @@ internal sealed partial class HumanAgent
                 return Choose(new(Kind.StockpileWithdraw, default, 0.5),
                     new(Kind.Gather, default, 0.85 * Needs.Hunger * (enabled ? 1.3 : 1)));
             case Candidate.Dependable:
-                var unfinished = new Plan(Kind.BuildStructure, default, 0.5 * TaskPreference(Kind.BuildStructure));
+                var unfinished = new Plan(Kind.BuildStructure, default, 0.5 * Attributes.Preference(Kind.BuildStructure));
                 if (enabled) unfinished.Score *= 1.25;
-                return Choose(unfinished, new(Kind.Gather, default, 0.56 * TaskPreference(Kind.Gather)));
+                return Choose(unfinished, new(Kind.Gather, default, 0.56 * Attributes.Preference(Kind.Gather)));
             default:
                 throw new ArgumentOutOfRangeException(nameof(candidate));
         }

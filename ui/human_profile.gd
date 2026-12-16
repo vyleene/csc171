@@ -7,7 +7,7 @@ const Icon = Art.Icon
 const BADGE_SLOTS := 8
 # Groups follow the chromosome order used by the family tree and inheritance masks.
 const GROUPS := ["Physical", "Mental", "Personality"]
-const GROUP_COLORS := {"Physical": Color("ffad70"), "Mental": Color("82d8ff"), "Personality": Color("8ae7ab")}
+const GROUP_COLORS := {"Physical": Color("ffad70"), "Mental": Color("82d8ff"), "Personality": Color("8ae7ab"), "Social": Color("ff98c4")}
 const SCORE_HINTS := {
 	"Strength": "Improves heavy work, construction and physical power.",
 	"Endurance": "Reduces travel fatigue and supports sustained work.",
@@ -28,6 +28,7 @@ const SHEETS := [
 	preload("res://assets/ui/hud/traits_1_4x4.svg"),
 	preload("res://assets/ui/hud/traits_2_4x4.svg"),
 	preload("res://assets/ui/hud/traits_3_4x4.svg"),
+	preload("res://assets/ui/hud/traits_4_4x4.svg"),
 ]
 
 static func trait_icon(index: int) -> Texture2D:
@@ -156,6 +157,7 @@ func _trait_badge(key: String, entry: Dictionary, show_name: bool) -> PanelConta
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var icon := TextureRect.new()
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	icon.texture = trait_icon(entry.icon)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(icon)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Kind = Kinfield.People.HumanActionKind;
+using T = Kinfield.People.HumanTrait;
 
 namespace Kinfield.People;
 
@@ -44,7 +45,7 @@ internal sealed partial class HumanAgent
             return;
         if (Memory.Now < _nextVisit || !FreeToVisit) return;
 
-        _nextVisit = Memory.Now + (Traits.Has(HumanTrait.Outgoing) ? 4 : Traits.Has(HumanTrait.Reserved) ? 8 : 6);
+        _nextVisit = Memory.Now + (Traits.Has(T.Extroverted) ? 4 : Traits.Has(T.Introverted) ? 9 : 6);
         if (GuestVisit is { } visit)
         {
             var destination = visit.Destination.Stockpile;
@@ -153,7 +154,8 @@ internal sealed partial class HumanAgent
             || !other.CanReceiveFood || !other.Motion.AtAnchor || !other.Inventory.HasFoodSpace
             || Inventory.Food <= HandoffReserve(other)) return false;
         bool delivery = NeedsDelivery(other);
-        if (!delivery && other.Needs.Hunger < (IsDependent(other) ? 0.60 : Attributes.NeighborHunger)) return false;
+        if (!delivery && other.Needs.Hunger < (IsDependent(other)
+            ? 0.60 - 0.12 * Traits.Bias(T.Nurturing, T.Neglectful) : Attributes.NeighborHunger)) return false;
         if (starting && other.Action is not (null or Kind.Idle or Kind.Roam or Kind.FollowGuardian)
             && !(delivery && other.Action == Kind.Rest)) return false;
         if (approach) return delivery;
@@ -202,7 +204,11 @@ internal sealed partial class HumanAgent
                 : dependent && unfed ? 0.80
                 : 0.75 * recipient.Needs.Hunger * (0.65 + 0.35 * (dependent ? 1 : affinity)) * Math.Min(1, 0.7 + 0.15 * surplus);
             if (!dependent)
-                score *= Attributes.Sharing * (Traits.Has(HumanTrait.Kindhearted) ? 1.3 : Traits.Has(HumanTrait.Selfish) ? 0.65 : 1);
+                score *= Attributes.Sharing * (1 + 0.25 * Traits.Bias(T.Generous, T.Greedy)
+                    + 0.15 * Traits.Bias(T.Compassionate, T.Indifferent)
+                    + 0.15 * (2 * affinity - 1) * Traits.Bias(T.Loyal, T.Fickle));
+            else if (recipient.Needs.Hunger < Urgent)
+                score *= 1 + 0.15 * Traits.Bias(T.Nurturing, T.Neglectful);
             if (unfed && recipient.Needs.Hunger >= Urgent && Village is { UseLocalPantries: true }
                 && recipient.Village == Village)
             {
@@ -299,6 +305,8 @@ internal sealed partial class HumanAgent
         bond.Greetings++;
         if (childhood)
             bond.ChildhoodGreetings++;
-        GainAffinity(listener, bond, Attributes.GreetingGain * Traits.GreetingFactor(bond.Greetings == 1));
+        double rapport = bond.Greetings == 1 ? 0.25 * Traits.Bias(T.Charismatic, T.Awkward)
+            : 0.20 * Traits.Bias(T.Loyal, T.Fickle);
+        GainAffinity(listener, bond, Attributes.GreetingGain * (1 + rapport));
     }
 }

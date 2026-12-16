@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Kind = Kinfield.People.HumanActionKind;
+using T = Kinfield.People.HumanTrait;
 
 namespace Kinfield.People;
 
@@ -30,10 +31,23 @@ internal sealed partial class HumanAgent
         }
     }
 
+    private double DefenseThreshold()
+    {
+        if (Traits.Has(T.SelfPreserving)) return 0.85;
+        double threshold = Traits.Has(T.Fearless) ? 0.55 : 0.65;
+        if (!Traits.Has(T.Protective)) return threshold;
+        _world.FindNearby(Motion.Position, 4, _neighbors, ordered: false);
+        foreach (var other in _neighbors)
+            if (other != this && (other.Life.Stage == HumanStage.Child
+                || (Village != null && other.Village == Village && other.Needs.Health < 0.65)))
+                return threshold - 0.10;
+        return threshold;
+    }
+
     private HumanSighting? FightTarget()
     {
         if (_world.RepelPredator == null || Life.Stage != HumanStage.Adult || Memory.Now < _fightRetryAt
-            || Traits.Has(HumanTrait.Coward) || Needs.Health < (Traits.Has(HumanTrait.Brave) ? 0.55 : 0.65)
+            || Traits.Has(T.Fearful) || Needs.Health < DefenseThreshold()
             || Needs.Fatigue >= Urgent || Needs.Hunger >= Urgent)
             return null;
 
@@ -147,13 +161,16 @@ internal sealed partial class HumanAgent
         // Apply preferences once to both personal and village motivation. Keep
         // discretionary tasks below a dependent or emergency handoff.
         if (Needs.Hunger < Urgent && Needs.Fatigue < Urgent)
+        {
+            WeighTraitPreferences(options, firstTask, endTask);
             for (int i = firstTask; i < endTask; i++)
             {
                 var task = options[i];
-                task.Score *= TaskPreference(task.Kind);
+                task.Score *= Attributes.Preference(task.Kind);
                 if (priorityHandoff && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
                     task.Score = Math.Min(task.Score, 0.79);
             }
+        }
 
         bool needsHelp = (Life.Stage != HumanStage.Adult || Needs.Fatigue >= RestAt);
         double foodPriority = needsHelp ? 0.45 : HumanVillage.HouseholdHunger;
@@ -183,15 +200,61 @@ internal sealed partial class HumanAgent
         }
     }
 
-    private double TaskPreference(Kind kind)
+    // Read the existing outcome log once per decision. A failed plan affects
+    // the next choice, not every frame, and never bypasses a claim or a need.
+    private void WeighTraitPreferences(List<Plan> options, int first, int end)
     {
-        double score = Attributes.Preference(kind);
-        if (kind is Kind.Eat or Kind.Rest or Kind.ShelterRest or Kind.StockpileWithdraw
-            or Kind.HomeWithdraw || Needs.Hunger >= GatherAt || Needs.Fatigue >= RestAt)
-            return score;
-        if (kind == Kind.StockpileDeposit && Traits.Has(HumanTrait.Selfish))
-            score *= 0.8;
-        return score * (Traits.Has(HumanTrait.Workaholic) ? 1.15 : Traits.Has(HumanTrait.Lazy) ? 0.85 : 1);
+        if (first == end || Needs.Hunger >= GatherAt || Needs.Fatigue >= RestAt || Traits == T.None) return;
+        Kind? successful = null;
+        HumanOutcome? last = null;
+        foreach (var outcome in Memory.Outcomes)
+        {
+            if (Memory.Now - outcome.EndedAt > 36 || outcome.Action is Kind.Idle or Kind.Roam
+                or Kind.Flee or Kind.Fight or Kind.Rest or Kind.ShelterRest or Kind.Eat) continue;
+            last = outcome;
+            if (outcome.Status == HumanActionStatus.Success) successful = outcome.Action;
+        }
+
+        int company = Traits.Bias(T.Cooperative, T.Independent);
+        double willingness = 1 + 0.15 * Traits.Bias(T.Diligent, T.Lazy);
+        if (last is { Status: HumanActionStatus.Failure })
+            willingness += 0.18 * Traits.Bias(T.Optimistic, T.Pessimistic);
+        if (Traits.Has(T.Calm) && (Needs.Hunger > 0.30 || Needs.Fatigue > 0.40)) willingness += 0.10;
+
+        for (int i = first; i < end; i++)
+        {
+            var plan = options[i];
+            var kind = plan.Kind;
+            if (plan.PriorityDelivery || kind is Kind.Eat or Kind.Rest or Kind.ShelterRest
+                or Kind.StockpileWithdraw or Kind.HomeWithdraw or Kind.TreatWounds) continue;
+            double bias = willingness;
+            bool routine = kind is Kind.Gather or Kind.GatherWood or Kind.GatherStone or Kind.Chop or Kind.Harvest;
+            bool complex = kind is Kind.BuildStructure or Kind.BuildPasture or Kind.CraftAxe;
+            if (complex || routine)
+                bias += (complex ? 1 : -1) * (0.13 * Traits.Bias(T.Ambitious, T.Content)
+                    - (Traits.Has(T.SimpleMinded) ? 0.18 : 0));
+            if (kind is Kind.Plant or Kind.PlantTree or Kind.Till or Kind.Water or Kind.Weed or Kind.StockPantry)
+                bias += 0.20 * Traits.Bias(T.Strategic, T.Impulsive);
+            if (routine && Traits.Has(T.Impulsive)) bias += 0.12;
+            if (kind == Kind.StockpileDeposit) bias += 0.18 * Traits.Bias(T.Generous, T.Greedy);
+            if (kind == successful) bias += 0.16 * Traits.Bias(T.Focused, T.Distractible);
+            if (last is { Status: HumanActionStatus.Cancelled } interrupted && interrupted.Action == kind)
+                bias += 0.25 * Traits.Bias(T.Rigid, T.Adaptable);
+            if (last is { Status: HumanActionStatus.Failure } failed)
+            {
+                if (failed.Action == kind) bias += 0.22 * Traits.Bias(T.Persistent, T.EasilyDiscouraged);
+                else if (Traits.Has(T.Creative)) bias += 0.20;
+                if (kind == successful && Traits.Has(T.Conventional)) bias += 0.20;
+            }
+            bias += 0.015 * Math.Min(12, Motion.Tile.DistanceTo(plan.Target)) * Traits.Bias(T.Patient, T.Impatient);
+            if (company != 0)
+            {
+                _world.FindNearby(HumanMotion.Anchor(plan.Target), 3, _neighbors, ordered: false);
+                bool shared = _neighbors.Count > 1 || (_neighbors.Count == 1 && _neighbors[0] != this);
+                bias += (shared ? 0.15 : -0.10) * company;
+            }
+            plan.Score *= Math.Clamp(bias, 0.5, 1.6);
+        }
     }
 
     private static bool UrgentFood(Plan option) => option.Kind is Kind.Gather or Kind.Eat or Kind.Harvest or Kind.HarvestLivestock
@@ -199,7 +262,7 @@ internal sealed partial class HumanAgent
 
     private void AddRoutine(List<Plan> options, HumanReachability search, HumanAgent guardian)
     {
-        if (Needs.Fatigue >= RestAt)
+        if (Needs.Fatigue >= RestAt + 0.06 * Traits.Bias(T.Calm, T.Anxious))
             options.Add(new(Kind.Rest, Motion.Tile, Needs.Fatigue, 3));
         if (guardian != null)
         {
@@ -226,12 +289,12 @@ internal sealed partial class HumanAgent
         bool leisure = Needs.Hunger < GatherAt;
         if (leisure)
             AddPartnerVisit(options, search);
-        bool explore = leisure && Traits.Has(HumanTrait.Adventurous);
-        bool stayClose = leisure && Traits.Has(HumanTrait.Homebody);
+        bool explore = leisure && Traits.Has(T.Adventurous);
+        bool stayClose = leisure && Traits.Has(T.Homebody);
         int steps = explore ? 20 : stayClose ? 5 : Needs.Hunger >= 0.70 ? 8 : 16;
-        if (leisure && FamilyHome is { } visit && Motion.Position.DistanceSquaredTo(HumanMotion.Anchor(visit)) > 4)
+        if (leisure && !explore && FamilyHome is { } visit && Motion.Position.DistanceSquaredTo(HumanMotion.Anchor(visit)) > 4)
         {
-            foreach (var cell in search.Within(18)[1..])
+            foreach (var cell in search.Within(stayClose ? 5 : 18)[1..])
             {
                 if (HumanMotion.Anchor(cell).DistanceSquaredTo(HumanMotion.Anchor(visit)) > 4
                     || !RoamTargetOpen(cell) || _world.HasTraffic(cell, this))
@@ -270,8 +333,7 @@ internal sealed partial class HumanAgent
         if (roam is { } targetTile)
         {
             double curiosity = Needs.Hunger < Urgent ? Attributes.Preference(Kind.Roam) : 1;
-            if (leisure && Traits.Has(HumanTrait.Lazy))
-                curiosity *= 1.15;
+            if (leisure && Traits.Has(T.Lazy)) curiosity *= 1.15;
             options.Add(new(Kind.Roam, targetTile, 0.28 * curiosity * (1 - Needs.Fatigue)));
         }
     }
@@ -306,7 +368,7 @@ internal sealed partial class HumanAgent
             double score = offset.Length() + 4 * offset.Normalized().Dot(_roamHeading);
             int recent = _recentSectors.IndexOf(HumanMotion.Cell(point / 5));
             if (recent >= 0)
-                score -= 8.0 * (recent + 1) / _recentSectors.Count;
+                score -= (8.0 + 12 * Traits.Bias(T.Inquisitive, T.Uncurious)) * (recent + 1) / _recentSectors.Count;
             if (_world.HasTraffic(cell, this))
                 score -= 6;
             best = Math.Max(best, score);
@@ -336,7 +398,7 @@ internal sealed partial class HumanAgent
         bool volunteerFood, Vector2I shortage)
     {
         double hunger = Needs.Hunger;
-        if (Inventory.Food > 0 && hunger >= 0.45)
+        if (Inventory.Food > 0 && hunger >= EatAt)
             options.Add(new(Kind.Eat, Motion.Tile, hunger, 1.5));
         bool seekFood = volunteerFood || (hunger >= GatherAt
             && Inventory.Food == 0
@@ -481,7 +543,7 @@ internal sealed partial class HumanAgent
             return;
         bool forage = options.Exists(option => option.Kind == Kind.Gather);
         double range = (InForest ? 4 : 6) + (Effective(Gene.Perception) - 50) / 50.0
-            + (Traits.Has(HumanTrait.KeenSenses) ? 1 : 0);
+            + Traits.Bias(T.Observant, T.Oblivious);
         foreach (var prey in _world.Prey(Motion.Position))
         {
             double distance = Motion.Position.DistanceTo(prey.Position);
@@ -688,9 +750,7 @@ internal sealed partial class HumanAgent
             bool building = preference is HumanWork.Construction or HumanWork.Materials;
             double weight = group.Beds > 0 && members >= group.Beds && building
                 && (preference == HumanWork.Construction || shortage != Vector2I.Zero) ? 0.50 : 0.34;
-            // Prefer work sites that suit the villager, without overriding urgent needs or deliveries.
-            double company = plan.Kind is Kind.Hunt or Kind.StockpileDeposit ? 1 : CompanyFactor(HumanMotion.Anchor(plan.Target));
-            double score = plan.Score + weight * priority * group.WorkPreference(preference) * company;
+            double score = plan.Score + weight * priority * group.WorkPreference(preference);
             bool delivery = Job != null && assignment == HumanWork.Hauling
                 && group.PriorityDelivery(plan.Transfer.Value, Inventory, members);
             // Keep the specialty useful even when only a few supplies are missing.

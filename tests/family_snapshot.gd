@@ -1,9 +1,8 @@
 extends SceneTree
 
 # Read-only exercise of the actual HUD against a saved world. Pass an optional
-# snapshot path after -- and a number of years to advance in memory.
+# snapshot path after --, years to advance in memory, and optional root indices.
 var people: Array[Dictionary] = []
-var ancestors: Array[Dictionary] = []
 var failures := 0
 var clicks := 0
 var switches := 0
@@ -50,29 +49,29 @@ func _click(control: Control, drag := Vector2.ZERO) -> void:
 
 
 # Build an independent reference from the saved parent links, not FamilyLineage.
-func _walk(index: int, direction: String) -> Dictionary:
-	var seen := {}
-	var pending := [index]
-	while not pending.is_empty():
-		var current: int = pending.pop_back()
-		if seen.has(current):
-			continue
-		seen[current] = true
-		for relative in people[current][direction]:
-			pending.append(relative.index)
-	return seen
-
-
 func _relatives(index: int) -> Dictionary:
-	var expected := ancestors[index].duplicate()
-	var descendants := _walk(index, "children")
+	var expected := {index: ""}
 	for parent in people[index].parents:
+		expected[parent.index] = ""
+		var side := "Maternal" if parent.female else "Paternal"
+		for grandparent in people[parent.index].parents:
+			expected[grandparent.index] = side
+			for relative in people[grandparent.index].children:
+				if relative.index == parent.index:
+					continue
+				if expected.get(relative.index, side) != side:
+					expected[relative.index] = "Both sides"
+				else:
+					expected[relative.index] = side
+				for cousin in people[relative.index].children:
+					expected[cousin.index] = side if expected.get(cousin.index, side) == side else "Both sides"
 		for sibling in people[parent.index].children:
-			descendants[sibling.index] = true
-	for member in descendants:
-		expected[member] = true
-		for parent in people[member].parents:
-			expected[parent.index] = true
+			expected[sibling.index] = ""
+	for child in people[index].children:
+		expected[child.index] = ""
+		for parent in people[child.index].parents:
+			if not expected.has(parent.index):
+				expected[parent.index] = ""
 	return expected
 
 
@@ -107,9 +106,8 @@ func _run() -> void:
 	print("Year ", humans.WorldYear(), " / ", summary)
 	for i in summary.count:
 		people.append(humans.InspectFamily(i))
-	for i in people.size():
-		ancestors.append(_walk(i, "parents"))
-	for i in people.size():
+	var roots := range(people.size()) if args.size() <= 2 else Array(args.slice(2)).map(func(s): return s.to_int())
+	for i in roots:
 		var expected := _relatives(i)
 		if expected.size() > largest:
 			largest = expected.size()
@@ -119,13 +117,43 @@ func _run() -> void:
 		var who: String = people[i].full_name
 		_check(canvas.get_child_count() == expected.size(), who + ": wrong card count")
 		var area: Rect2 = tree.get_node("Branch").get_global_rect().grow(1)
+		for j in expected:
+			if expected[j] == "":
+				var member := canvas.get_node("Person%d" % j) as Control
+				_check(area.encloses(member.get_global_rect()), who + ": immediate family clipped")
+		var initial_zoom := canvas.scale.x
+		for step in 30:
+			if area.encloses(canvas.get_global_rect()):
+				break
+			_click(tree.get_node("ZoomOut"))
+		if tree._fit < 0.5 and tree._immediate_family.size.x < canvas.size.x - 40:
+			_check(initial_zoom > canvas.scale.x, who + ": did not focus on immediate family")
 		_check(area.encloses(canvas.get_global_rect()), who + ": tree not fitted")
+		var occupied: Array[Rect2] = []
+		for card in canvas.get_children():
+			var rect: Rect2 = card.get_rect()
+			for other in occupied:
+				_check(not rect.intersects(other), who + ": overlapping family cards")
+			occupied.append(rect)
+		var children: Array = people[i].children
+		if not children.is_empty():
+			var coparents := {}
+			var span: Rect2 = tree._boxes[children[0].index]
+			for child in children:
+				span = span.merge(tree._boxes[child.index])
+				for parent in people[child.index].parents:
+					coparents[parent.index] = true
+			if coparents.size() == 2:
+				var pair: Rect2 = tree._boxes[coparents.keys()[0]].merge(tree._boxes[coparents.keys()[1]])
+				_check(is_equal_approx(pair.get_center().x, span.get_center().x), who + ": children off center")
 		for j in expected:
 			var card := canvas.get_node_or_null("Person%d" % j) as Control
 			var context: String = who + " -> " + people[j].full_name
 			_check(card != null, context + ": missing card")
 			if not card:
 				continue
+			if expected[j] != "":
+				_check(expected[j] in card.accessibility_name, context + ": wrong family side")
 			var shared := 0
 			for parent in people[j].parents:
 				if people[i].parents.any(func(p): return p.index == parent.index):
@@ -145,23 +173,22 @@ func _run() -> void:
 				if overlap.has_area():
 					overlaps += 1
 					print(context, " ", button.name, " covers %.1f%%" % (100 * overlap.get_area() / card.get_global_rect().get_area()))
-			var related := ancestors[i].keys().any(func(a): return ancestors[j].has(a))
-			var before := canvas.get_transform()
-			var cards := canvas.get_children()
 			_click(card)
 			clicks += 1
-			_check(profile.inspected_index == j and tree._selected_index == j, context + ": selection failed")
-			_check(tree._person.index == (i if related else j), context + ": wrong tree root")
-			_check(profile.get_node("Contents/Vitals").visible != people[j].dead, context + ": vitals")
-			_check(profile.get_node("Contents/Header/Info/Line/Follow").visible != people[j].dead, context + ": Follow")
+			_check(profile.inspected_index == j and tree._person.index == j, context + ": wrong profile or tree root")
+			var relatives := _relatives(j)
+			_check(tree._boxes.size() == relatives.size() and tree._boxes.has_all(relatives.keys()), context + ": wrong relatives after click")
+			_check(profile.get_node("Contents/Identity/Details/Vitals").visible != people[j].dead, context + ": vitals")
+			_check(profile.get_node("%Follow").visible != people[j].dead, context + ": Follow")
+			_check(profile._info.get_node("Generation").text == profile.generation_label(tree._person.generation + 1), context + ": generation")
 			if people[j].dead:
 				deceased += 1
-			if related:
-				_check(canvas.get_children() == cards and canvas.get_transform() == before, context + ": tree moved")
-			else:
+			if i != j:
 				switches += 1
-				hud.show_traits(humans.InspectFamilyMember(i))
-		_click(tree.get_node("Close"))
+				_click(hud.get_node("%ProfileBack"))
+				_check(tree._person.index == i and profile.inspected_index == i, context + ": back failed")
+			_check(hud.get_node("%ProfileBack").disabled, context + ": unexpected history")
+		_click(hud.get_node("%ProfileClose"))
 		_check(not tree.is_visible_in_tree(), who + ": failed to close")
 	if largest_index >= 0:
 		hud.show_traits(humans.InspectFamilyMember(largest_index))
@@ -178,7 +205,7 @@ func _run() -> void:
 		for step in 30:
 			_click(tree.get_node("ZoomOut"))
 		_check(canvas.scale.x <= fit + 0.001, "Zoom-out limit")
-	print("Trees: ", people.size(), " / clicks: ", clicks, " / switches: ", switches,
+	print("Trees: ", roots.size(), " / clicks: ", clicks, " / switches: ", switches,
 		" / deceased clicks: ", deceased, " / sibling clicks: ", siblings, " / half-siblings: ", half_siblings)
 	print("Largest: ", largest_index, " / ", largest, " cards; zoom overlaps: ", overlaps, "; failures: ", failures)
 	layer.free()

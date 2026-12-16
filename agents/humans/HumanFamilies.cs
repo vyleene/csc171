@@ -12,6 +12,10 @@ internal sealed class HumanFamilies(int seed)
 {
     private const int SelectionSalt = 0x50414952;
     private const double FitterPairWinChance = 0.60;
+#if DEBUG
+    [NonSerialized] internal double? TestWinChance;
+    [NonSerialized] internal int SinglePairs, Ties, Contests, FitterWins;
+#endif
 
     private readonly SimulationRandom _selection = new(seed ^ SelectionSalt);
 
@@ -224,7 +228,13 @@ internal sealed class HumanFamilies(int seed)
     private Pair? SelectPair(List<Pair> candidates)
     {
         if (candidates.Count == 0) return null;
-        if (candidates.Count == 1) return candidates[0];
+        if (candidates.Count == 1)
+        {
+#if DEBUG
+            SinglePairs++;
+#endif
+            return candidates[0];
+        }
 
         // Draw uniformly without replacement by skipping the first index on the second draw.
         int first = _selection.Next(candidates.Count);
@@ -232,13 +242,27 @@ internal sealed class HumanFamilies(int seed)
         if (second >= first) second++;
 
         // Only the two contestants need fitness scores. Rank matters, not the size of the gap.
-        double firstWinChance = candidates[first].Fitness.CompareTo(candidates[second].Fitness) switch
+        int rank = candidates[first].Fitness.CompareTo(candidates[second].Fitness);
+        double chance = FitterPairWinChance;
+#if DEBUG
+        chance = TestWinChance ?? chance;
+#endif
+        double firstWinChance = rank switch
         {
-            > 0 => FitterPairWinChance,
-            < 0 => 1 - FitterPairWinChance,
+            > 0 => chance,
+            < 0 => 1 - chance,
             _ => 0.5,
         };
-        return _selection.NextDouble() < firstWinChance ? candidates[first] : candidates[second];
+        bool firstWon = _selection.NextDouble() < firstWinChance;
+#if DEBUG
+        if (rank == 0) Ties++;
+        else
+        {
+            Contests++;
+            if (firstWon == (rank > 0)) FitterWins++;
+        }
+#endif
+        return firstWon ? candidates[first] : candidates[second];
     }
 
     // Scoped to one village check. A birth or a move can invalidate every entry.
@@ -327,7 +351,7 @@ internal sealed class HumanFamilies(int seed)
             int profileSeed = world.CharacteristicSeeds.NextBirth();
             var record = new HumanGenetics.Inheritance();
             var attributes = HumanGenetics.InheritAttributes(profileSeed, mother.Attributes, partner.Attributes,
-                record);
+                record, world.UseSbx);
             int decisionSeed = _random.Next();
             bool female = _random.Next(2) == 0;
             _ = new HumanAgent(world, birthTiles[index], decisionSeed, 0, female, parents,

@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-
 using System.Linq;
 using Godot;
 using Kinfield.AI.Utility;
 using Kinfield.Entities;
+using T = Kinfield.People.HumanTrait;
 
 namespace Kinfield.People;
 
@@ -57,21 +57,15 @@ internal sealed partial class HumanAgent
         Attributes = attributes ?? HumanAttributes.Generate(profileSeed);
         Traits = HumanTraits.Express(Attributes);
 
-        int load = Traits.Has(HumanTrait.Strong) ? 2 : Traits.Has(HumanTrait.Weak) ? -2 : 0;
-        // Even the weakest worker must be able to carry the three stones for crafting.
-        Inventory = new(HumanInventory.BaseFood + load, HumanInventory.BaseWood + load,
-            HumanInventory.BaseStone + (load > 0 ? 1 : 0));
-        int maximum = Attributes.MaxHealth - (Traits.Has(HumanTrait.Frail) ? 15 : 0);
-        Needs = new(maximum);
-
-        MaximumAge = HumanLife.MaximumAge * (Traits.Has(HumanTrait.LongLived) ? 1.3 : 1);
-        Memory = new(Attributes.RecallSeconds * (Traits.Has(HumanTrait.PhotographicMemory) ? 1.5
-            : Traits.Has(HumanTrait.Forgetful) ? 0.7 : 1));
-        // Preserve the original hunger and movement stream across the trait migration.
+        Inventory = new();
+        Needs = new(MaximumHealth);
+        Memory = new(RecallDuration);
+        Life = new(age);
+        ApplyTraitLimits();
+        // Keep the seeded hunger and movement sequence stable.
         _random.NextDouble(); // formerly curiosity
         Needs.Hunger += 0.08 * _random.NextDouble() - 0.04;
         _random.NextDouble(); // formerly endurance
-        Life = new(age);
         Motion = new(start, world.Walkable, (tile, target) => world.Move(this, tile, target), seed, world.Routes);
         Female = female;
         Parents = parents ?? Array.Empty<HumanAgent>();
@@ -100,34 +94,76 @@ internal sealed partial class HumanAgent
     internal HumanLife Life { get; }
     internal HumanMotion Motion { get; private set; }
     [field: Historical]
-    internal HumanTrait Traits { get; }
+    internal HumanTrait Traits { get; private set; }
+    private int MaximumHealth => Attributes.MaxHealth + 12 * Traits.Bias(T.Robust, T.Fragile);
+    private double RecallDuration => Attributes.RecallSeconds *
+        (Traits.Has(T.Retentive) ? 1.4 : Traits.Has(T.Forgetful) ? 0.7 : 1);
+
+    private void ApplyTraitLimits()
+    {
+        double lifespan = 1 + 0.2 * Traits.Bias(T.LongLived, T.ShortLived);
+        Life.ElderThreshold = HumanLife.ElderAge * lifespan;
+        MaximumAge = HumanLife.MaximumAge * lifespan;
+        Inventory?.SetBuild(Traits.Bias(T.Brawny, T.Delicate));
+    }
+
+    internal void RestoreTraitLimits(bool legacy)
+    {
+        if (legacy) Traits = HumanTraits.Express(Attributes);
+        ApplyTraitLimits();
+        if (!legacy || Death != HumanDeath.None) return;
+        Needs.HP.Resize(MaximumHealth);
+        Memory.SetRecall(RecallDuration);
+        // The new elder threshold can move a legacy resident into or out
+        // of the workforce without a birthday on the next tick.
+        if (Village != null && Life.Stage == HumanStage.Adult && Job == null)
+            Village.Jobs.Join(this);
+        else if (Village != null && Life.Stage != HumanStage.Adult && Job != null)
+            Village.Jobs.Leave(this);
+    }
+
     private double Effective(Gene gene) => Attributes.Effective(gene, Life.Stage);
     private Pressure LocalPressure => _world.PressureAt(Motion.Tile);
     private bool InForest => LocalPressure == Pressure.Forest;
     internal int WoodYield(Vector2I site) => _world.PressureAt(site) == Pressure.Beach
         ? HumanInventory.ChopYield - 1 : HumanInventory.ChopYield;
-    internal double Stamina => Attributes.Stamina(Life.Stage) / (Traits.Has(HumanTrait.Tireless) ? 0.7 : 1);
+    internal double Stamina => Attributes.Stamina(Life.Stage) / (1 - 0.15 * Traits.Bias(T.Energetic, T.Lethargic));
     internal double TravelStamina
     {
         get
         {
-            double cost = Traits.Has(HumanTrait.Swift) ? 1.10 : Traits.Has(HumanTrait.Sluggish) ? 0.90 : 1;
+            double cost = 1;
             if ((_world.Pressures & Pressure.Mountain) != 0 && _world.MountainTrail(Motion.Tile))
                 cost *= 1.35 - (Effective(Gene.Strength) + Effective(Gene.Agility) + Effective(Gene.Endurance)) / 1200;
-            return Stamina / (cost * (Traits.Has(HumanTrait.Athletic) ? 0.85 : 1));
+            return Stamina / cost;
         }
     }
 
-    internal double HungerFactor => (Traits.Has(HumanTrait.Strong) ? 1.08 : 1)
-        * (!IsIndoors && LocalPressure == Pressure.Tundra
-            ? 1.25 - (Effective(Gene.Vitality) + Effective(Gene.Endurance)) / 1000 : 1);
+    private double EatAt => 0.45 + 0.09 * Traits.Bias(T.LightEater, T.Gluttonous);
+    internal double HungerFactor
+    {
+        get
+        {
+            double rate = 1 + 0.08 * Traits.Bias(T.Brawny, T.Delicate);
+            if (Traits.Has(T.Energetic)) rate *= 1.06;
+            if (Traits.Has(T.Lethargic) && Action is HumanActionKind.Rest or HumanActionKind.ShelterRest)
+                rate *= 0.85;
+            if (IsIndoors) return rate;
+            int climate = Traits.Bias(T.ColdAdapted, T.HeatAdapted);
+            return LocalPressure switch
+            {
+                Pressure.Tundra => rate * (1.25 - (Effective(Gene.Vitality) + Effective(Gene.Endurance)) / 1000)
+                    * (1 - 0.15 * climate),
+                Pressure.Savanna => rate * (1 + 0.15 * climate),
+                _ => rate,
+            };
+        }
+    }
+
     internal int ResourceRange => Attributes.ResourceRange(Life.Stage)
-        + (Traits.Has(HumanTrait.Observant) ? 3 : Traits.Has(HumanTrait.Oblivious) ? -3 : 0)
-        - (InForest ? 4 : 0);
-    internal double MaximumAge { get; }
-    internal float Pace => Attributes.PaceFactor(Life.Stage)
-        * (Traits.Has(HumanTrait.Swift) ? 1.2f : Traits.Has(HumanTrait.Sluggish) ? 0.85f : 1);
-    internal float BodyScale => Traits.Has(HumanTrait.Strong) ? 1.25f : Traits.Has(HumanTrait.Weak) ? 0.8f : 1;
+        + 3 * Traits.Bias(T.Observant, T.Oblivious) - (InForest ? 4 : 0);
+    internal double MaximumAge { get; private set; }
+    internal float Pace => Attributes.PaceFactor(Life.Stage) * (1 + 0.12f * Traits.Bias(T.Nimble, T.Clumsy));
     [field: Historical]
     internal double NetValue { get; private set; }
     internal HumanNeeds Needs { get; private set; }
@@ -233,7 +269,7 @@ internal sealed partial class HumanAgent
         if (_active != null)
             _active.Distance += distance;
         Needs.Advance(delta, distance, distance > 0 ? TravelStamina : 1, Life.Stage, _world.Food,
-            HungerFactor, Attributes.HealingRate(Life.Stage) * (Traits.Has(HumanTrait.Hardy) ? 1.5 : 1));
+            HungerFactor, Attributes.HealingRate(Life.Stage) * (1 + 0.35 * Traits.Bias(T.FastHealer, T.SlowHealer)));
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else if (!IsIndoors)
@@ -244,8 +280,7 @@ internal sealed partial class HumanAgent
     {
         if (!CanBeHunted)
             return false;
-        double amount = damage * (Traits.Has(HumanTrait.IronBody) ? 0.75 : 1);
-        Needs.HP.Damage(amount);
+        Needs.HP.Damage(damage * (1 - 0.10 * Traits.Bias(T.Robust, T.Fragile)));
         if (Needs.Health == 0)
             Die(HumanDeath.Predation);
         return true;
@@ -331,7 +366,7 @@ internal sealed partial class HumanAgent
         if (Life.Stage == HumanStage.Adult && _threats.Count > 0)
         {
             double caution = 3 - Attributes.Courage / 100.0 + (Effective(Gene.Perception) - 50) / 200.0
-                + (Traits.Has(HumanTrait.Coward) ? 1 : 0) + (Traits.Has(HumanTrait.KeenSenses) ? 0.5 : 0);
+                + 0.65 * Traits.Bias(T.Fearful, T.Fearless) + 0.35 * Traits.Bias(T.Anxious, T.Calm);
             for (int i = _threats.Count - 1; i >= 0; i--)
                 if (!_threats[i].PursuingHuman
                     && Motion.Position.DistanceSquaredTo(_threats[i].Position) > caution * caution)
@@ -436,7 +471,7 @@ internal sealed partial class HumanAgent
                 or HumanActionKind.MilkCow => Needs.Fatigue >= Urgent,
             HumanActionKind.ShelterRest => Needs.Hunger >= Urgent,
             HumanActionKind.Roam or HumanActionKind.FollowGuardian => Needs.Fatigue >= RestAt
-                || (Needs.Hunger >= 0.45 && (Inventory.Food > 0
+                || (Needs.Hunger >= EatAt && (Inventory.Food > 0
                     || (Motion.AtAnchor && EmergencyStockpileAvailable())))
                 || (Needs.Hunger >= Urgent && (Inventory.Food > 0
                     || (Needs.Hunger >= 0.90 && EmergencyStockpileAvailable()))),

@@ -26,13 +26,13 @@ func _check(path: String) -> bool:
 	var humans := world.GetHumans()
 	var founder: Dictionary = humans.InspectHuman(0)
 	var baseline: Dictionary = humans.EvolutionPopulation()
-	if baseline.alive != 22 or baseline.counts.size() != 32 or baseline.counts != baseline.founders.counts:
+	if baseline.alive != 22 or baseline.counts.size() != founder.catalog.size() or baseline.counts != baseline.founders.counts:
 		return false
 	var empty := {"alive": 0, "founders": baseline}
-	if Profile.prevalence(empty, "Strong") != "No data" or Profile.prevalence_change(empty, "Strong") != "":
+	if Profile.prevalence(empty, "Example") != "No data" or Profile.prevalence_change(empty, "Example") != "":
 		return false
-	var example := {"alive": 156, "counts": {"Strong": 24}, "founders": {"alive": 22, "counts": {"Strong": 2}}}
-	if Profile.prevalence_change(example, "Strong") != "+6.29":
+	var example := {"alive": 156, "counts": {"Example": 24}, "founders": {"alive": 22, "counts": {"Example": 2}}}
+	if Profile.prevalence_change(example, "Example") != "+6.29":
 		return false
 	if founder.vitals.efficiency != 0.5 or not _valid_profile(founder):
 		return false
@@ -144,7 +144,7 @@ func _check(path: String) -> bool:
 
 
 func _valid_profile(person: Dictionary) -> bool:
-	if person.scores.size() != 12 or person.catalog.size() != 32:
+	if person.scores.size() != 12:
 		return false
 	var total := 0
 	for score: int in person.scores.values():
@@ -153,7 +153,7 @@ func _valid_profile(person: Dictionary) -> bool:
 		total += score
 	if total != 600:
 		return false
-	var counts := {"Physical": 0, "Mental": 0, "Personality": 0}
+	var counts := {"Physical": 0, "Mental": 0, "Personality": 0, "Social": 0}
 	for key: String in person.catalog:
 		var entry: Dictionary = person.catalog[key]
 		if not counts.has(entry.category):
@@ -167,8 +167,11 @@ func _valid_profile(person: Dictionary) -> bool:
 			matches = matches and (score >= threshold if parts[1] == ">=" else score <= threshold)
 		if matches != person.traits.has(key) or (matches and person.traits.has(entry.opposite)):
 			return false
-	if counts != {"Physical": 10, "Mental": 10, "Personality": 12}:
-		return false
+		if Profile.trait_icon(entry.icon).get_size() != Vector2(24, 24):
+			return false
+	for count in counts.values():
+		if count != 16:
+			return false
 	var v: Dictionary = person.vitals
 	var condition := pow(v.hp / person.max_hp * v.satiety * v.energy, 1.0 / 3.0)
 	# The profile shows completed years; fitness uses fractional age.

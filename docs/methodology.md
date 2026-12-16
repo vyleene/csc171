@@ -51,16 +51,16 @@ Balance(y):
 
 *C. Trait Expression*
 
-&emsp;The model evaluates 32 traits from the balanced chromosome: 10 physical, 10 mental, and 12 personality traits. Let $R_k$ denote the set of inclusive threshold tests for trait $k$. The indicator $\mathbf{1}\{r(\mathbf{x})\}$ equals one when test $r$ holds and zero otherwise. Trait expression is defined by
+&emsp;The model evaluates 64 traits from the balanced chromosome: 16 each in the physical, mental, personality, and social categories. Let $R_k$ denote the set of inclusive threshold tests for trait $k$. The indicator $\mathbf{1}\{r(\mathbf{x})\}$ equals one when test $r$ holds and zero otherwise. Trait expression is defined by
 
 $$
 T_k(\mathbf{x})=\prod_{r\in R_k}\mathbf{1}\{r(\mathbf{x})\}.
 \tag{4}
 $$
 
-&emsp;For example, Athletic requires Strength and Agility of at least 58 and Endurance of at least 55. A child can meet all three requirements by combining scores from two parents who each meet only a subset. A newly expressed trait therefore does not, by itself, establish that a mutation occurred.
+&emsp;For example, Brawny requires Strength of at least 65 and Endurance of at least 55. A child can meet both requirements by combining scores from two parents who each meet only a subset. A newly expressed trait therefore does not, by itself, establish that a mutation occurred.
 
-&emsp;Attributes affect performance both continuously and through discrete thresholds. Increasing Agility from 68 to 69 raises base movement speed and activates Swift, which increases movement speed by 20% and fatigue per tile by 10%. Age modifies effective capabilities but does not alter the chromosome or its expressed traits.
+&emsp;Attributes affect performance both continuously and through discrete thresholds. With Perception of at least 56, increasing Agility from 63 to 64 raises base movement speed and activates Nimble, which increases movement speed by 12% and fine work speed by 10%. Age modifies effective capabilities but does not alter the chromosome or its expressed traits.
 
 *D. Fitness Evaluation and Parent Selection*
 
@@ -159,7 +159,7 @@ where the three terms denote effective Strength, Agility, and Endurance, respect
 
 *G. Outcome Measures and Statistical Analysis*
 
-&emsp;The primary outcome is the number of direct children per founder, including founders who die or have no children. We classify founders by initial Endurance using the neutral reference of 50, not the Tireless threshold of 85. For seed $s$ and condition $a$, let $\bar{Y}_{s,a,+}$ and $\bar{Y}_{s,a,-}$ denote mean offspring counts for founders with Endurance at least 50 and below 50, respectively. We define the group gap $G$, paired difference $D$, and mean effect over $N$ complete pairs as
+&emsp;The primary outcome is the number of direct children per founder, including founders who die or have no children. We classify founders by initial Endurance using the neutral reference of 50, not a trait threshold. For seed $s$ and condition $a$, let $\bar{Y}_{s,a,+}$ and $\bar{Y}_{s,a,-}$ denote mean offspring counts for founders with Endurance at least 50 and below 50, respectively. We define the group gap $G$, paired difference $D$, and mean effect over $N$ complete pairs as
 
 $$
 \begin{aligned}

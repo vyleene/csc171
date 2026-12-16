@@ -202,7 +202,7 @@ func _generations(groups: Array) -> void:
 
 
 func _draw_history() -> void:
-	if _samples.is_empty():
+	if _samples.is_empty() or _trait.selected < 0:
 		return
 	var key := _trait.get_item_text(_trait.selected)
 	var peak := 1

@@ -217,7 +217,7 @@ public sealed partial class WorldHumans : RefCounted
             if (human.Death != HumanDeath.None || (!displayed && human.IsIndoors))
                 continue;
             var position = displayed ? _renderPositions[slot] : human.Motion.Position;
-            var center = position + Vector2.Up * (0.25f * human.BodyScale);
+            var center = position + Vector2.Up * 0.25f;
             float distance = point.DistanceSquaredTo(center);
             if (distance >= best)
                 continue;
@@ -520,7 +520,7 @@ public sealed partial class WorldHumans : RefCounted
             Batch means = new();
             double diversity = Diversity(group, means);
             var traits = HumanTraits.Catalog.Select(t => (t.Name, Count: group.Count(h => h.Traits.Has(t.Trait))))
-                .OrderByDescending(t => t.Count).First();
+                .OrderByDescending(t => t.Count).FirstOrDefault();
             result.Add(new()
             {
                 ["generation"] = group.Key, ["total"] = group.Count(),
@@ -634,13 +634,8 @@ public sealed partial class WorldHumans : RefCounted
                 actionFrame = fight.Frame + 1;
             }
             // Bits 0–8: art, clip and facing. Bits 9–13: action frame + 1.
-            // Bits 14–15: body size. Bits 16–17: locomotion animation rate.
-            int size = human.Traits.Has(HumanTrait.Strong) ? 1 : human.Traits.Has(HumanTrait.Weak) ? 2 : 0;
-            int speed = !human.Motion.IsMoving ? 0 : human.Traits.Has(HumanTrait.Swift) ? 1
-                : human.Traits.Has(HumanTrait.Sluggish) ? 2 : 0;
             _renderPoses[count] = HumanEntityProfile.ArtId(stage, human.Female)
-                | ((int)Clip(human, stage) << 3) | (facesLeft ? 256 : 0) | (actionFrame << 9)
-                | (size << 14) | (speed << 16);
+                | ((int)Clip(human, stage) << 3) | (facesLeft ? 256 : 0) | (actionFrame << 9);
             count++;
         }
         _renderCount = count;

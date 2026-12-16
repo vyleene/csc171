@@ -37,6 +37,14 @@ internal sealed class HumanInventory(int foodCapacity = HumanInventory.BaseFood,
     internal bool CanCraft => !HasAxe && Wood >= 2 && Stone >= 3;
     internal const int ChopYield = 4;
 
+    // A legacy save may carry more than the new limit. Keep its cargo.
+    internal void SetBuild(int build)
+    {
+        FoodCapacity = BaseFood + 2 * build;
+        WoodCapacity = BaseWood + 2 * build;
+        StoneCapacity = BaseStone + Math.Max(0, build);
+    }
+
     internal void CombineStorage(HumanInventory other, int reclaimedWood, int reclaimedStone)
     {
         Food += other.Food;

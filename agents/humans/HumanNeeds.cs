@@ -27,7 +27,7 @@ internal sealed class HumanNeeds(int maximum = 100)
     internal double HungerGain(double seconds, HumanFood food, double ageRate = 1) =>
         food.HungerPerSecond * seconds * ageRate;
     internal static double TravelFatigue(double distance, double endurance) => 0.025 * distance / endurance;
-    internal void Eat(HumanFood food) => Hunger = Math.Clamp(Hunger - food.MealRelief, 0, 1);
+    internal void Eat(HumanFood food, double relief = 1) => Hunger = Math.Clamp(Hunger - food.MealRelief * relief, 0, 1);
     internal void Rest(double amount) => Fatigue = Math.Clamp(Fatigue - amount, 0, 1);
 }
 
@@ -39,7 +39,9 @@ internal sealed class HumanLife(double age)
     internal const double MaximumAge = 90 * SecondsPerYear;
 
     internal double Age { get; private set; } = age;
-    internal HumanStage Stage => Age < AdultAge ? HumanStage.Child : Age < ElderAge ? HumanStage.Adult : HumanStage.Elder;
+    // Derived from the owner's traits, never part of the saved chromosome.
+    [NonSerialized] internal double ElderThreshold = ElderAge;
+    internal HumanStage Stage => Age < AdultAge ? HumanStage.Child : Age < ElderThreshold ? HumanStage.Adult : HumanStage.Elder;
     internal bool SeekingFamily { get; set; }
 
     internal void Advance(double delta)

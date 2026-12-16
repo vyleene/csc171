@@ -5,9 +5,15 @@ namespace Kinfield.Simulation;
 public sealed class HitPoints(int maximum)
 {
     private double _recoveryDelay;
-    public int Maximum { get; } = maximum;
+    public int Maximum { get; private set; } = maximum;
     public double Current { get; private set; } = maximum;
     public double Fraction => Current / Maximum;
+
+    internal void Resize(int limit)
+    {
+        Current = Fraction * limit;
+        Maximum = limit;
+    }
 
     internal void Damage(double amount, bool combat = true)
     {

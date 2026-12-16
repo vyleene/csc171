@@ -47,12 +47,14 @@ func _run() -> void:
 	hud.add_child(panel)
 	var table: Tree = panel.get_node("Contents/Table")
 	panel.open(scene)
-	var passed := table.get_root().get_child_count() == 32
+	var passed := table.get_root().get_child_count() == 64
 	for order in [1, 2, 3, 0]:
 		panel._sort.select(order)
 		panel._select(0)
 		var previous := 0 if order == 1 else 22
 		for row: TreeItem in table.get_root().get_children():
+			if row.get_text(0) == "No matching traits":
+				continue
 			var count := row.get_text(1).get_slice(" ", 0).to_int()
 			if order == 0:
 				passed = passed and count <= previous
@@ -88,16 +90,42 @@ func _run() -> void:
 	profile.refresh(scene._humans)
 	passed = passed and profile.get_node("Contents/Rows").get_child_count() == 3
 	for group in profile.get_node("Contents/Rows").get_children():
-		passed = passed and group.get_child(1).get_child_count() == 4
-	var traits: Dictionary = scene._humans.InspectHuman(0).traits
+		passed = passed and group.get_child(0).get_child(1).get_child_count() == 4
+	for ordinal in ["1st", "2nd", "3rd", "11th", "12th", "13th", "18th", "21st"]:
+		passed = passed and profile.generation_label(ordinal.to_int()) == "%s Generation" % ordinal
+	var person: Dictionary = scene._humans.InspectHuman(0)
 	var badges := profile.get_node("%Badges")
-	passed = passed and badges.get_child_count() == maxi(1, traits.size())
+	passed = passed and badges.get_child_count() == clampi(person.traits.size(), 1, 8)
 	for badge in badges.get_children():
-		if not traits.is_empty():
-			passed = passed and traits.has(badge.accessibility_name) and not badge.tooltip_text.is_empty()
+		if not person.traits.is_empty() and not badge is Button:
+			passed = passed and person.traits.has(badge.accessibility_name) and badge.accessibility_name in badge.tooltip_text
+	profile._fill_traits({})
+	await process_frame
+	await process_frame
+	var compact_size: Vector2 = profile.size
+	passed = passed and compact_size == Vector2(548, 600)
+	profile._fill_traits(person.catalog)
+	await process_frame
+	await process_frame
+	passed = passed and profile.size == compact_size and badges.get_child_count() == 8
+	var follow := profile.get_node("%Follow") as Button
+	var header := profile.get_node("Contents/Identity/Details/Header") as Control
+	passed = passed and follow.get_global_rect().end.x == header.get_global_rect().end.x
+	passed = passed and badges.global_position.y > header.get_global_rect().end.y
+	passed = passed and badges.get_global_rect().end.y < profile._vitals.global_position.y
+	passed = passed and badges.get_child(-1).text == "+57"
+	_click(badges.get_child(-1))
+	passed = passed and profile.get_node("TraitPopup").visible and profile.get_node("%AllTraits").get_child_count() == 64
+	profile._fill_traits(person.traits)
+	passed = passed and not profile.get_node("TraitPopup").visible
 	passed = passed and hud.get_node("%FamilyTree").is_visible_in_tree()
 	passed = passed and hud.get_node("%FamilyTree")._person.index == 0
 	world.AdvanceSteps(1.0 / 30, 20 * 1080 - 1260)
+	# Trait-driven decisions affect when a second child arrives.
+	for year in 15:
+		if range(22).any(func(i): return scene._humans.InspectFamily(i).children.size() >= 2):
+			break
+		world.AdvanceSteps(1.0 / 30, 1080)
 	var latest: int = scene._humans.FamilySummary().latest
 	passed = passed and latest >= 0
 	panel.open(scene)
@@ -117,8 +145,11 @@ func _run() -> void:
 	var canvas: Control = tree.get_node("Branch/Canvas")
 	passed = passed and tree.is_visible_in_tree() and tree._person.index == latest
 	passed = passed and canvas.get_child_count() == scene._humans.FamilyLineage(latest).size() + 1
-	passed = passed and tree.get_node("Branch").get_global_rect().grow(1).encloses(canvas.get_global_rect())
+	var view: Rect2 = tree.get_node("Branch").get_global_rect().grow(1)
+	passed = passed and view.encloses(canvas.get_node("Person%d" % latest).get_global_rect())
 	var fitted := canvas.scale.x
+	var back: Button = hud.get_node("%ProfileBack")
+	passed = passed and back.disabled
 	passed = passed and fitted <= 1.0
 	_click(tree.get_node("ZoomIn"))
 	passed = passed and canvas.scale.x > fitted
@@ -126,36 +157,32 @@ func _run() -> void:
 	var partner_index: int = tree._person.parents[1].index
 	var parent_card: Control = canvas.get_node("Person%d" % parent_index)
 	_click(parent_card, Vector2(18, 10))
-	passed = passed and profile.inspected_index == latest
-	var view := canvas.get_transform()
-	var original_cards := canvas.get_children()
-	_click(parent_card)
-	passed = passed and profile.inspected_index == parent_index and tree._person.index == latest
-	passed = passed and tree._selected_index == parent_index and canvas.get_transform() == view
-	passed = passed and canvas.get_children() == original_cards
+	passed = passed and profile.inspected_index == latest and back.disabled
 	_click(tree.get_node("ZoomOut"))
 	passed = passed and is_equal_approx(canvas.scale.x, fitted)
-
-	# Both parents are related to the child, but not to each other. Switching
-	# profiles must compare against the tree root rather than the last selection.
-	hud._show_profile(parent_index)
-	await process_frame
-	original_cards = canvas.get_children()
-	view = canvas.get_transform()
+	_click(parent_card)
+	passed = passed and profile.inspected_index == parent_index and tree._person.index == parent_index
+	_click(tree.get_node("ZoomIn"))
+	var previous_view := canvas.get_transform()
+	# The child's other parent is now a partner. Every click rebuilds the cards.
 	var partner_card: Control = canvas.get_node("Person%d" % partner_index)
 	passed = passed and "Partner" in partner_card.accessibility_name
 	var child_card: Control = canvas.get_node("Person%d" % latest)
 	for parent in scene._humans.InspectFamily(latest).parents:
 		passed = passed and parent.full_name in child_card.tooltip_text
-	_click(child_card)
-	passed = passed and profile.inspected_index == latest and tree._person.index == parent_index
-	passed = passed and canvas.get_children() == original_cards and canvas.get_transform() == view
 	_click(partner_card)
 	passed = passed and profile.inspected_index == partner_index and tree._person.index == partner_index
-	passed = passed and tree._selected_index == partner_index
 	passed = passed and "Partner" in canvas.get_node("Person%d" % parent_index).accessibility_name
 	_click(canvas.get_node("Person%d" % latest))
-	passed = passed and profile.inspected_index == latest and tree._person.index == partner_index
+	passed = passed and profile.inspected_index == latest and tree._person.index == latest
+	passed = passed and "Mother" in canvas.get_node("Person%d" % parent_index).accessibility_name
+	_click(canvas.get_node("Person%d" % latest))
+	for previous in [partner_index, parent_index, latest]:
+		_click(back)
+		passed = passed and profile.inspected_index == previous and tree._person.index == previous
+		if previous == parent_index:
+			passed = passed and canvas.get_transform().is_equal_approx(previous_view)
+	passed = passed and back.disabled
 	# Opening a child's tree directly must retain their siblings, once per person.
 	var checked_siblings := false
 	for i in 22:
@@ -166,19 +193,20 @@ func _run() -> void:
 		var sibling: Dictionary = children[1]
 		hud._show_profile(first_child)
 		await process_frame
+		passed = passed and back.disabled
 		var sibling_card: Control = canvas.get_node("Person%d" % sibling.index)
 		var role := "Sister" if sibling.female else "Brother"
 		passed = passed and sibling_card.accessibility_name.begins_with(role)
 		passed = passed and sibling_card.position.y == canvas.get_node("Person%d" % first_child).position.y
 		passed = passed and canvas.get_child_count() == tree._boxes.size()
-		original_cards = canvas.get_children()
 		_click(sibling_card)
-		passed = passed and profile.inspected_index == sibling.index and tree._person.index == first_child
-		passed = passed and canvas.get_children() == original_cards
+		passed = passed and profile.inspected_index == sibling.index and tree._person.index == sibling.index
+		passed = passed and canvas.has_node("Person%d" % first_child)
 		checked_siblings = true
 		break
 	passed = passed and checked_siblings
-	tree.get_node("Close").pressed.emit()
+	_click(hud.get_node("%ProfileClose"))
+	passed = passed and back.disabled
 	passed = passed and not profile.is_visible_in_tree() and not hud.get_node("%FamilyTree").is_visible_in_tree()
 	interface_layer.free()
 	scene.free()
