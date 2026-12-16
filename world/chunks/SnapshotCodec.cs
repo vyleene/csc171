@@ -15,12 +15,13 @@ namespace Kinfield.Chunks;
 // A versioned, field-based snapshot of the simulation, not the Godot scene.
 // The declared fields determine the schema; the file cannot name arbitrary
 // types, methods or constructors. Bump SaveVersion for schema changes.
-internal sealed class SnapshotCodec(BinaryReader input, BinaryWriter output, int size, Action checkpoint)
+internal sealed class SnapshotCodec(BinaryReader input, BinaryWriter output, int size, Action checkpoint, int version)
 {
     private readonly Dictionary<object, int> _ids = new(ReferenceEqualityComparer.Instance);
     private readonly List<object> _objects = [null];
     private readonly Queue<(Type Type, object Value)> _pending = new();
     private readonly Dictionary<Type, FieldInfo[]> _fields = [];
+    private FieldInfo[] _historicalFields;
     private readonly Dictionary<Type, Type[]> _variants = [];
     private readonly Dictionary<Type, Action<object>> _collections = [];
     private bool Reading => input != null;
@@ -223,7 +224,19 @@ internal sealed class SnapshotCodec(BinaryReader input, BinaryWriter output, int
                     BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
                     .Where(f => !f.IsDefined(typeof(NonSerializedAttribute)) && !typeof(Delegate).IsAssignableFrom(f.FieldType))
                     .OrderBy(f => f.Name, StringComparer.Ordinal));
+            if (type == typeof(HumanAgent))
+            {
+                all.RemoveAll(f => f.GetCustomAttribute<HistoricalAttribute>()?.Since > version);
+                _historicalFields = all.Where(f => f.IsDefined(typeof(HistoricalAttribute))).ToArray();
+            }
             _fields[type] = fields = all.ToArray();
+        }
+        // The marker precedes the fields: on read, Death is not populated yet.
+        if (version >= 20 && value is HumanAgent human)
+        {
+            bool archived = Reading ? input.ReadBoolean() : human.Death != HumanDeath.None;
+            if (!Reading) output.Write(archived);
+            if (archived) fields = _historicalFields;
         }
         foreach (var field in fields)
         {

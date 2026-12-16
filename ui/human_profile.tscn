@@ -2,9 +2,6 @@
 
 [ext_resource type="Script" path="res://ui/human_profile.gd" id="script"]
 
-[sub_resource type="ButtonGroup" id="tabs"]
-resource_local_to_scene = true
-
 [sub_resource type="StyleBoxFlat" id="track"]
 bg_color = Color(0.07, 0.06, 0.14, 1)
 
@@ -12,7 +9,7 @@ bg_color = Color(0.07, 0.06, 0.14, 1)
 bg_color = Color(1, 1, 1, 1)
 
 [node name="Traits" type="PanelContainer"]
-custom_minimum_size = Vector2(680, 448)
+custom_minimum_size = Vector2(550, 556)
 script = ExtResource("script")
 
 [node name="Contents" type="VBoxContainer" parent="."]
@@ -25,7 +22,7 @@ theme_override_constants/separation = 14
 
 [node name="Portrait" type="TextureRect" parent="Contents/Header"]
 layout_mode = 2
-custom_minimum_size = Vector2(104, 112)
+custom_minimum_size = Vector2(108, 138)
 expand_mode = 1
 stretch_mode = 5
 
@@ -43,6 +40,7 @@ theme_override_constants/separation = 8
 layout_mode = 2
 theme_type_variation = &"Heading"
 size_flags_horizontal = 3
+text_overrun_behavior = 3
 
 [node name="Follow" type="Button" parent="Contents/Header/Info/Line"]
 layout_mode = 2
@@ -50,21 +48,6 @@ custom_minimum_size = Vector2(84, 36)
 text = "Follow"
 mouse_default_cursor_shape = 2
 tooltip_text = "Close profile and follow on the map"
-
-[node name="Family" type="Button" parent="Contents/Header/Info/Line"]
-layout_mode = 2
-custom_minimum_size = Vector2(128, 36)
-text = "Family tree"
-mouse_default_cursor_shape = 2
-tooltip_text = "View parents, children and genetic traits"
-
-[node name="Close" type="Button" parent="Contents/Header/Info/Line"]
-layout_mode = 2
-text = "X"
-custom_minimum_size = Vector2(36, 36)
-tooltip_text = "Close (Esc)"
-accessibility_name = "Close profile"
-mouse_default_cursor_shape = 2
 
 [node name="Age" type="Label" parent="Contents/Header/Info"]
 layout_mode = 2
@@ -76,10 +59,19 @@ layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.81, 0.4, 1)
 tooltip_text = "Primary village job"
 
-[node name="Action" type="Label" parent="Contents/Header/Info"]
+[node name="BadgeScroll" type="ScrollContainer" parent="Contents/Header/Info"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.89, 0.89, 1)
-text_overrun_behavior = 3
+custom_minimum_size = Vector2(0, 72)
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="Badges" type="HFlowContainer" parent="Contents/Header/Info/BadgeScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 4
 
 [node name="Vitals" type="HBoxContainer" parent="Contents"]
 layout_mode = 2
@@ -162,64 +154,15 @@ layout_mode = 2
 custom_minimum_size = Vector2(46, 0)
 horizontal_alignment = 2
 
-[node name="Tabs" type="HBoxContainer" parent="Contents"]
+[node name="Divider" type="ColorRect" parent="Contents"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 38)
-theme_override_constants/separation = 8
+custom_minimum_size = Vector2(0, 2)
+color = Color(0.32, 0.27, 0.47, 1)
 
-
-[node name="Traits" type="Button" parent="Contents/Tabs"]
-layout_mode = 2
-size_flags_horizontal = 3
-toggle_mode = true
-button_group = SubResource("tabs")
-mouse_default_cursor_shape = 2
-text = "Traits"
-button_pressed = true
-
-[node name="Stats" type="Button" parent="Contents/Tabs"]
-layout_mode = 2
-size_flags_horizontal = 3
-toggle_mode = true
-button_group = SubResource("tabs")
-mouse_default_cursor_shape = 2
-text = "Attributes (600)"
-tooltip_text = "12 inherited attributes share a fixed budget of 600 points."
-
-[node name="Catalog" type="Button" parent="Contents/Tabs"]
-layout_mode = 2
-size_flags_horizontal = 3
-toggle_mode = true
-button_group = SubResource("tabs")
-mouse_default_cursor_shape = 2
-text = "Catalog"
-tooltip_text = "Browse all traits. Stars mark traits this person has. Select a trait to see its attribute requirements."
-
-[node name="TraitScroll" type="ScrollContainer" parent="Contents"]
+[node name="Rows" type="VBoxContainer" parent="Contents"]
 layout_mode = 2
 size_flags_vertical = 3
-horizontal_scroll_mode = 0
-follow_focus = true
-
-[node name="Named" type="GridContainer" parent="Contents/TraitScroll"]
-columns = 2
-theme_override_constants/h_separation = 8
-theme_override_constants/v_separation = 6
-layout_mode = 2
-size_flags_horizontal = 3
-
-
-[node name="Detail" type="Label" parent="Contents"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 66)
-vertical_alignment = 1
-autowrap_mode = 2
-theme_type_variation = &"Sign"
-
-[node name="Rows" type="HBoxContainer" parent="Contents"]
-layout_mode = 2
-visible = false
-theme_override_constants/separation = 24
+theme_override_constants/separation = 12
 
 [node name="VitalsRefresh" type="Timer" parent="."]
 wait_time = 0.5

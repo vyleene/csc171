@@ -16,6 +16,13 @@ internal enum HumanActionKind
     CollectEggs, MilkCow, FetchProvisions, StockPantry, TreatWounds, ReceiveCare, PlantTree,
 }
 
+// Only these fields belong to a historical profile in a world snapshot.
+[AttributeUsage(AttributeTargets.Field)]
+internal sealed class HistoricalAttribute(int since = 19) : Attribute
+{
+    internal int Since { get; } = since;
+}
+
 internal sealed partial class HumanAgent
 {
     private const double Urgent = 0.80;
@@ -23,13 +30,13 @@ internal sealed partial class HumanAgent
     private const double RestAt = 0.55;
     private const double HomeRestAt = 0.46;
     private const double HomeRested = 0.09;
-    private readonly HumanEnvironment _world;
-    private readonly Random _random;
-    private readonly List<Vector2I> _recentSectors = [];
+    private HumanEnvironment _world;
+    private Random _random;
+    private List<Vector2I> _recentSectors = [];
     private Vector2 _roamHeading;
     private Vector2I? _lastObserved;
-    private readonly List<HumanSighting> _threats = [];
-    private readonly List<Vector2> _avoidance = [];
+    private List<HumanSighting> _threats = [];
+    private List<Vector2> _avoidance = [];
     private (HumanResource Kind, Vector2I Tile, double Until)? _resume;
     private double _huntRetryAt;
     private double _fightRetryAt;
@@ -43,6 +50,7 @@ internal sealed partial class HumanAgent
         int? characteristicSeed = null)
     {
         _world = world;
+        BirthTime = world.Time - age;
         _random = new SimulationRandom(seed);
         // Founders use the decision seed for their profile. Newborn and placement profiles have separate streams.
         int profileSeed = characteristicSeed ?? seed;
@@ -86,9 +94,12 @@ internal sealed partial class HumanAgent
             world.Time, start, age, female, mother, father) ?? 0;
     }
 
+    [field: Historical]
     internal HumanAttributes Attributes { get; }
+    [field: Historical]
     internal HumanLife Life { get; }
-    internal HumanMotion Motion { get; }
+    internal HumanMotion Motion { get; private set; }
+    [field: Historical]
     internal HumanTrait Traits { get; }
     private double Effective(Gene gene) => Attributes.Effective(gene, Life.Stage);
     private Pressure LocalPressure => _world.PressureAt(Motion.Tile);
@@ -117,21 +128,43 @@ internal sealed partial class HumanAgent
     internal float Pace => Attributes.PaceFactor(Life.Stage)
         * (Traits.Has(HumanTrait.Swift) ? 1.2f : Traits.Has(HumanTrait.Sluggish) ? 0.85f : 1);
     internal float BodyScale => Traits.Has(HumanTrait.Strong) ? 1.25f : Traits.Has(HumanTrait.Weak) ? 0.8f : 1;
+    [field: Historical]
     internal double NetValue { get; private set; }
-    internal HumanNeeds Needs { get; }
+    internal HumanNeeds Needs { get; private set; }
 
-    internal HumanInventory Inventory { get; }
-    internal HumanMemory Memory { get; }
+    internal HumanInventory Inventory { get; private set; }
+    internal HumanMemory Memory { get; private set; }
+    [field: Historical]
     internal int Id { get; }
+    [field: Historical]
     internal long PopulationId { get; }
+    [field: Historical]
     internal HumanName Name { get; }
+    [field: Historical]
     internal bool Female { get; }
+    [field: Historical]
     internal IReadOnlyList<HumanAgent> Parents { get; }
+    [field: Historical]
     internal EntryOrigin Origin { get; }
+    [field: Historical]
     internal int Generation { get; }
 
+    [field: Historical]
     internal HumanGenetics.Inheritance Inheritance { get; init; }
     internal double LastBirth { get; set; } = double.NegativeInfinity;
+    internal HumanAgent Partner { get; private set; }
+
+    internal bool CanPairWith(HumanAgent other) =>
+        Death == HumanDeath.None && other.Death == HumanDeath.None &&
+        ((Partner == null && other.Partner == null) || (Partner == other && other.Partner == this));
+
+    internal void PairWith(HumanAgent other)
+    {
+        if (other == this || !CanPairWith(other))
+            throw new System.InvalidOperationException("Invalid or already committed partners.");
+        Partner = other;
+        other.Partner = this;
+    }
     internal HumanWork? Job { get; set; }
     internal HumanVillage Village
     {
@@ -156,9 +189,16 @@ internal sealed partial class HumanAgent
     internal HumanVillage.Shelter Home { get; set; }
     internal HumanAgent Guardian { get; set; }
     internal Vector2I? FamilyHome { get; set; }
+    [field: Historical]
     internal HumanDeath Death { get; private set; }
+    [field: Historical(20)]
+    internal double? BirthTime { get; private set; }
+    [field: Historical(20)]
+    internal double? DeathTime { get; private set; }
+    [field: Historical(20)]
+    internal Vector2 DeathPosition { get; private set; }
     internal bool CanBeHunted => Death == HumanDeath.None && !IsIndoors;
-    internal bool HasThreat => _threats.Count != 0;
+    internal bool HasThreat => _threats is { Count: > 0 };
     internal HumanActionKind? Action => _incomingFood != null ? HumanActionKind.ReceiveFood
         : _medic != null ? HumanActionKind.ReceiveCare : _active?.Plan.Kind;
     internal Vector2I? Destination => _active?.Target;
@@ -215,6 +255,12 @@ internal sealed partial class HumanAgent
     {
         Needs.HP.Damage(Needs.HP.Current);
         Death = cause;
+        DeathTime = _world.Time;
+        if (Partner != null)
+        {
+            Partner.Partner = null;
+            Partner = null;
+        }
         Village?.RemoveResident(this);
         _world.RecordDeath();
         Village?.Jobs.Leave(this);
@@ -223,7 +269,41 @@ internal sealed partial class HumanAgent
         if (!IsIndoors)
             _world.RemoveFromSpace(this);
         Finish(HumanActionStatus.Cancelled);
-        _incomingFood = null;
+        ReleaseSimulationState();
+    }
+
+    partial void CaptureFinalObservations();
+
+    // Keep the same object so family links and outstanding references stay valid.
+    // A predator may still be feeding at the final position.
+    private void ReleaseSimulationState()
+    {
+        CaptureFinalObservations();
+        DeathPosition = Motion.Position;
+        _world = null;
+        _random = null;
+        _recentSectors = null;
+        _threats = null;
+        _avoidance = null;
+        _neighbors = null;
+        _relationships = null;
+        _incomingFood = _medic = Guardian = null;
+        _village = null;
+        Home = null;
+        FamilyHome = null;
+        Job = null;
+        Motion = null;
+        Memory = null;
+        Inventory = null;
+        Needs = null;
+    }
+
+    internal void UpgradeLegacyProfile(double now)
+    {
+        if (Death == HumanDeath.None)
+            BirthTime = now - Life.Age;
+        else
+            ReleaseSimulationState(); // v19 did not record when death occurred.
     }
 
     private void Observe()

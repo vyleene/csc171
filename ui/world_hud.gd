@@ -12,14 +12,11 @@ const CONTROLS := [
 	["1   2   4", "Set game speed"],
 	["WASD or drag", "Pan with keys or left / middle drag"],
 	["Wheel or + / -", "Zoom in or out"],
-	["Home   /   M", "Fit map   /   Toggle minimap"],
-	["Right-click", "Inspect a human"],
-	["G   /   [   ]", "Find or cycle living humans"],
-	["I", "Inspect the person you follow"],
-	["F   /   C", "Family tree   /   Population ledger"],
-	["E", "Evolution and yearly trends"],
-	["P", "Open or close placement tray"],
-	["Left-click", "Place selected human or animal"],
+	["Home", "Fit map"],
+	["Right-click", "Inspect a human or cancel placement"],
+	["[   ]   /   I", "Cycle or inspect while following"],
+	["C", "Population ledger"],
+	["Left-click", "Choose a portrait, then place on the map"],
 	["Esc", "Cancel, close or open the game menu"],
 	["F1   /   H", "Controls   /   Hide or show HUD"],
 ]
@@ -27,19 +24,17 @@ const WorldScene = preload("res://world/scene.gd")
 const SPEED_ICONS := {0: Icon.PAUSE, 1: Icon.PLAY, 2: Icon.FAST, 4: Icon.FASTEST}
 const POPULATION_FIELDS := ["alive", "introduced", "born", "died"]
 
-@onready var _speeds: HBoxContainer = $SpeedDock/Speeds
-@onready var _counts: HBoxContainer = $Census/PopulationButton/Counts
+@onready var _speeds: HBoxContainer = %Speeds
+@onready var _counts: HBoxContainer = %PopulationButton/Counts
 @onready var navigation: Navigation = $Navigation
 @onready var game_menu := $GameMenu
-@onready var _tray_title: Label = $Guide/Contents/Header/Title
-@onready var _hint: Label = $Guide/Contents/Hint
-@onready var _population_button: Button = $Census/PopulationButton
+@onready var _population_button: Button = %PopulationButton
 @onready var _population_panel: PanelContainer = $PopulationPanel
 @onready var _population_table: Tree = $PopulationPanel/Contents/PopulationTable
 @onready var _population_timer: Timer = $PopulationRefresh
 
-@onready var _farm: TextureRect = $GuideToggle/Landscape
-@onready var _falls: TextureRect = $Census/PopulationButton/Landscape
+@onready var _farm: TextureRect = $Toolbar/Farm
+@onready var _falls: TextureRect = $Toolbar/Falls
 
 var menu_was_paused := false
 var running_speed := 1
@@ -49,7 +44,6 @@ var _scenery_frame := 0
 var _speed_group := ButtonGroup.new()
 var _entity_group := ButtonGroup.new()
 var _selection: Dictionary = {}
-var _placed := 0
 var _paused := false
 var _scene: WorldScene
 var _population_revision := -1
@@ -60,24 +54,16 @@ func _ready() -> void:
 	scale = Vector2.ONE * HUD_SCALE
 	anchor_right = 1.0 / HUD_SCALE
 	anchor_bottom = 1.0 / HUD_SCALE
-	$Traits.pivot_offset_ratio = Vector2(0.5, 0.5)
-	$Traits.scale = Vector2.ONE / HUD_SCALE
 	# A wheel event over a panel should never also zoom the world.
-	for panel: Control in [$Census, $SpeedDock, $Guide, $GuideToggle, $Traits, $FamilyTree,
-			$Help, $MenuButton, $PopulationPanel, $FamilyButton, $EvolutionButton, $Evolution, $Find]:
+	for panel: Control in [%Traits, %FamilyTree, $Help, $PopulationPanel]:
 		panel.mouse_force_pass_scroll_events = false
-	for panel: Control in [$Guide, $Traits, $PopulationPanel, $Help, $FamilyTree, $Evolution]:
+	for panel: Control in [$Inspection, $PopulationPanel, $Help]:
 		panel.visibility_changed.connect(_transition.bind(panel))
+	%Clock.texture = Art.icon(Icon.CLOCK)
+	$Toolbar.draw.connect(_draw_meadow)
 	navigation.profile_requested.connect(_show_profile)
 	navigation.follow_started.connect(_close_panels)
-	$Traits.follow_requested.connect(navigation.follow)
-	$Find.icon = Art.icon(Icon.PEOPLE)
-	$Find.pressed.connect(navigation.cycle.bind(1))
-	$Guide/Contents/Header/Close.pressed.connect($GuideToggle.set_pressed.bind(false))
-	$Guide/Contents/Header/Change.pressed.connect(clear_selection)
-	$Guide.minimum_size_changed.connect(func() -> void:
-		$Guide.offset_top = -80 - $Guide.get_combined_minimum_size().y
-		$Guide.offset_bottom = -80)
+	%Traits.follow_requested.connect(navigation.follow)
 	$PopulationPanel/Contents/Header/Close.pressed.connect(_population_button.set_pressed.bind(false))
 	$MenuButton.icon = Art.icon(Icon.BOOK)
 	$MenuButton.pressed.connect(_open_menu)
@@ -99,31 +85,23 @@ func _ready() -> void:
 		$SceneryTimer.start()
 	_counts.get_node("People").texture = Art.icon(Icon.PEOPLE)
 	_counts.get_node("Paw").texture = Art.icon(Icon.PAW)
-	$GuideToggle.toggled.connect(_toggle_guide)
-	$SpeedDock/Valley.pressed.connect(_toggle_pause)
 	_population_button.tooltip_text = "View population  (C)"
-	for control: Button in [_population_button, $SpeedDock/Valley, $GuideToggle]:
-		var art: Control = control.get_node("Landscape")
-		control.mouse_entered.connect(func() -> void: art.self_modulate = Color(1.14, 1.14, 1.14))
-		control.mouse_exited.connect(func() -> void: art.self_modulate = Color.WHITE)
+	_population_button.mouse_entered.connect(func() -> void: _population_button.modulate = Color(1.25, 1.25, 1.25))
+	_population_button.mouse_exited.connect(func() -> void: _population_button.modulate = Color.WHITE)
 	var columns := ["Species", "Alive", "Arrived", "Born", "Died"]
 	for index in columns.size():
 		_population_table.set_column_title(index, columns[index])
 		_population_table.set_column_expand_ratio(index, 6 if index == 0 else 2)
-	$Traits/VitalsRefresh.timeout.connect(_refresh_vitals)
-	$FamilyButton.icon = Art.icon(Icon.SPROUT)
-	$FamilyButton.pressed.connect(_toggle_family)
-	$EvolutionButton.pressed.connect(_toggle_evolution)
-	$Evolution.family_requested.connect(_open_family)
-	$Traits.family_requested.connect(_open_family)
-	$FamilyTree.profile_requested.connect(_show_profile)
-	$FamilyTree/More.toggled.connect(func(_expanded: bool) -> void: _update_navigation())
+	%Traits/VitalsRefresh.timeout.connect(_refresh_vitals)
+	%FamilyTree.close_requested.connect(_close_panels)
+	%FamilyTree.profile_requested.connect(_show_family_member)
 	_population_button.toggled.connect(_toggle_population)
 	_population_timer.timeout.connect(_refresh_population)
 	_entity_group.allow_unpress = true
 	for speed: int in SPEED_ICONS:
 		var button := _make_button(_speed_group)
 		button.custom_minimum_size = Vector2(53, 36)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.icon = Art.icon(SPEED_ICONS[speed])
 		button.add_theme_constant_override("icon_max_width", 16)
 		button.add_theme_constant_override("h_separation", 1)
@@ -140,15 +118,8 @@ func _ready() -> void:
 		_speeds.add_child(button)
 
 
-func _update_navigation() -> void:
-	var expanded: bool = $FamilyTree.visible and $FamilyTree/More.button_pressed
-	for dock: Control in [navigation, $Census, $FamilyButton, $EvolutionButton, $Find]:
-		dock.visible = not expanded
-	navigation.set_covered(($Guide.visible and not has_selection()) or $Help.visible or $Traits.visible or $FamilyTree.visible or $Evolution.visible)
-
-
 func _transition(panel: Control) -> void:
-	_update_navigation()
+	navigation.set_covered($Help.visible or $Inspection.visible)
 	if not is_visible_in_tree() or DisplayServer.accessibility_should_reduce_animation():
 		return
 	var rect := get_global_transform().affine_inverse() * panel.get_global_rect()
@@ -156,6 +127,28 @@ func _transition(panel: Control) -> void:
 	if panel.visible:
 		panel.modulate.a = 0.25
 		panel.create_tween().tween_property(panel, "modulate:a", 1.0, 0.14)
+
+
+# Bridge the three landscape sprites with grass sampled from the farm.
+# All coordinates here are source pixels, drawn at the same 3x scale as the art.
+func _draw_meadow() -> void:
+	var strip: Control = $Toolbar
+	strip.draw_set_transform(Vector2(0, -39), 0, Vector2(3, 3))
+	for gap in [Vector2i(83, 207), Vector2i(293, 424)]:
+		for x in range(gap.x, gap.y, 32):
+			var width := mini(32, gap.y - x)
+			strip.draw_texture_rect_region(_farm.texture, Rect2(x, 9, width, 5), Rect2(34, 9, width, 5))
+	for x in [93, 103, 173, 183, 189, 305, 314, 382, 395]:
+		strip.draw_texture_rect_region(_farm.texture, Rect2(x, 0, 9, 13), Rect2(75, 0, 9, 13))
+	for x in [118, 344]:
+		strip.draw_rect(Rect2(x, 8, 31, 2), Color("52243a"))
+		strip.draw_rect(Rect2(x, 8, 31, 1), Color("b66836"))
+		for post in range(x, x + 31, 6):
+			strip.draw_rect(Rect2(post, 7, 2, 4), Color("52243a"))
+			strip.draw_rect(Rect2(post, 7, 1, 3), Color("ffc538"))
+	for x in [87, 111, 115, 156, 160, 166, 202, 300, 325, 328, 336, 378, 408, 413]:
+		strip.draw_rect(Rect2(x, 9, 1, 2), Color("1d8247"))
+		strip.draw_rect(Rect2(x, 8, 1, 1), Color("ffda60") if x % 2 else Color("ff92ad"))
 
 
 func _advance_scenery() -> void:
@@ -228,28 +221,20 @@ func _input(event: InputEvent) -> void:
 				show()
 			elif has_selection():
 				clear_selection()
-			elif $Guide.visible or $Help.visible or $Traits.visible or $FamilyTree.visible or $Evolution.visible or _population_panel.visible:
+			elif $Help.visible or $Inspection.visible or _population_panel.visible:
 				_close_panels()
 			elif navigation.is_following():
 				navigation.stop_following()
 			else:
 				_open_menu()
 		_ when clean_view: return
-		KEY_M: _toggle($Navigation/MapToggle)
-		KEY_G, KEY_BRACKETRIGHT: navigation.cycle(1)
+		KEY_BRACKETRIGHT: navigation.cycle(1)
 		KEY_BRACKETLEFT: navigation.cycle(-1)
 		KEY_I: navigation.inspect()
-		KEY_F: _toggle_family()
-		KEY_E: _toggle_evolution()
-		KEY_C: _toggle(_population_button)
-		KEY_P: _toggle($GuideToggle)
+		KEY_C: _population_button.button_pressed = not _population_button.button_pressed
 		KEY_F1: _toggle_help()
 		_: return
 	get_viewport().set_input_as_handled()
-
-
-func _toggle(button: Button) -> void:
-	button.button_pressed = not button.button_pressed
 
 
 func _choose_speed(speed: int) -> void:
@@ -262,7 +247,6 @@ func _choose_speed(speed: int) -> void:
 	pause.accessibility_name = pause.tooltip_text
 	_speeds.get_child(SPEED_ICONS.keys().find(speed)).button_pressed = true
 	$SceneryTimer.paused = _paused
-	$SpeedDock/Valley/State.text = "PAUSED" if _paused else "RUNNING  %dx" % speed
 	speed_requested.emit(speed)
 
 
@@ -290,14 +274,13 @@ func restore_playback(speed: int, paused: bool) -> void:
 	_choose_speed(0 if paused else speed)
 
 
-func _close_panels(except: Button = null) -> void:
-	for button: Button in [$GuideToggle, _population_button]:
-		if button != except:
-			button.button_pressed = false
-	$FamilyTree.hide()
-	$Evolution.hide()
+func _close_panels(keep_population := false) -> void:
+	clear_selection()
+	if not keep_population:
+		_population_button.button_pressed = false
 	$Help.hide()
-	$Traits.display({})
+	$Inspection.hide()
+	%Traits.display({})
 
 
 func _toggle_help() -> void:
@@ -311,60 +294,38 @@ func _toggle_help() -> void:
 			$Help/Contents/Header/Close.grab_focus()
 
 
-func _toggle_guide(open: bool) -> void:
-	if open:
-		_close_panels($GuideToggle)
-		navigation.stop_following()
-	else:
-		clear_selection()
-	$Guide.visible = open
-	$GuideToggle/Title.text = "PLACE  -" if open else "PLACE  +"
-
-
-func _toggle_evolution() -> void:
-	if $Evolution.visible:
-		$Evolution.hide()
-	elif _scene != null:
-		_close_panels()
-		$Evolution.open(_scene)
-
-
-func _toggle_family() -> void:
-	if $FamilyTree.visible:
-		$FamilyTree.hide()
-	else:
-		_open_family($Traits.inspected_index if $Traits.visible else navigation.following_index)
-
-
-func _open_family(index: int) -> void:
-	if _scene == null:
-		return
-	_close_panels()
-	$FamilyTree.open(_scene, index)
-
-
 func _show_profile(index: int) -> void:
 	show_traits(_scene._humans.InspectHuman(index))
 
 
-func show_traits(person: Dictionary) -> void:
+func _show_family_member(index: int) -> void:
+	var person := _scene._humans.InspectFamilyMember(index)
 	if not person.is_empty():
-		_close_panels()
-		$Traits.display(person, _scene._humans.EvolutionPopulation())
-	else:
-		$FamilyTree.hide()
-		$Traits.display({})
+		%Traits.display(person)
+		%FamilyTree.select_member(index)
+
+
+func show_traits(person: Dictionary) -> void:
+	if person.is_empty():
+		$Inspection.hide()
+		%Traits.display({})
+		return
+	_close_panels()
+	%Traits.display(person)
+	$Inspection.show()
+	%FamilyTree.open(_scene, person.index)
 
 
 func _refresh_vitals() -> void:
-	if _scene != null and $Traits.visible and not _scene.simulation_busy():
-		$Traits.refresh(_scene._humans)
+	if _scene != null and $Inspection.visible and not _scene.simulation_busy():
+		%Traits.refresh(_scene._humans)
+		if not %Traits.visible:
+			$Inspection.hide()
 
 
 func bind_population(scene: WorldScene) -> void:
 	_close_panels()
 	_scene = scene
-	$FamilyTree/More.button_pressed = false
 	_population_revision = -1
 	_population_timer.start()
 	_refresh_population()
@@ -372,7 +333,7 @@ func bind_population(scene: WorldScene) -> void:
 
 func _toggle_population(open: bool) -> void:
 	if open:
-		_close_panels(_population_button)
+		_close_panels(true)
 	_population_panel.visible = open
 	_population_button.tooltip_text = "Close the population ledger  (C)" if open else "View population  (C)"
 	if open:
@@ -380,13 +341,17 @@ func _toggle_population(open: bool) -> void:
 		_refresh_population()
 
 
+func update_time(year: int, seconds: int) -> void:
+	@warning_ignore("integer_division")
+	%Elapsed.text = "%02d:%02d:%02d" % [seconds / 3600, seconds / 60 % 60, seconds % 60]
+	%Year.text = "Year %d" % year
+
+
 func _refresh_population() -> void:
 	if _scene == null or _scene.simulation_busy():
 		return
-	if $FamilyTree.visible:
-		$FamilyTree.refresh()
-	if $Evolution.visible:
-		$Evolution.refresh()
+	if $Inspection.visible:
+		%FamilyTree.refresh()
 	var revision := _scene._world.GetPopulationRevision()
 	if revision == _population_revision:
 		return
@@ -399,9 +364,8 @@ func _refresh_population() -> void:
 		if count.species == "Human":
 			humans = count.alive
 	_counts.get_node("Humans").text = str(humans)
-	$Find.disabled = humans == 0
 	_counts.get_node("Animals").text = str(alive - humans)
-	_counts.get_node("Total").text = " | %d" % alive if alive >= 1000 else " | %d total" % alive
+	_population_button.get_node("Total").text = "Population  %d" % alive
 	_population_button.accessibility_name = "%d humans, %d animals. Open census" % [humans, alive - humans]
 	if not _population_panel.visible:
 		return
@@ -420,24 +384,22 @@ func _refresh_population() -> void:
 
 func populate(options: Array[Dictionary]) -> void:
 	clear_selection()
-	var grid := $Guide/Contents/Species
-	for child in grid.get_children():
-		grid.remove_child(child)
+	var row := %Species
+	for child in row.get_children():
+		row.remove_child(child)
 		child.queue_free()
 	for option in options:
 		var button := _make_button(_entity_group)
-		button.custom_minimum_size = Vector2(144, 60)
+		button.custom_minimum_size = Vector2(42, 46)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = "Place on a nearby habitat tree" if option.tree else "Place on open land"
+		button.tooltip_text = "%s  /  %s" % [option.name, "Habitat tree" if option.tree else "Open land"]
 		button.accessibility_name = "Place %s" % option.name
-		button.text = option.name
 		button.icon = Art.portrait(option.idle_sheet)
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		button.pressed.connect(_select.bind(option, button))
-		grid.add_child(button)
+		row.add_child(button)
 
 
 func has_selection() -> bool:
@@ -453,33 +415,16 @@ func clear_selection() -> void:
 	if pressed != null:
 		pressed.set_pressed_no_signal(false)
 	_selection = {}
-	$Guide/Contents/Species.show()
-	$Guide/Contents/Header/Change.hide()
-	_update_navigation()
-	_tray_title.text = "Choose who to place"
-	_hint.text = "Select a portrait, then click the map."
-
-
-func record_placement() -> void:
-	_placed += 1
-	_update_tool()
-
-
-func _update_tool() -> void:
-	_tray_title.text = "%s   /   %d placed" % [_selection.name, _placed]
-	_hint.text = "Click a %s. Right-click or Esc cancels." % ("tree" if _selection.tree else "tile")
 
 
 func _select(option: Dictionary, button: Button) -> void:
 	if not button.button_pressed:
 		clear_selection()
 		return
+	_close_panels()
+	navigation.stop_following()
+	button.set_pressed_no_signal(true)
 	_selection = option
-	_placed = 0
-	$Guide/Contents/Species.hide()
-	$Guide/Contents/Header/Change.show()
-	_update_navigation()
-	_update_tool()
 
 
 func _make_button(group: ButtonGroup) -> Button:

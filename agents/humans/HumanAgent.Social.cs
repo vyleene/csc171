@@ -10,6 +10,7 @@ internal sealed partial class HumanAgent
 {
     private sealed class Relationship
     {
+        [NonSerialized] internal Relationship Reciprocal;
         internal double Affinity;
         internal int Greetings;
         internal int ChildhoodGreetings;
@@ -21,8 +22,8 @@ internal sealed partial class HumanAgent
         internal Vector2I MeetingPlace;
     }
 
-    private readonly Dictionary<HumanAgent, Relationship> _relationships = [];
-    private readonly List<HumanAgent> _neighbors = [];
+    private Dictionary<HumanAgent, Relationship> _relationships = [];
+    private List<HumanAgent> _neighbors = [];
     private long _socialScan = 1;
     private double _nextScan;
     private double _nextVisit;
@@ -126,7 +127,7 @@ internal sealed partial class HumanAgent
     {
         if (!CanCare)
             return false;
-        _world.FindNearby(Motion.Position, 6, _neighbors);
+        _world.FindNearby(Motion.Position, 6, _neighbors, ordered: false);
         foreach (var other in _neighbors)
             if (!other.HasThreat && other.Inventory.Food == 0 && other.Needs.Hunger >= GatherAt
                 && other.FindGuardian() == this)
@@ -230,10 +231,21 @@ internal sealed partial class HumanAgent
     internal int GreetingsWith(HumanAgent other) => _relationships.GetValueOrDefault(other)?.Greetings ?? 0;
     internal bool ChildhoodFriend(HumanAgent other) => _relationships.GetValueOrDefault(other)?.ChildhoodGreetings >= 2;
 
-    private Relationship RelationshipWith(HumanAgent other)
+    private Relationship RelationshipWith(HumanAgent other, Relationship reverse = null)
     {
-        if (!_relationships.TryGetValue(other, out var bond))
-            _relationships.Add(other, bond = new Relationship());
+        var bond = reverse?.Reciprocal;
+        if (bond == null)
+        {
+            if (!_relationships.TryGetValue(other, out bond))
+                _relationships.Add(other, bond = new Relationship());
+            // Reconnect lazily after loading. Both sides still update their
+            // own encounter clocks, even when neither can greet yet.
+            if (reverse != null)
+            {
+                reverse.Reciprocal = bond;
+                bond.Reciprocal = reverse;
+            }
+        }
         if (bond.EncounterScan != _socialScan)
         {
             bond.EncounterScan = _socialScan;
@@ -263,7 +275,7 @@ internal sealed partial class HumanAgent
             if (!canGreet || !other.CanGreet)
                 continue;
             bool childhood = stage == HumanStage.Child && other.Life.Stage == HumanStage.Child;
-            var reciprocal = other.RelationshipWith(this);
+            var reciprocal = other.RelationshipWith(this, bond);
             if (!GreetingDue(bond, Memory.Now, childhood) || !GreetingDue(reciprocal, other.Memory.Now, childhood))
                 continue;
 

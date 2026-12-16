@@ -56,16 +56,30 @@ internal sealed class HumanVillage(Vector2I stockpile)
 
     private void RebuildTrust()
     {
-        if (_residents.Count < 96 || _trust.Count != 0 || System.Environment.ProcessorCount < 2)
+        // During cooldown the incumbent can be the only cached candidate.
+        if (_residents.Count < 96 || _trust.Count > 1 || System.Environment.ProcessorCount < 2)
             return;
+        int candidates = 0;
+        foreach (var resident in _residents)
+            if (Eligible(resident) && ++candidates >= 2) break;
+        if (candidates < 2) return;
         if (_scores.Length < _residents.Count)
             Array.Resize(ref _scores, _residents.Count * 2);
         Parallel.For(0, _residents.Count, ComputeTrust);
         for (int i = 0; i < _residents.Count; i++)
-            _trust.Add(_residents[i], _scores[i]);
+            if (Eligible(_residents[i]))
+                _trust[_residents[i]] = _scores[i];
     }
 
-    private void ComputeTrust(int index) => _scores[index] = SumTrust(_residents[index], Residents);
+    private void ComputeTrust(int index)
+    {
+        var candidate = _residents[index];
+        if (Eligible(candidate))
+            _scores[index] = SumTrust(candidate, Residents);
+    }
+
+    private static bool Eligible(HumanAgent candidate) =>
+        candidate.Life.Stage == HumanStage.Adult && candidate.Needs.Health >= 0.5;
 
     private double Trust(HumanAgent candidate, ReadOnlySpan<HumanAgent> members)
     {
@@ -348,16 +362,24 @@ internal sealed class HumanVillage(Vector2I stockpile)
 
     internal bool HasLocalBuilder(HumanEnvironment world, Vector2I site, bool clearTree)
     {
-        foreach (var worker in world.Humans)
+        foreach (var worker in Residents)
         {
-            if (worker.Village != this || worker.Death != HumanDeath.None || worker.Life.Stage != HumanStage.Adult
+            if (worker.Life.Stage != HumanStage.Adult
                 || worker.HasThreat || (worker.Motion.Tile - site).LengthSquared() > LocalBuildRange * LocalBuildRange)
                 continue;
-            var reachable = worker.Motion.Search().Within(LocalBuildRange);
-            if (reachable.Contains(site)) return true;
-            if (clearTree)
-                foreach (var side in VillageLayout.Sides)
-                    if (reachable.Contains(site + side)) return true;
+            var search = world.RentDecisionSearch(worker.Motion, avoidDanger: true);
+            try
+            {
+                var reachable = search.Within(LocalBuildRange);
+                if (reachable.Contains(site)) return true;
+                if (clearTree)
+                    foreach (var side in VillageLayout.Sides)
+                        if (reachable.Contains(site + side)) return true;
+            }
+            finally
+            {
+                world.ReturnDecisionSearch(search);
+            }
         }
         return false;
     }
@@ -423,10 +445,12 @@ internal sealed class HumanVillage(Vector2I stockpile)
                 home.Occupied = home.NeedsMeal = false;
         }
         int waiting = 0;
+        bool incumbentPresent = false;
         Priority = shortOnFood ? HumanPriority.FoodSecurity
             : RemainingCost != Vector2I.Zero ? HumanPriority.Construction : HumanPriority.Supplies;
         foreach (var member in members)
         {
+            if (member == Leader) incumbentPresent = true;
             if (member.HasThreat)
                 Priority = HumanPriority.Safety;
             if (member.Home is { Complete: true } home)
@@ -440,24 +464,22 @@ internal sealed class HumanVillage(Vector2I stockpile)
             }
         }
         if (Specialization) Jobs.Review(members, hasHomes, shortOnFood, waiting, now);
+        // During the election cooldown only the incumbent's live score affects work.
+        // Still hold an immediate election if the leader left, aged out or lost health.
+        if (incumbentPresent && now - _electedAt < 20 && Eligible(Leader))
+        {
+            LeaderScore = Score(Leader, members);
+            return;
+        }
         if (members == Residents) RebuildTrust();
         HumanAgent best = null;
         double bestScore = -1;
         bool incumbentEligible = false;
         foreach (var candidate in members)
         {
-            if (candidate.Life.Stage != HumanStage.Adult || candidate.Needs.Health < 0.5)
+            if (!Eligible(candidate))
                 continue;
-            var supplies = _contributions.GetValueOrDefault(candidate);
-            int relevant = Priority == HumanPriority.FoodSecurity ? supplies.X : supplies.X + supplies.Y;
-            double trust = Trust(candidate, members);
-            double endurance = candidate.Attributes.Endurance / 100.0;
-            double stamina = endurance * candidate.Needs.Health * (1 - candidate.Needs.Fatigue);
-            var metrics = new Vector4(Math.Min(relevant / 6f, 1), (float)trust,
-                Math.Min(_completed.GetValueOrDefault(candidate) / 6f, 1), (float)stamina);
-            double score = LeaderWeights[(int)Priority].Dot(metrics) + 0.10 * (candidate.Attributes.Leadership - 0.5);
-            if (candidate.Traits.Has(HumanTrait.NaturalLeader))
-                score += 0.12;
+            double score = Score(candidate, members);
             if (candidate == Leader)
             {
                 incumbentEligible = true;
@@ -474,12 +496,25 @@ internal sealed class HumanVillage(Vector2I stockpile)
             Leader = null;
             LeaderScore = 0;
         }
-        if (best != null && (Leader == null || (best != Leader && bestScore > LeaderScore + 0.08 && now - _electedAt >= 20)))
+        if (best != null && (Leader == null || (best != Leader && bestScore > LeaderScore + 0.08)))
         {
             Leader = best;
             LeaderScore = bestScore;
             _electedAt = now;
         }
+    }
+
+    private double Score(HumanAgent candidate, ReadOnlySpan<HumanAgent> members)
+    {
+        var supplies = _contributions.GetValueOrDefault(candidate);
+        int relevant = Priority == HumanPriority.FoodSecurity ? supplies.X : supplies.X + supplies.Y;
+        double trust = Trust(candidate, members);
+        double endurance = candidate.Attributes.Endurance / 100.0;
+        double stamina = endurance * candidate.Needs.Health * (1 - candidate.Needs.Fatigue);
+        var metrics = new Vector4(Math.Min(relevant / 6f, 1), (float)trust,
+            Math.Min(_completed.GetValueOrDefault(candidate) / 6f, 1), (float)stamina);
+        double score = LeaderWeights[(int)Priority].Dot(metrics) + 0.10 * (candidate.Attributes.Leadership - 0.5);
+        return candidate.Traits.Has(HumanTrait.NaturalLeader) ? score + 0.12 : score;
     }
 
     private bool Outranks(HumanAgent candidate, double score, HumanAgent other, double otherScore)

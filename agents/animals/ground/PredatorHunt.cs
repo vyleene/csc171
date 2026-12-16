@@ -18,7 +18,8 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
     internal readonly record struct Target(GroundAnimalBehavior? Animal, HumanAgent? Human)
     {
         // Human positions already include the render anchor; hunts use integer tile centers.
-        internal Vector2 Position => Animal?.Position ?? Human!.Motion.Position - HumanMotion.Anchor(Vector2I.Zero);
+        internal Vector2 Position => Animal?.Position ??
+            (Human!.Motion?.Position ?? Human.DeathPosition) - HumanMotion.Anchor(Vector2I.Zero);
         internal bool IsAvailable => Animal is { Pasture: null, Life.DeathCause: null } || Human?.CanBeHunted == true;
 
         internal bool TryStrike(GroundAnimalBehavior hunter)

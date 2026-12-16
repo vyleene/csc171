@@ -19,7 +19,7 @@ public sealed partial class WorldHumans : RefCounted
     private readonly List<HumanSighting> _threats = [];
     private readonly Dictionary<Vector2I, List<int>> _threatBuckets = [];
     [NonSerialized] private readonly Stack<List<int>> _unusedThreatBuckets = [];
-    private readonly List<int> _nearbyThreats = [];
+    private readonly List<int> _nearbyThreats = []; // Legacy scratch buffer in v19/v20 snapshots.
     private readonly List<HumanPrey> _prey = [];
     private readonly Dictionary<int, AnimalMember<GroundAnimalBehavior>> _preyById = [];
     private int _nextWildlifeId;
@@ -123,8 +123,9 @@ public sealed partial class WorldHumans : RefCounted
         _environment.AdoptPrey = Adopt;
         vegetation.TravelChanged += _environment.Routes.Invalidate;
         animals.Ground.Humans = _environment;
-        foreach (var human in _environment.Humans)
-            human.Motion.Bind(_environment, human);
+        foreach (var human in _environment.Living)
+            if (human.Death == HumanDeath.None)
+                human.Motion.Bind(_environment, human);
         foreach (var pasture in _environment.Pastures)
             pasture.Navigation.Bind(pasture.Bounds.HasPoint, pasture.Bounds.HasPoint);
 
@@ -240,9 +241,19 @@ public sealed partial class WorldHumans : RefCounted
     public Batch InspectHuman(int index) =>
         (uint)index < _environment.Humans.Count ? Profile(_environment.Humans[index]) : new();
 
-    private Batch Profile(HumanAgent closest)
+    public Batch InspectFamilyMember(int index) =>
+        (uint)index < _environment.Humans.Count ? Profile(_environment.Humans[index], includeDeceased: true) : new();
+
+    public bool AreBloodRelatives(int first, int second)
     {
-        if (closest == null || closest.Death != HumanDeath.None)
+        var roster = _environment.Humans;
+        return (uint)first < roster.Count && (uint)second < roster.Count
+            && _environment.Families.AreBloodRelatives(roster[first], roster[second]);
+    }
+
+    private Batch Profile(HumanAgent closest, bool includeDeceased = false)
+    {
+        if (closest == null || (!includeDeceased && closest.Death != HumanDeath.None))
             return new();
         Batch traits = new(), catalog = new();
         foreach (var entry in HumanTraits.Catalog)
@@ -282,10 +293,25 @@ public sealed partial class WorldHumans : RefCounted
             ["index"] = closest.Id,
             ["traits"] = traits,
             ["catalog"] = catalog,
-            ["max_hp"] = closest.Needs.HP.Maximum,
-            ["vitals"] = InspectVitals(closest.Id),
+            ["max_hp"] = closest.Needs?.HP.Maximum ?? 0,
+            ["vitals"] = closest.Death == HumanDeath.None ? InspectVitals(closest.Id) : new Batch
+            {
+                ["dead"] = true, ["portrait"] = Portrait(closest),
+                ["birth_date"] = HistoryDate(closest.BirthTime),
+                ["death_date"] = HistoryDate(closest.DeathTime),
+                ["cause"] = closest.Death == HumanDeath.OldAge ? "Old age" : closest.Death.ToString(),
+                ["stage"] = closest.Life.Stage.ToString(),
+                ["age"] = (int)(closest.Life.Age / HumanLife.SecondsPerYear),
+            },
             ["scores"] = Scores(closest.Attributes),
         };
+    }
+
+    private static string HistoryDate(double? time)
+    {
+        if (time == null) return "Unknown";
+        int year = (int)Math.Floor((time.Value + 1e-7) / HumanLife.SecondsPerYear);
+        return year < 0 ? $"{-year} yr before Year 1" : $"Year {year + 1}";
     }
 
     private static Batch Scores(HumanAttributes attributes)
@@ -318,6 +344,7 @@ public sealed partial class WorldHumans : RefCounted
         var children = roster.SelectMany(child => child.Parents.Select(parent => (parent, child)))
             .ToLookup(pair => pair.parent, pair => pair.child);
         var seen = new HashSet<int> { index };
+        var partners = new Dictionary<int, int>();
         foreach (int direction in new[] { -1, 1 })
         {
             var pending = new Queue<(HumanAgent, int)>();
@@ -330,6 +357,9 @@ public sealed partial class WorldHumans : RefCounted
                 foreach (var relative in relatives)
                 {
                     if (!seen.Add(relative.Id)) continue;
+                    if (direction > 0)
+                        foreach (var parent in relative.Parents)
+                            if (parent != person) partners.TryAdd(parent.Id, person.Id);
                     var card = FamilyCard(relative);
                     card["distance"] = distance + direction;
                     card["parent_ids"] = relative.Parents.Select(p => p.Id).ToArray();
@@ -337,6 +367,30 @@ public sealed partial class WorldHumans : RefCounted
                     pending.Enqueue((relative, distance + direction));
                 }
             }
+        }
+        // Include siblings once, without expanding their own descendants.
+        var parents = roster[index].Parents;
+        foreach (var parent in parents)
+        foreach (var sibling in children[parent])
+        {
+            if (!seen.Add(sibling.Id)) continue;
+            var other = sibling.Parents.First(p => p != parent);
+            bool half = !parents.Contains(other);
+            if (half) partners.TryAdd(other.Id, parent.Id);
+            var card = FamilyCard(sibling);
+            card["distance"] = 0;
+            card["half_sibling"] = half;
+            card["parent_ids"] = sibling.Parents.Select(p => p.Id).ToArray();
+            result.Add(card);
+        }
+        // Add co-parents only after traversal: a partner can also be a direct
+        // descendant, and shared children should never duplicate a card.
+        foreach (var (partner, member) in partners)
+        {
+            if (seen.Contains(partner)) continue;
+            var card = FamilyCard(roster[partner]);
+            card["partner_of"] = member;
+            result.Add(card);
         }
         return result;
     }
@@ -350,6 +404,7 @@ public sealed partial class WorldHumans : RefCounted
         data["origin"] = person.Origin.ToString();
         data["scores"] = Scores(person.Attributes);
         Godot.Collections.Array<Batch> parents = [], children = [];
+        var partners = new HashSet<int>();
         foreach (var parent in person.Parents.OrderByDescending(p => p.Female))
         {
             var card = FamilyCard(parent);
@@ -357,7 +412,13 @@ public sealed partial class WorldHumans : RefCounted
             parents.Add(card);
         }
         foreach (var child in roster)
-            if (child.Parents.Contains(person)) children.Add(FamilyCard(child));
+        {
+            if (!child.Parents.Contains(person)) continue;
+            children.Add(FamilyCard(child));
+            foreach (var parent in child.Parents)
+                if (parent != person) partners.Add(parent.Id);
+        }
+        data["partner_indices"] = partners.Order().ToArray();
         data["parents"] = parents;
         data["children"] = children;
 
@@ -678,6 +739,7 @@ public sealed partial class WorldHumans : RefCounted
             _unusedThreatBuckets.Push(bucket);
         }
         _threatBuckets.Clear();
+        _nearbyThreats.Clear();
         _threats.Clear();
         _predators.Clear();
         _prey.Clear();
@@ -696,13 +758,22 @@ public sealed partial class WorldHumans : RefCounted
             var position = WorldPosition(animal);
             if (threat)
             {
-                var tile = ThreatBucket(position);
-                if (!_threatBuckets.TryGetValue(tile, out var bucket))
+                // Index the sight box once per predator, not once per observer.
+                // Each bucket already follows the tick's wildlife order.
+                var extent = Vector2.One * HumanEnvironment.ThreatSightRadius;
+                var first = ThreatBucket(position - extent);
+                var last = ThreatBucket(position + extent);
+                for (int y = first.Y; y <= last.Y; y++)
+                for (int x = first.X; x <= last.X; x++)
                 {
-                    bucket = _unusedThreatBuckets.TryPop(out var reuse) ? reuse : [];
-                    _threatBuckets.Add(tile, bucket);
+                    Vector2I tile = new(x, y);
+                    if (!_threatBuckets.TryGetValue(tile, out var bucket))
+                    {
+                        bucket = _unusedThreatBuckets.TryPop(out var reuse) ? reuse : [];
+                        _threatBuckets.Add(tile, bucket);
+                    }
+                    bucket.Add(_threats.Count);
                 }
-                bucket.Add(_threats.Count);
                 _threats.Add(new(id, position, animal.PursuingHuman));
                 _predators.Add(id, animal);
             }
@@ -727,21 +798,14 @@ public sealed partial class WorldHumans : RefCounted
     private void FindThreats(Vector2 position, List<HumanSighting> results)
     {
         const float radius = HumanEnvironment.ThreatSightRadius;
-        var extent = Vector2.One * radius;
-        var first = ThreatBucket(position - extent);
-        var last = ThreatBucket(position + extent);
-        _nearbyThreats.Clear();
-        for (int y = first.Y; y <= last.Y; y++)
-            for (int x = first.X; x <= last.X; x++)
-                if (_threatBuckets.TryGetValue(new(x, y), out var bucket))
-                    foreach (int index in bucket)
-                        if (position.DistanceSquaredTo(_threats[index].Position) <= radius * radius
-                            && _predators[_threats[index].Id].Life.DeathCause == null)
-                            _nearbyThreats.Add(index);
-        // Preserve the tick's wildlife order, including when sightings span buckets.
-        _nearbyThreats.Sort();
-        foreach (int index in _nearbyThreats)
-            results.Add(_threats[index]);
+        if (!_threatBuckets.TryGetValue(ThreatBucket(position), out var bucket)) return;
+        foreach (int index in bucket)
+        {
+            var threat = _threats[index];
+            if (position.DistanceSquaredTo(threat.Position) <= radius * radius
+                && _predators[threat.Id].Life.DeathCause == null)
+                results.Add(threat);
+        }
     }
 
     private static Vector2I ThreatBucket(Vector2 position)

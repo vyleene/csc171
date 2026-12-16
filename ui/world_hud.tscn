@@ -9,7 +9,6 @@
 
 [ext_resource type="PackedScene" path="res://ui/human_profile.tscn" id="profile"]
 [ext_resource type="PackedScene" path="res://ui/family_tree.tscn" id="family"]
-[ext_resource type="PackedScene" path="res://ui/evolution.tscn" id="evolution"]
 
 [ext_resource type="PackedScene" path="res://ui/world_navigation.tscn" id="nav"]
 [ext_resource type="PackedScene" path="res://ui/game_menu.tscn" id="menu"]
@@ -33,267 +32,179 @@ script = ExtResource("pointer")
 [node name="Navigation" parent="." instance=ExtResource("nav")]
 layout_mode = 1
 
-[node name="Census" type="Panel" parent="."]
+[node name="Toolbar" type="Control" parent="."]
 layout_mode = 1
-anchor_left = 1
-anchor_right = 1
-offset_left = -276.0
-offset_top = 42.0
-offset_right = -12.0
-offset_bottom = 92.0
-
-[node name="PopulationButton" type="Button" parent="Census"]
-layout_mode = 1
-offset_left = 0.0
-offset_top = -38.0
-offset_right = 264.0
-offset_bottom = 50.0
-mouse_default_cursor_shape = 2
-theme_type_variation = &"Bare"
-toggle_mode = true
-
-[node name="Landscape" type="TextureRect" parent="Census/PopulationButton"]
-layout_mode = 1
-offset_left = 0.0
-offset_top = 0.0
-offset_right = 264.0
-offset_bottom = 55.0
-mouse_filter = 2
-expand_mode = 1
-texture = ExtResource("falls")
-
-[node name="Counts" type="HBoxContainer" parent="Census/PopulationButton"]
-layout_mode = 1
-offset_left = 4.0
-offset_top = 48.0
-offset_right = 260.0
-offset_bottom = 82.0
-mouse_filter = 2
-alignment = 1
-theme_override_constants/separation = 8
-
-[node name="People" type="TextureRect" parent="Census/PopulationButton/Counts"]
-layout_mode = 2
-mouse_filter = 2
-size_flags_vertical = 4
-custom_minimum_size = Vector2(22, 22)
-expand_mode = 1
-
-[node name="Humans" type="Label" parent="Census/PopulationButton/Counts"]
-layout_mode = 2
-mouse_filter = 2
-size_flags_vertical = 4
-theme_type_variation = &"Heading"
-
-[node name="Paw" type="TextureRect" parent="Census/PopulationButton/Counts"]
-layout_mode = 2
-mouse_filter = 2
-size_flags_vertical = 4
-custom_minimum_size = Vector2(22, 22)
-expand_mode = 1
-
-[node name="Animals" type="Label" parent="Census/PopulationButton/Counts"]
-layout_mode = 2
-mouse_filter = 2
-size_flags_vertical = 4
-theme_type_variation = &"Heading"
-
-[node name="Total" type="Label" parent="Census/PopulationButton/Counts"]
-layout_mode = 2
-mouse_filter = 2
-size_flags_vertical = 4
-theme_type_variation = &"Heading"
-
-[node name="FamilyButton" type="Button" parent="."]
-layout_mode = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -168.0
-offset_right = -12.0
-offset_top = 98.0
-offset_bottom = 134.0
-mouse_default_cursor_shape = 2
-tooltip_text = "Explore the family tree  (F)"
-text = "Family tree"
-theme_override_constants/icon_max_width = 22
-
-[node name="EvolutionButton" type="Button" parent="."]
-layout_mode = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -168.0
-offset_right = -12.0
-offset_top = 140.0
-offset_bottom = 176.0
-mouse_default_cursor_shape = 2
-tooltip_text = "Explore evolution  (E)"
-text = "Evolution"
-
-[node name="Find" type="Button" parent="."]
-layout_mode = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -276.0
-offset_top = 98.0
-offset_right = -174.0
-offset_bottom = 134.0
-mouse_default_cursor_shape = 2
-text = "Find"
-tooltip_text = "Find and follow a living human  (G)"
-theme_override_constants/icon_max_width = 22
-
-
-[node name="SpeedDock" type="Panel" parent="."]
-layout_mode = 1
-anchor_left = 1
-anchor_right = 1
+anchor_left = 0.5
 anchor_top = 1.0
+anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -252.0
-offset_top = -68.0
-offset_right = -12.0
+offset_left = -750.0
+offset_top = -102.0
+offset_right = 750.0
 offset_bottom = -12.0
-
-[node name="Valley" type="Button" parent="SpeedDock"]
-layout_mode = 1
-offset_left = 0.0
-offset_top = -40.0
-offset_right = 240.0
-offset_bottom = 12.0
-mouse_default_cursor_shape = 2
-theme_type_variation = &"Bare"
-tooltip_text = "Pause or resume  (Space)"
-accessibility_name = "Pause or resume"
-
-[node name="Landscape" type="TextureRect" parent="SpeedDock/Valley"]
-layout_mode = 1
-offset_left = 0.0
-offset_top = 0.0
-offset_right = 240.0
-offset_bottom = 54.0
 mouse_filter = 2
-expand_mode = 1
-texture = ExtResource("mill")
 
-[node name="State" type="Label" parent="SpeedDock/Valley"]
+[node name="Farm" type="TextureRect" parent="Toolbar"]
 layout_mode = 1
-offset_left = 40.0
-offset_top = 2.0
-offset_right = 180.0
-offset_bottom = 32.0
-mouse_filter = 2
-horizontal_alignment = 1
-vertical_alignment = 1
-theme_type_variation = &"Sign"
-text = "RUNNING  1x"
-
-[node name="Speeds" type="HBoxContainer" parent="SpeedDock"]
-layout_mode = 1
-offset_left = 8.0
-offset_top = 10.0
-offset_right = 232.0
-offset_bottom = 46.0
-alignment = 1
-theme_override_constants/separation = 4
-
-[node name="Guide" type="PanelContainer" parent="."]
-visible = false
-layout_mode = 1
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 14.0
-offset_top = -500.0
-offset_right = 484.0
-offset_bottom = -80.0
-grow_vertical = 0
-
-[node name="Contents" type="VBoxContainer" parent="Guide"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="Header" type="HBoxContainer" parent="Guide/Contents"]
-layout_mode = 2
-
-[node name="Title" type="Label" parent="Guide/Contents/Header"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_type_variation = &"Heading"
-text = "Choose who to place"
-
-[node name="Change" type="Button" parent="Guide/Contents/Header"]
-visible = false
-layout_mode = 2
-text = "Change"
-tooltip_text = "Choose another species"
-mouse_default_cursor_shape = 2
-
-[node name="Close" type="Button" parent="Guide/Contents/Header"]
-layout_mode = 2
-custom_minimum_size = Vector2(32, 32)
-text = "X"
-tooltip_text = "Close placement tray  (P)"
-accessibility_name = "Close placement tray"
-mouse_default_cursor_shape = 2
-
-[node name="Species" type="GridContainer" parent="Guide/Contents"]
-layout_mode = 2
-columns = 3
-theme_override_constants/h_separation = 5
-theme_override_constants/v_separation = 5
-
-[node name="Hint" type="Label" parent="Guide/Contents"]
-layout_mode = 2
-text = "Select a portrait, then click the map."
-
-[node name="GuideToggle" type="Button" parent="."]
-layout_mode = 1
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 14.0
-offset_top = -68.0
-offset_right = 266.0
-offset_bottom = -14.0
-mouse_default_cursor_shape = 2
-theme_type_variation = &"Bare"
-toggle_mode = true
-accessibility_name = "Toggle placement tray"
-tooltip_text = "Show or hide placement tray  (P)"
-
-[node name="Landscape" type="TextureRect" parent="GuideToggle"]
-layout_mode = 1
-offset_left = 0.0
-offset_top = 0.0
+offset_top = -39.0
 offset_right = 252.0
-offset_bottom = 54.0
+offset_bottom = 15.0
 mouse_filter = 2
 expand_mode = 1
 texture = ExtResource("farm")
 
-[node name="Title" type="Label" parent="GuideToggle"]
+[node name="Mill" type="TextureRect" parent="Toolbar"]
 layout_mode = 1
-offset_left = 92.0
-offset_top = 0.0
-offset_right = 218.0
-offset_bottom = 30.0
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -231.0
+offset_top = -39.0
+offset_bottom = 15.0
 mouse_filter = 2
+expand_mode = 1
+texture = ExtResource("mill")
+
+[node name="Panel" type="PanelContainer" parent="Toolbar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_force_pass_scroll_events = false
+
+[node name="Row" type="HBoxContainer" parent="Toolbar/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Playback" type="VBoxContainer" parent="Toolbar/Panel/Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(236, 0)
+theme_override_constants/separation = 4
+
+[node name="Time" type="HBoxContainer" parent="Toolbar/Panel/Row/Playback"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Clock" type="TextureRect" parent="Toolbar/Panel/Row/Playback/Time"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(22, 22)
+expand_mode = 1
+mouse_filter = 2
+
+[node name="Year" type="Label" parent="Toolbar/Panel/Row/Playback/Time"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Heading"
+text = "Year 1"
+
+[node name="Elapsed" type="Label" parent="Toolbar/Panel/Row/Playback/Time"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "00:00:00"
+
+[node name="Speeds" type="HBoxContainer" parent="Toolbar/Panel/Row/Playback"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LeftDivider" type="ColorRect" parent="Toolbar/Panel/Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(2, 0)
+color = Color(0.32, 0.27, 0.47, 1)
+mouse_filter = 2
+
+[node name="Species" type="HBoxContainer" parent="Toolbar/Panel/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+custom_minimum_size = Vector2(0, 54)
+theme_override_constants/separation = 3
+
+[node name="RightDivider" type="ColorRect" parent="Toolbar/Panel/Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(2, 0)
+color = Color(0.32, 0.27, 0.47, 1)
+mouse_filter = 2
+
+[node name="PopulationButton" type="Button" parent="Toolbar/Panel/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(236, 0)
+mouse_default_cursor_shape = 2
+theme_type_variation = &"Bare"
+toggle_mode = true
+
+[node name="Total" type="Label" parent="Toolbar/Panel/Row/PopulationButton"]
+layout_mode = 1
+anchor_right = 1.0
+offset_bottom = 26.0
 horizontal_alignment = 1
 vertical_alignment = 1
-theme_type_variation = &"Sign"
-text = "PLACE  +"
+theme_type_variation = &"Heading"
+mouse_filter = 2
 
+[node name="Counts" type="HBoxContainer" parent="Toolbar/Panel/Row/PopulationButton"]
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = 26.0
+alignment = 1
+theme_override_constants/separation = 12
+mouse_filter = 2
+
+[node name="People" type="TextureRect" parent="Toolbar/Panel/Row/PopulationButton/Counts"]
+layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 4
+custom_minimum_size = Vector2(22, 22)
+expand_mode = 1
+
+[node name="Humans" type="Label" parent="Toolbar/Panel/Row/PopulationButton/Counts"]
+layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 4
+theme_type_variation = &"Heading"
+
+[node name="Paw" type="TextureRect" parent="Toolbar/Panel/Row/PopulationButton/Counts"]
+layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 4
+custom_minimum_size = Vector2(22, 22)
+expand_mode = 1
+
+[node name="Animals" type="Label" parent="Toolbar/Panel/Row/PopulationButton/Counts"]
+layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 4
+theme_type_variation = &"Heading"
+
+[node name="Falls" type="TextureRect" parent="Toolbar"]
+layout_mode = 1
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -132.0
+offset_right = 132.0
+offset_top = -39.0
+offset_bottom = 15.0
+mouse_filter = 2
+expand_mode = 1
+texture = ExtResource("falls")
 
 [node name="MenuButton" type="Button" parent="."]
 layout_mode = 1
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 272.0
-offset_top = -62.0
-offset_right = 400.0
-offset_bottom = -24.0
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -58.0
+offset_top = 14.0
+offset_right = 58.0
+offset_bottom = 54.0
 mouse_default_cursor_shape = 2
+mouse_force_pass_scroll_events = false
 text = "Menu"
 tooltip_text = "Pause, save, view controls or return to the main menu  (Esc)"
-theme_override_constants/icon_max_width = 20
+theme_override_constants/icon_max_width = 22
 
 [node name="GameMenu" parent="." instance=ExtResource("menu")]
 visible = false
@@ -346,9 +257,9 @@ anchor_left = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = -534.0
-offset_top = 140.0
+offset_top = 14.0
 offset_right = -12.0
-offset_bottom = -112.0
+offset_bottom = -146.0
 grow_horizontal = 0
 
 [node name="Contents" type="VBoxContainer" parent="PopulationPanel"]
@@ -382,22 +293,26 @@ hide_root = true
 [node name="PopulationRefresh" type="Timer" parent="."]
 wait_time = 0.5
 
-[node name="Traits" parent="." instance=ExtResource("profile")]
+[node name="Inspection" type="HBoxContainer" parent="."]
 visible = false
 layout_mode = 1
-anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
+offset_top = -36.0
+offset_bottom = -36.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_override_constants/separation = 6
 
-[node name="FamilyTree" parent="." instance=ExtResource("family")]
-visible = false
+[node name="Traits" parent="Inspection" instance=ExtResource("profile")]
+unique_name_in_owner = true
+layout_mode = 2
 
-[node name="Evolution" parent="." instance=ExtResource("evolution")]
-visible = false
+[node name="FamilyTree" parent="Inspection" instance=ExtResource("family")]
+unique_name_in_owner = true
+layout_mode = 2
 
 [node name="SceneryTimer" type="Timer" parent="."]
 wait_time = 0.125

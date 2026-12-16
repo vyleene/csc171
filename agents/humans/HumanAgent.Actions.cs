@@ -18,7 +18,7 @@ internal sealed partial class HumanAgent
         or Kind.TreatWounds or Kind.FetchProvisions or Kind.StockPantry } state
         ? Math.Clamp((int)(16 * state.PhaseTime * state.WorkRate / state.Plan.Duration), 0, 15) : null;
     internal float? CareTargetX => _active is { Phase: Phase.Work, Plan.Kind: Kind.TreatWounds } care
-        ? care.Plan.Recipient.Motion.Position.X : _medic?.Motion.Position.X;
+        ? care.Plan.Recipient.Motion?.Position.X : _medic?.Motion?.Position.X;
     internal bool IsPursuing => _active?.Approach?.Pursuit == true;
     internal bool IsIndoors => _active?.Inside == true;
     internal (Vector2I Cell, int Frame)? ChoppingTree =>

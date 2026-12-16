@@ -25,6 +25,12 @@ public sealed partial class AdaptationChecks : RefCounted
 
         internal void Tick(double dt)
         {
+            if (Person.Death != HumanDeath.None)
+            {
+                Damage += _hp;
+                _hp = 0;
+                return;
+            }
             if (Person.Memory.Now <= _last) return;
             Damage += Math.Max(0, _hp - Person.Needs.HP.Current);
             _hp = Person.Needs.HP.Current;
@@ -105,7 +111,7 @@ public sealed partial class AdaptationChecks : RefCounted
     {
         if (rows.Length == 0) { GD.Print($"{name}: n=0"); return; }
         double distance = rows.Sum(r => r.Distance);
-        double[] means = [rows.Average(r => r.Person.Needs.Health), rows.Average(r => r.Person.NetValue),
+        double[] means = [rows.Average(r => r.Person.Needs?.Health ?? 0), rows.Average(r => r.Person.NetValue),
             rows.Average(r => r.Children), rows.Average(r => r.Meals), rows.Average(r => r.Work),
             rows.Average(r => r.Rest), rows.Average(r => r.Tiles.Count), rows.Average(r => r.Threats),
             rows.Sum(r => r.HomeDistance) / rows.Sum(r => r.HousedTime), rows.Average(r => r.Person.TestContacts),
@@ -120,6 +126,8 @@ internal sealed partial class HumanAgent
 {
     internal bool TestVisiting => _active?.Plan.Visit != null;
     internal bool TestResting => _active is { Phase: Phase.Work, Plan.Kind: Kind.Rest or Kind.ShelterRest };
-    internal int TestContacts => _relationships.Values.Count(b => b.Greetings > 0);
+    [NonSerialized] private int _finalContacts;
+    partial void CaptureFinalObservations() => _finalContacts = TestContacts;
+    internal int TestContacts => _relationships?.Values.Count(b => b.Greetings > 0) ?? _finalContacts;
 }
 #endif

@@ -120,7 +120,27 @@ func _check(path: String) -> bool:
 	if humans.FamilyGenerations()[0].total != 23 or not _valid_profile(humans.InspectHuman(family.count)):
 		return false
 	world.AdvanceSteps(1.0 / 30, 1080)
-	return humans.EvolutionHistory().size() == humans.WorldYear() and humans.WorldYear() > history.size()
+	if humans.EvolutionHistory().size() != humans.WorldYear() or humans.WorldYear() <= history.size():
+		return false
+	# Archive both ends of a real parent link, then reload and keep simulating.
+	var parent_index: int = child.parents[0].index
+	for index in [parent_index, family.latest]:
+		Checks.new().AgeToLimit(humans, index)
+	world.AdvanceSteps(1.0 / 30, 1)
+	var archived: Dictionary = humans.InspectFamilyMember(family.latest)
+	var parent: Dictionary = humans.InspectFamily(parent_index)
+	if not archived.vitals.dead or archived.vitals.cause != "Old age" or not parent.dead \
+			or archived.vitals.birth_date == "Unknown" or archived.vitals.death_date == "Unknown" \
+			or not parent.partner_indices.has(child.parents[1].index):
+		return false
+	if not world.SaveGame(path, Vector2.ZERO, 1.0, 1, true, -1) or world.ReadSave(path).is_empty() \
+			or not world.RestoreGame().has_area():
+		return false
+	humans = world.GetHumans()
+	if humans.InspectFamily(parent_index) != parent or not humans.InspectHuman(family.latest).is_empty():
+		return false
+	world.AdvanceSteps(1.0 / 30, 120)
+	return humans.InspectFamilyMember(family.latest) == archived and humans.InspectVitals(parent_index).is_empty()
 
 
 func _valid_profile(person: Dictionary) -> bool:

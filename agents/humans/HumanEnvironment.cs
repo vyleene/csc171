@@ -243,8 +243,8 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
             while (end < _living.Count && count < _jobs.Length)
             {
                 var human = _living[end++];
-                if (human.Action != null || human.Motion.IsMoving || human.Motion.HasAvoidance
-                    || human.Death != HumanDeath.None || human.IsIndoors)
+                if (human.Death != HumanDeath.None || human.Action != null || human.Motion.IsMoving
+                    || human.Motion.HasAvoidance || human.IsIndoors)
                     continue;
                 var job = _jobs[count++] ??= new RouteJob(Routes.Fork());
                 job.Motion = human.Motion;

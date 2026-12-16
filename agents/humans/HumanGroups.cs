@@ -55,7 +55,7 @@ internal sealed class HumanGroups
         if (now < _nextScan)
             return;
         _nextScan = now + 0.5;
-        var humans = world.Humans.Where(human => human.Death == HumanDeath.None).ToArray();
+        var humans = world.Living.ToArray();
         // Finish all social scans before changing memberships, visits or building ownership.
         foreach (var (first, second) in _meetings)
             if (first.Death == HumanDeath.None && second.Death == HumanDeath.None
@@ -64,6 +64,7 @@ internal sealed class HumanGroups
         _meetings.Clear();
         _exchange.Advance(world, humans, now);
 
+        HashSet<HumanAgent> caregivers = null;
         foreach (var human in humans)
         {
             if (human.Life.Stage == HumanStage.Child || human.GuestVisit != null || now < human.NextExchange)
@@ -75,6 +76,7 @@ internal sealed class HumanGroups
                 if (now - _lastNearStockpile[human] >= 45 && !HumanExchange.HasHousehold(human, humans))
                 {
                     human.Village = null;
+                    caregivers = null;
                     _lastNearStockpile.Remove(human);
                     continue;
                 }
@@ -83,23 +85,20 @@ internal sealed class HumanGroups
                 continue;
             if (human.Life.SeekingFamily && human.Life.Stage == HumanStage.Adult)
             {
-                world.FindNearby(human.Motion.Position, JoinRange, _neighbors);
-                // Check the immutable pair criteria before scanning households.
-                // Resolving a child's guardian can itself scan the entire village.
-                bool? committed = null;
-                var partner = _neighbors.Where(other => other.Life.Stage == HumanStage.Adult && CanAssociate(other)
-                    && other.GuestVisit == null && other.NextExchange <= now
-                    && families.CanStartFamily(human, other)
-                    && (!(committed ??= HumanExchange.HasHousehold(human, humans))
-                        && !HumanExchange.HasHousehold(other, humans)))
-                    .MinBy(other => Distance(human, other));
+                var partner = FindPartner(world, families, humans, human, now, ref caregivers);
                 if (partner != null && TrySettle(world, humans, human, partner, independent: true))
                 {
+                    human.PairWith(partner);
+                    caregivers = null;
                     human.Life.SeekingFamily = partner.Life.SeekingFamily = false;
                     continue;
                 }
             }
-            Associate(world, humans, human, now);
+            if (human.Village == null)
+            {
+                Associate(world, humans, human, now);
+                if (human.Village != null) caregivers = null;
+            }
         }
         if (world.BuildingSiteOpen != null)
             PlanConstruction(world, humans);
@@ -107,6 +106,32 @@ internal sealed class HumanGroups
         foreach (var human in humans)
             if (human.Village != null)
                 _inhabited.Add(human.Village);
+    }
+
+    private HumanAgent FindPartner(HumanEnvironment world, HumanFamilies families, HumanAgent[] humans,
+        HumanAgent human, double now, ref HashSet<HumanAgent> caregivers)
+    {
+        // Break distance ties by ID instead of sorting the entire neighborhood.
+        world.FindNearby(human.Motion.Position, JoinRange, _neighbors, ordered: false);
+        HumanAgent best = null;
+        double nearest = double.PositiveInfinity;
+        bool checkedHousehold = false;
+        foreach (var other in _neighbors)
+        {
+            if (!other.Life.SeekingFamily || other.Life.Stage != HumanStage.Adult || !CanAssociate(other)
+                || other.GuestVisit != null || other.NextExchange > now || !families.CanStartFamily(human, other))
+                continue;
+            caregivers ??= HumanExchange.Caregivers(humans);
+            if (!checkedHousehold && HumanExchange.HasHousehold(human, humans, caregivers)) return null;
+            checkedHousehold = true;
+            double distance = Distance(human, other);
+            if (distance > nearest || (best != null && distance == nearest && other.Id > best.Id)
+                || HumanExchange.HasHousehold(other, humans, caregivers))
+                continue;
+            best = other;
+            nearest = distance;
+        }
+        return best;
     }
 
     private void TryMerge(HumanEnvironment world, HumanAgent[] humans, HumanVillage a, HumanVillage b, double now)
@@ -250,15 +275,6 @@ internal sealed class HumanGroups
 
     private void Associate(HumanEnvironment world, HumanAgent[] humans, HumanAgent human, double now)
     {
-        var current = human.Village;
-        // Settled adults can switch villages only through a checked move.
-        if (current != null)
-            return;
-        int members = current == null ? 0 : humans.Count(other => other.Village == current);
-        if (current != null && (current.IndependentFamily || members > 2
-            || human.Life.Stage != HumanStage.Adult || !double.IsNegativeInfinity(human.LastBirth)
-            || current.TownHall != null))
-            return;
         HumanAgent founder = null;
         world.FindNearby(human.Motion.Position, 4, _neighbors);
         foreach (var other in _neighbors)
@@ -271,15 +287,13 @@ internal sealed class HumanGroups
                 founder ??= other;
                 continue;
             }
-            if (group == current || (current != null
-                && (group.Beds == 0 || humans.Count(member => member.Village == group) < members))
-                || !CanJoin(human, group))
+            if (!CanJoin(human, group))
                 continue;
             human.Village = group;
             _lastNearStockpile[human] = now;
             return;
         }
-        if (current == null && founder != null)
+        if (founder != null)
             TrySettle(world, humans, human, founder, independent: false);
     }
 

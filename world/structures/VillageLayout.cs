@@ -192,8 +192,8 @@ internal sealed class VillageLayout
         Dictionary<Vector2I, int> demand = [];
         int peakDemand = 0;
         if (house && village.Depots.Count > 0)
-            foreach (var resident in world.Humans)
-                if (resident.Death == HumanDeath.None && resident.Village == village && resident.Home == null)
+            foreach (var resident in village.Residents)
+                if (resident.Home == null)
                 {
                     var hub = village.NearestStorage(resident);
                     demand[hub] = demand.GetValueOrDefault(hub) + 1;
@@ -203,7 +203,7 @@ internal sealed class VillageLayout
         double bestScore = double.PositiveInfinity;
         foreach (var (stand, route) in routes.Cells)
         {
-            if (route.Steps > 0 && world.BuildingSiteOpen(stand))
+            if (route.Steps > 0)
             {
                 var front = stand + Vector2I.Down;
                 // A house must never cut off its own approach. A side entrance is
@@ -237,7 +237,9 @@ internal sealed class VillageLayout
                 score += 5.0 * (peakDemand - demand.GetValueOrDefault(hub)) / peakDemand;
             if (lot.ClearTree)
                 score += 5;
-            if (score >= bestScore)
+            // BuildingSiteOpen scans animal positions. Only check open-ground
+            // contenders that could actually replace the best lot so far.
+            if (score >= bestScore || (!lot.ClearTree && !world.BuildingSiteOpen(tile)))
                 return;
             // Road searches start at every depot, even ones with no workers.
             // Require an actual approach from a resident in this neighborhood.

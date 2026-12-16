@@ -10,6 +10,12 @@ namespace Kinfield.People;
 // Called by genetics.gd. Keep fixture setup out of the release assembly.
 public sealed partial class GeneticsChecks : RefCounted
 {
+    public void AgeToLimit(Kinfield.Entities.WorldHumans humans, int index)
+    {
+        var person = humans.Environment.Humans[index];
+        person.Life.Advance(person.MaximumAge - person.Life.Age);
+    }
+
     public bool Run()
     {
         try
@@ -24,6 +30,7 @@ public sealed partial class GeneticsChecks : RefCounted
             CheckFarming();
             CheckFitness();
             CheckSelection();
+            CheckPartnerships();
             return true;
         }
         catch (Exception error)
@@ -313,6 +320,13 @@ public sealed partial class GeneticsChecks : RefCounted
         leader.Needs.Fatigue = 0;
         village.UpdatePriority(village.Residents, 0);
         Expect(village.LeaderScore, 0.05 + 0.12 + 0.10 * (215.0 / 300 - 0.5), "Natural Leader", 1e-6);
+        var deputy = new HumanAgent(world, new(22, 0), 9, attributes: Genome()) { Village = village };
+        leader.Needs.Fatigue = 0.5;
+        village.UpdatePriority(village.Residents, 1);
+        Expect(village.LeaderScore, 0.025 + 0.12 + 0.10 * (215.0 / 300 - 0.5), "Live incumbent score", 1e-6);
+        leader.Needs.HP.Damage(leader.Needs.HP.Maximum * 0.6);
+        village.UpdatePriority(village.Residents, 2);
+        Require(village.Leader == deputy, "An ineligible leader must be replaced during cooldown");
     }
 
     private static void CheckFarming()
@@ -390,6 +404,32 @@ public sealed partial class GeneticsChecks : RefCounted
         Expect(threeWay[0] / (double)trials, 2.0 / 3 * 0.40, "Lowest-ranked pair", 0.025);
         Expect(threeWay[1] / (double)trials, 1.0 / 3, "Middle-ranked pair", 0.025);
         Expect(threeWay[2] / (double)trials, 2.0 / 3 * 0.60, "Highest-ranked pair", 0.025);
+    }
+
+    private static void CheckPartnerships()
+    {
+        var world = new HumanEnvironment(_ => true, 171);
+        var village = new HumanVillage(default);
+        village.Homes.Add(new(new(0, 1)) { Tier = 2 });
+        var mother = new HumanAgent(world, default, 1, female: true) { Village = village };
+        var father = new HumanAgent(world, new(1, 0), 2) { Village = village };
+        var other = new HumanAgent(world, new(2, 0), 3) { Village = village };
+        foreach (var adult in world.Humans)
+            adult.Needs.Hunger = adult.Needs.Fatigue = 0;
+        mother.TestBond(father);
+        world.Families.Advance(world, 100);
+        Require(mother.Partner == father && father.Partner == mother, "Exclusive first partnership");
+        var child = world.Humans[3];
+        mother.TestBond(other);
+        Require(world.Families.Compatible(mother, father) && !world.Families.Compatible(mother, other)
+            && !world.Families.Compatible(other, mother), "Only the current partner is eligible");
+        father.TryTakePredatorHit(100000);
+        Require(mother.Partner == null && father.Partner == null, "Death releases partnership");
+        Require(father.Motion == null && father.Needs == null && father.Inventory == null && father.Memory == null
+            && father.Death == HumanDeath.Predation, "Death releases active simulation state");
+        world.Families.Advance(world, 200);
+        Require(mother.Partner == other && other.Partner == mother && child.Parents[1] == father
+            && world.Humans[4].Parents[1] == other, "Repartner without changing ancestry");
     }
 
     private static int SelectedPartner(int seed, params double?[] netValues)

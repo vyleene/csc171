@@ -62,8 +62,6 @@ func try_place(mouse: Vector2) -> bool:
 	if not _pinned or not _caption.is_empty():
 		return false
 	var placed: bool = _scene._world.TryPlaceEntity(_tool, _target_tile)
-	if placed:
-		_hud.record_placement()
 	_update_target(mouse)
 	return placed
 

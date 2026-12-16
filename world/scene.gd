@@ -49,6 +49,7 @@ var _simulation_task := -1
 var _queued_steps := 0
 var _step_delta := 0.0
 var _snapshot_pending := false
+var _draw_snapshot: Callable
 var _displayed_second := -1
 
 
@@ -90,12 +91,15 @@ func _process(_delta: float) -> void:
 	if simulation_busy():
 		return
 	_finish_simulation()
-	# The worker may have finished between physics and idle. Present that
+	# The worker may have finished between physics and idle. Capture that
 	# batch before handing the world back, even if a UI read already joined it.
 	if _snapshot_pending:
-		_sync_entities()
+		_capture_entities()
 	set_process(_chunks.advance())
 	_start_simulation()
+	# Only packed render data is needed now. Overlap sprite updates with
+	# the next batch, without handing any live world reads to the renderer.
+	_present_snapshot()
 
 
 func _physics_process(delta: float) -> void:
@@ -108,7 +112,7 @@ func _physics_process(delta: float) -> void:
 	# Don't let an overloaded worker accumulate unlimited simulation debt.
 	var at_limit := _queued_steps >= Engine.max_physics_steps_per_frame * _simulation_speed
 	if _snapshot_pending and (at_limit or not simulation_busy()):
-		_sync_entities()
+		_capture_entities()
 	_queued_steps += _simulation_speed
 
 
@@ -151,6 +155,12 @@ func _set_simulation_speed(speed: int) -> void:
 
 
 func _sync_entities() -> void:
+	# Placement, loading and speed changes must be visible immediately.
+	_capture_entities()
+	_present_snapshot()
+
+
+func _capture_entities() -> void:
 	for chunk in _world.TakeChangedPropChunks():
 		_chunks.refresh_props(chunk)
 	_farm_renderer.sync(_humans, TILE_SIZE)
@@ -163,10 +173,7 @@ func _sync_entities() -> void:
 	var falls := _world.GetFallingTreeFrames()
 	var villages := _humans.GetVillageRenderState()
 
-	_animal_renderer.sync(ground, flying, eggs, TILE_SIZE, float(_simulation_speed))
-	_human_renderer.sync(humans, TILE_SIZE, float(_simulation_speed))
-	_chunks.sync_tree_animations(humans.tree_hits, falls)
-	_village_renderer.sync(villages, TILE_SIZE)
+	_draw_snapshot = _draw_entities.bind(ground, flying, eggs, humans, falls, villages)
 	_snapshot_pending = false
 	# Use the same tick-boundary tolerance as WorldYear. Pausing also
 	# presents a snapshot, so the HUD never has to poll or join a worker.
@@ -174,6 +181,21 @@ func _sync_entities() -> void:
 	if seconds != _displayed_second:
 		_displayed_second = seconds
 		time_updated.emit(_humans.WorldYear(), seconds)
+
+
+func _present_snapshot() -> void:
+	if _draw_snapshot.is_valid():
+		var draw := _draw_snapshot
+		_draw_snapshot = Callable()
+		draw.call()
+
+
+func _draw_entities(ground: Dictionary, flying: Dictionary, eggs: Dictionary, humans: Dictionary,
+		falls: Dictionary, villages: Dictionary[Vector2i, int]) -> void:
+	_animal_renderer.sync(ground, flying, eggs, TILE_SIZE, float(_simulation_speed))
+	_human_renderer.sync(humans, TILE_SIZE, float(_simulation_speed))
+	_chunks.sync_tree_animations(humans.tree_hits, falls)
+	_village_renderer.sync(villages, TILE_SIZE)
 
 
 func _update_chunk_view() -> void:

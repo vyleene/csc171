@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Kinfield.People;
@@ -18,7 +19,7 @@ internal sealed class HumanExchange
         {
             if (person.GuestVisit is not { } visit) continue;
             if (now < visit.Until && person.Village == visit.Source && visit.Host.Village == visit.Destination
-                && visit.Host.Death == HumanDeath.None && person.Life.Stage == HumanStage.Adult)
+                && person.CanPairWith(visit.Host) && person.Life.Stage == HumanStage.Adult)
             {
                 if (!TryMove(world, person, visit, people, now)) continue;
             }
@@ -32,13 +33,17 @@ internal sealed class HumanExchange
 
         if (now < _nextInvitation) return;
         _nextInvitation = now + 30;
-        bool Committed(HumanAgent adult) => HasHousehold(adult, people);
-        bool Hosting(HumanAgent adult) => people.Any(p => p.GuestVisit?.Host == adult);
+        // Visits above can move residents. Invitations below cannot, so resolve
+        // each child's (potentially village-wide) guardian search just once.
+        var caregivers = Caregivers(people);
+        HashSet<HumanAgent> hosts = [];
+        foreach (var person in people)
+            if (person.GuestVisit is { } visit) hosts.Add(visit.Host);
 
         foreach (var visitor in people)
         {
             if (visitor.Village is not { } source || now < visitor.NextExchange || visitor.GuestVisit != null
-                || !visitor.FreeToVisit || Committed(visitor) || Hosting(visitor)
+                || !visitor.FreeToVisit || HasHousehold(visitor, people, caregivers) || hosts.Contains(visitor)
                 || people.Any(p => p.Village == source
                     && p.Life.Stage == HumanStage.Adult && world.Families.Compatible(visitor, p)))
                 continue;
@@ -47,18 +52,33 @@ internal sealed class HumanExchange
                 if (host.Village is not { } destination || destination == source || host.GuestVisit != null
                     || host.Life.Stage != HumanStage.Adult || host.HasThreat
                     || (destination.Stockpile - visitor.Motion.Tile).LengthSquared() > Range * Range
-                    || !world.Families.Compatible(visitor, host) || Committed(host) || Hosting(host)
+                    || !world.Families.Compatible(visitor, host) || HasHousehold(host, people, caregivers) || hosts.Contains(host)
                     || AvailableHome(visitor, destination, people) == null)
                     continue;
                 visitor.GuestVisit = new(source, destination, host, now + 45);
-
+                hosts.Add(host);
                 break;
             }
         }
     }
 
-    internal static bool HasHousehold(HumanAgent person, HumanAgent[] people)
+    // Valid only until someone changes villages or a guardian's eligibility changes.
+    internal static HashSet<HumanAgent> Caregivers(HumanAgent[] people)
     {
+        HashSet<HumanAgent> caregivers = [];
+        foreach (var child in people)
+        {
+            if (child.Life.Stage != HumanStage.Child) continue;
+            foreach (var parent in child.Parents) caregivers.Add(parent);
+            if (child.Guardian != null) caregivers.Add(child.Guardian);
+            if (child.FindGuardian() is { } guardian) caregivers.Add(guardian);
+        }
+        return caregivers;
+    }
+
+    internal static bool HasHousehold(HumanAgent person, HumanAgent[] people, HashSet<HumanAgent> caregivers = null)
+    {
+        if (person.Partner != null) return true;
         if (person.Village is not { } village) return false;
 
         bool Partner((HumanAgent First, HumanAgent Second) pair) =>
@@ -67,6 +87,7 @@ internal sealed class HumanExchange
             || village.IndependentFamily) return true;
 
         if (village.Homes.Any(h => h.Family is { } family && Partner(family))) return true;
+        if (caregivers != null) return caregivers.Contains(person);
         foreach (var child in people)
             if (child.Life.Stage == HumanStage.Child && (child.Parents.Contains(person)
                 || child.Guardian == person || child.FindGuardian() == person))

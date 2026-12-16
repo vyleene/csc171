@@ -27,7 +27,7 @@ internal sealed class HumanFamilies(int seed)
         if (now < _nextCheck)
             return;
         _nextCheck = now + 3;
-        var groups = world.Humans.Where(human => human.Death == HumanDeath.None && human.Village != null)
+        var groups = world.Living.Where(human => human.Village != null)
             .GroupBy(human => human.Village).ToArray();
 
         foreach (var group in groups)
@@ -44,14 +44,34 @@ internal sealed class HumanFamilies(int seed)
 
     private static void AssignHomes(HumanVillage village, HumanAgent[] members)
     {
-        var available = village.Homes.Where(home => home.Complete).ToDictionary(home => home, home => home.Beds);
+        Dictionary<HumanVillage.Shelter, int> available = new(village.Homes.Count);
+        Dictionary<HumanAgent, List<HumanVillage.Shelter>> homesByParent = [];
+        foreach (var home in village.Homes)
+        {
+            if (!home.Complete) continue;
+            available.Add(home, home.Beds);
+            if (home.Family is not { } family) continue;
+            Index(family.First, home);
+            Index(family.Second, home);
+        }
         List<HumanAgent> unassigned = [];
         foreach (var member in members)
         {
-            var familyHome = village.Homes.Find(home => available.GetValueOrDefault(home) > 0 && home.Family is { } family
-                && (family.First == member || family.Second == member
-                    || (member.Life.Stage == HumanStage.Child && member.Parents.Contains(family.First)
-                        && member.Parents.Contains(family.Second))));
+            // Look up a child's family through one parent, then check both
+            // parents. Lists retain home order even after remarriage or mergers.
+            bool child = member.Life.Stage == HumanStage.Child;
+            var key = child && member.Parents.Count > 0 ? member.Parents[0] : member;
+            HumanVillage.Shelter familyHome = null;
+            if (homesByParent.TryGetValue(key, out var homes))
+                foreach (var home in homes)
+                {
+                    if (available[home] == 0) continue;
+                    var family = home.Family.Value;
+                    if (child && !(member.Parents.Contains(family.First) && member.Parents.Contains(family.Second)))
+                        continue;
+                    familyHome = home;
+                    break;
+                }
             if (familyHome == null)
                 unassigned.Add(member);
             else
@@ -72,6 +92,13 @@ internal sealed class HumanFamilies(int seed)
             var home = village.Homes.Where(home => available.GetValueOrDefault(home) > 0).MinBy(home => Distance(member, home));
             if (home != null)
                 Assign(member, home);
+        }
+
+        void Index(HumanAgent parent, HumanVillage.Shelter home)
+        {
+            if (!homesByParent.TryGetValue(parent, out var homes))
+                homesByParent.Add(parent, homes = []);
+            homes.Add(home);
         }
 
         void Assign(HumanAgent member, HumanVillage.Shelter home)
@@ -165,7 +192,7 @@ internal sealed class HumanFamilies(int seed)
             Parallel.For(0, mothers.Count, i =>
             {
                 for (int j = 0; j < partners.Count; j++)
-                    _compatible[i * partners.Count + j] = Unrelated(mothers[i].Person, partners[j].Person, left[i], right[j]);
+                    _compatible[i * partners.Count + j] = Compatible(mothers[i].Person, partners[j].Person, left[i], right[j]);
             });
         }
         int pairIndex = 0;
@@ -291,6 +318,8 @@ internal sealed class HumanFamilies(int seed)
         if (!home.Complete || spare <= 0)
             return;
         int count = DrawLitter(_random, Math.Min(spare, birthTiles.Count));
+        if (count == 0) return;
+        mother.PairWith(partner);
 
         HumanAgent[] parents = [mother, partner];
         for (int index = 0; index < count; index++)
@@ -356,14 +385,19 @@ internal sealed class HumanFamilies(int seed)
     {
         if (first.Female == second.Female)
             return false;
-        return Unrelated(first, second, Lineage(first), Lineage(second));
+        return Compatible(first, second, Lineage(first), Lineage(second));
     }
 
-    private static bool Unrelated(HumanAgent first, HumanAgent second, Pedigree a, Pedigree b)
+    private static bool Compatible(HumanAgent first, HumanAgent second, Pedigree a, Pedigree b)
     {
+        if (!first.CanPairWith(second)) return false;
         // Exclude direct relatives, siblings and first cousins.
         return !a.All.Contains(second) && !b.All.Contains(first) && !a.Close.Overlaps(b.Close);
     }
+
+    // All includes the person, so this also covers direct ancestors and descendants.
+    internal bool AreBloodRelatives(HumanAgent first, HumanAgent second) =>
+        Lineage(first).All.Overlaps(Lineage(second).All);
 
     private sealed record Pedigree(HashSet<HumanAgent> All, HashSet<HumanAgent> Close);
 
@@ -397,6 +431,10 @@ internal sealed class HumanFamilies(int seed)
             return 1;
         if ((family.First == first && family.Second == second) || (family.First == second && family.Second == first))
             return 2;
+        // A surviving parent can reuse the family home with a new partner.
+        if ((family.First.Death != HumanDeath.None && (family.Second == first || family.Second == second))
+            || (family.Second.Death != HumanDeath.None && (family.First == first || family.First == second)))
+            return 1;
         return (family.First.Death == HumanDeath.None && family.First.Village == group)
             || (family.Second.Death == HumanDeath.None && family.Second.Village == group) ? 0 : 1;
     }
