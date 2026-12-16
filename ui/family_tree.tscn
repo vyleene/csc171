@@ -2,49 +2,34 @@
 
 [ext_resource type="Script" path="res://ui/family_tree.gd" id="tree"]
 
-[sub_resource type="StyleBoxFlat" id="inset"]
-bg_color = Color(0.125, 0.1, 0.21, 1)
+[ext_resource type="StyleBox" path="res://ui/profile_inset.tres" id="inset"]
 
 [node name="FamilyTree" type="Panel"]
-custom_minimum_size = Vector2(700, 556)
+custom_minimum_size = Vector2(664, 528)
+theme_override_styles/panel = ExtResource("inset")
 script = ExtResource("tree")
 
 [node name="Title" type="Label" parent="."]
 layout_mode = 1
 anchor_right = 1.0
-offset_left = 60.0
-offset_top = 16.0
-offset_right = -60.0
-offset_bottom = 50.0
+offset_top = 4.0
+offset_bottom = 44.0
 theme_type_variation = &"Heading"
 text = "Family Tree"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="Close" type="Button" parent="."]
-layout_mode = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -48.0
-offset_top = 17.0
-offset_right = -18.0
-offset_bottom = 49.0
-mouse_default_cursor_shape = 2
-text = "X"
-tooltip_text = "Close (Esc)"
-accessibility_name = "Close profile and family tree"
-
 [node name="Branch" type="Panel" parent="."]
 layout_mode = 1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 18.0
-offset_top = 62.0
-offset_right = -18.0
-offset_bottom = -18.0
+offset_top = 44.0
+offset_left = 10.0
+offset_right = -10.0
+offset_bottom = -10.0
 clip_contents = true
 mouse_force_pass_scroll_events = false
-theme_override_styles/panel = SubResource("inset")
+theme_override_styles/panel = ExtResource("inset")
 
 [node name="Canvas" type="Control" parent="Branch"]
 layout_mode = 0
@@ -56,10 +41,10 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -70.0
-offset_top = -118.0
-offset_right = -30.0
-offset_bottom = -78.0
+offset_left = -52.0
+offset_top = -100.0
+offset_right = -12.0
+offset_bottom = -60.0
 mouse_default_cursor_shape = 2
 text = "+"
 tooltip_text = "Zoom in"
@@ -71,10 +56,10 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -70.0
-offset_top = -70.0
-offset_right = -30.0
-offset_bottom = -30.0
+offset_left = -52.0
+offset_top = -52.0
+offset_right = -12.0
+offset_bottom = -12.0
 mouse_default_cursor_shape = 2
 text = "-"
 tooltip_text = "Zoom out"

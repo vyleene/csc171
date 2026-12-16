@@ -290,6 +290,7 @@ public sealed partial class WorldHumans : RefCounted
             ["sources"] = origins, ["changes"] = changes,
             ["id"] = closest.PopulationId,
             ["full_name"] = closest.Name.Full,
+            ["generation"] = closest.Generation,
             ["index"] = closest.Id,
             ["traits"] = traits,
             ["catalog"] = catalog,
@@ -335,61 +336,80 @@ public sealed partial class WorldHumans : RefCounted
         ["stage"] = h.Life.Stage.ToString(), ["dead"] = h.Death != HumanDeath.None,
     };
 
-    // Walk each direction separately so a co-parent's unrelated branches stay out of the tree.
+    // Bound the view by relationship, not by absolute generation. In particular,
+    // a parent's half-siblings and their children still belong on that side.
     public Godot.Collections.Array<Batch> FamilyLineage(int index)
     {
         Godot.Collections.Array<Batch> result = [];
         var roster = _environment.Humans;
         if ((uint)index >= roster.Count) return result;
+        var root = roster[index];
         var children = roster.SelectMany(child => child.Parents.Select(parent => (parent, child)))
             .ToLookup(pair => pair.parent, pair => pair.child);
-        var seen = new HashSet<int> { index };
-        var partners = new Dictionary<int, int>();
-        foreach (int direction in new[] { -1, 1 })
+        var cards = new Dictionary<HumanAgent, Batch>();
+
+        bool Add(HumanAgent person, int row, string role, string side = "")
         {
-            var pending = new Queue<(HumanAgent, int)>();
-            pending.Enqueue((roster[index], 0));
-            while (pending.TryDequeue(out var item))
+            if (person == root) return false;
+            if (cards.TryGetValue(person, out var existing))
             {
-                var (person, distance) = item;
-                IEnumerable<HumanAgent> relatives = direction < 0
-                    ? person.Parents.OrderByDescending(p => p.Female) : children[person];
-                foreach (var relative in relatives)
-                {
-                    if (!seen.Add(relative.Id)) continue;
-                    if (direction > 0)
-                        foreach (var parent in relative.Parents)
-                            if (parent != person) partners.TryAdd(parent.Id, person.Id);
-                    var card = FamilyCard(relative);
-                    card["distance"] = distance + direction;
-                    card["parent_ids"] = relative.Parents.Select(p => p.Id).ToArray();
-                    result.Add(card);
-                    pending.Enqueue((relative, distance + direction));
-                }
+                if (side != "" && (string)existing["role"] == role && (string)existing["side"] != side)
+                    existing["side"] = "Both sides";
+                return false;
             }
+            var card = FamilyCard(person);
+            card["distance"] = row;
+            card["role"] = role;
+            card["side"] = side;
+            cards.Add(person, card);
+            return true;
         }
-        // Include siblings once, without expanding their own descendants.
-        var parents = roster[index].Parents;
-        foreach (var parent in parents)
+
+        // Direct relatives take precedence if branches meet in the same person.
+        foreach (var parent in root.Parents)
+            Add(parent, -1, parent.Female ? "Mother" : "Father");
+        foreach (var child in children[root])
+            Add(child, 1, child.Female ? "Daughter" : "Son");
+        foreach (var parent in root.Parents)
         foreach (var sibling in children[parent])
         {
-            if (!seen.Add(sibling.Id)) continue;
-            var other = sibling.Parents.First(p => p != parent);
-            bool half = !parents.Contains(other);
-            if (half) partners.TryAdd(other.Id, parent.Id);
-            var card = FamilyCard(sibling);
-            card["distance"] = 0;
-            card["half_sibling"] = half;
-            card["parent_ids"] = sibling.Parents.Select(p => p.Id).ToArray();
-            result.Add(card);
+            bool half = !sibling.Parents.All(root.Parents.Contains);
+            string role = half ? (sibling.Female ? "Half-sister" : "Half-brother")
+                               : (sibling.Female ? "Sister" : "Brother");
+            Add(sibling, 0, role);
         }
-        // Add co-parents only after traversal: a partner can also be a direct
-        // descendant, and shared children should never duplicate a card.
-        foreach (var (partner, member) in partners)
+
+        var branches = new List<HumanAgent>();
+        foreach (var parent in root.Parents.OrderByDescending(p => p.Female))
         {
-            if (seen.Contains(partner)) continue;
-            var card = FamilyCard(roster[partner]);
-            card["partner_of"] = member;
+            string side = parent.Female ? "Maternal" : "Paternal";
+            foreach (var grandparent in parent.Parents.OrderByDescending(p => p.Female))
+            {
+                Add(grandparent, -2, grandparent.Female ? "Grandmother" : "Grandfather", side);
+                foreach (var relative in children[grandparent])
+                    if (Add(relative, -1, relative.Female ? "Aunt" : "Uncle", side))
+                        branches.Add(relative);
+            }
+        }
+        foreach (var relative in branches)
+        foreach (var cousin in children[relative])
+            Add(cousin, 0, "Cousin", (string)cards[relative]["side"]);
+
+        // Keep the other parents of the inspected person's children, but don't
+        // expand their families or the partners of every collateral relative.
+        foreach (var child in children[root])
+        foreach (var partner in child.Parents)
+            if (Add(partner, 0, "Partner"))
+                cards[partner]["partner_of"] = index;
+
+        foreach (var (person, card) in cards)
+        {
+            int row = (int)card["distance"];
+            card["parent_ids"] = person.Parents.Where(p => p == root ? row == 1 :
+                cards.TryGetValue(p, out var parent) && (int)parent["distance"] == row - 1)
+                .Select(p => p.Id).ToArray();
+            card["parent_names"] = string.Join("\n", person.Parents.Select(p =>
+                $"{(p.Female ? "Mother" : "Father")}: {p.Name.Full}"));
             result.Add(card);
         }
         return result;

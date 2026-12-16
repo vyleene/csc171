@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://ui/human_profile.gd" id="script"]
+[ext_resource type="StyleBox" path="res://ui/profile_inset.tres" id="inset"]
 
 [sub_resource type="StyleBoxFlat" id="track"]
 bg_color = Color(0.07, 0.06, 0.14, 1)
@@ -8,87 +9,142 @@ bg_color = Color(0.07, 0.06, 0.14, 1)
 [sub_resource type="StyleBoxFlat" id="fill"]
 bg_color = Color(1, 1, 1, 1)
 
-[node name="Traits" type="PanelContainer"]
-custom_minimum_size = Vector2(550, 556)
+[sub_resource type="StyleBoxFlat" id="popup"]
+bg_color = Color(0.15, 0.13, 0.26, 1)
+content_margin_left = 14.0
+content_margin_right = 14.0
+content_margin_top = 10.0
+content_margin_bottom = 10.0
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.46, 0.41, 0.61, 1)
+
+[sub_resource type="StyleBoxFlat" id="portrait_frame"]
+bg_color = Color(0.097, 0.077, 0.17, 1)
+border_color = Color(0.32, 0.28, 0.47, 1)
+border_width_left = 2
+border_width_right = 2
+border_width_top = 2
+border_width_bottom = 2
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+corner_detail = 1
+content_margin_left = 6.0
+content_margin_right = 6.0
+content_margin_top = 6.0
+content_margin_bottom = 6.0
+
+[node name="Traits" type="MarginContainer"]
+custom_minimum_size = Vector2(548, 528)
 script = ExtResource("script")
 
 [node name="Contents" type="VBoxContainer" parent="."]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
-[node name="Header" type="HBoxContainer" parent="Contents"]
+[node name="Identity" type="PanelContainer" parent="Contents"]
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_styles/panel = ExtResource("inset")
 
-[node name="Portrait" type="TextureRect" parent="Contents/Header"]
+[node name="Details" type="VBoxContainer" parent="Contents/Identity"]
 layout_mode = 2
-custom_minimum_size = Vector2(108, 138)
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="Contents/Identity/Details"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Frame" type="PanelContainer" parent="Contents/Identity/Details/Header"]
+layout_mode = 2
+custom_minimum_size = Vector2(108, 108)
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("portrait_frame")
+
+[node name="Portrait" type="TextureRect" parent="Contents/Identity/Details/Header/Frame"]
+unique_name_in_owner = true
+layout_mode = 2
+texture_filter = 1
 expand_mode = 1
 stretch_mode = 5
 
-[node name="Info" type="VBoxContainer" parent="Contents/Header"]
+[node name="Info" type="VBoxContainer" parent="Contents/Identity/Details/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 5
+alignment = 1
+theme_override_constants/separation = 6
 
-[node name="Line" type="HBoxContainer" parent="Contents/Header/Info"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-
-[node name="Title" type="Label" parent="Contents/Header/Info/Line"]
+[node name="Title" type="Label" parent="Contents/Identity/Details/Header/Info"]
 layout_mode = 2
 theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 20
+text_overrun_behavior = 3
+
+[node name="Generation" type="Label" parent="Contents/Identity/Details/Header/Info"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.71, 0.68, 0.81, 1)
+
+[node name="Age" type="Label" parent="Contents/Identity/Details/Header/Info"]
+layout_mode = 2
 size_flags_horizontal = 3
 text_overrun_behavior = 3
 
-[node name="Follow" type="Button" parent="Contents/Header/Info/Line"]
+[node name="Job" type="Label" parent="Contents/Identity/Details/Header/Info"]
 layout_mode = 2
-custom_minimum_size = Vector2(84, 36)
+text_overrun_behavior = 3
+theme_override_colors/font_color = Color(1, 0.81, 0.4, 1)
+tooltip_text = "Primary village job"
+
+[node name="Follow" type="Button" parent="Contents/Identity/Details/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 0
+custom_minimum_size = Vector2(92, 36)
 text = "Follow"
 mouse_default_cursor_shape = 2
 tooltip_text = "Close profile and follow on the map"
 
-[node name="Age" type="Label" parent="Contents/Header/Info"]
+[node name="Divider" type="ColorRect" parent="Contents/Identity/Details"]
 layout_mode = 2
+custom_minimum_size = Vector2(0, 2)
+color = Color(0.29, 0.25, 0.43, 1)
+mouse_filter = 2
 
-
-[node name="Job" type="Label" parent="Contents/Header/Info"]
-visible = false
+[node name="TraitRow" type="HBoxContainer" parent="Contents/Identity/Details"]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.81, 0.4, 1)
-tooltip_text = "Primary village job"
+theme_override_constants/separation = 16
 
-[node name="BadgeScroll" type="ScrollContainer" parent="Contents/Header/Info"]
+[node name="Label" type="Label" parent="Contents/Identity/Details/TraitRow"]
 layout_mode = 2
-custom_minimum_size = Vector2(0, 72)
-size_flags_vertical = 3
-horizontal_scroll_mode = 0
-follow_focus = true
+text = "Traits"
+theme_type_variation = &"Heading"
 
-[node name="Badges" type="HFlowContainer" parent="Contents/Header/Info/BadgeScroll"]
+[node name="Badges" type="HBoxContainer" parent="Contents/Identity/Details/TraitRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/h_separation = 6
-theme_override_constants/v_separation = 4
+custom_minimum_size = Vector2(0, 36)
+theme_override_constants/separation = 6
 
-[node name="Vitals" type="HBoxContainer" parent="Contents"]
+[node name="Vitals" type="HBoxContainer" parent="Contents/Identity/Details"]
 layout_mode = 2
 theme_override_constants/separation = 18
 
-[node name="HP" type="HBoxContainer" parent="Contents/Vitals"]
+[node name="HP" type="HBoxContainer" parent="Contents/Identity/Details/Vitals"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 1.35
 
-[node name="Icon" type="TextureRect" parent="Contents/Vitals/HP"]
+[node name="Icon" type="TextureRect" parent="Contents/Identity/Details/Vitals/HP"]
 layout_mode = 2
 custom_minimum_size = Vector2(18, 18)
 expand_mode = 1
 mouse_filter = 2
 
-[node name="Bar" type="ProgressBar" parent="Contents/Vitals/HP"]
+[node name="Bar" type="ProgressBar" parent="Contents/Identity/Details/Vitals/HP"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
@@ -98,22 +154,22 @@ step = 0.01
 theme_override_styles/background = SubResource("track")
 theme_override_styles/fill = SubResource("fill")
 
-[node name="Value" type="Label" parent="Contents/Vitals/HP"]
+[node name="Value" type="Label" parent="Contents/Identity/Details/Vitals/HP"]
 layout_mode = 2
 
 
-[node name="Food" type="HBoxContainer" parent="Contents/Vitals"]
+[node name="Food" type="HBoxContainer" parent="Contents/Identity/Details/Vitals"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 1.0
 
-[node name="Icon" type="TextureRect" parent="Contents/Vitals/Food"]
+[node name="Icon" type="TextureRect" parent="Contents/Identity/Details/Vitals/Food"]
 layout_mode = 2
 custom_minimum_size = Vector2(18, 18)
 expand_mode = 1
 mouse_filter = 2
 
-[node name="Bar" type="ProgressBar" parent="Contents/Vitals/Food"]
+[node name="Bar" type="ProgressBar" parent="Contents/Identity/Details/Vitals/Food"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
@@ -123,23 +179,23 @@ step = 0.01
 theme_override_styles/background = SubResource("track")
 theme_override_styles/fill = SubResource("fill")
 
-[node name="Value" type="Label" parent="Contents/Vitals/Food"]
+[node name="Value" type="Label" parent="Contents/Identity/Details/Vitals/Food"]
 layout_mode = 2
 custom_minimum_size = Vector2(46, 0)
 horizontal_alignment = 2
 
-[node name="Energy" type="HBoxContainer" parent="Contents/Vitals"]
+[node name="Energy" type="HBoxContainer" parent="Contents/Identity/Details/Vitals"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 1.0
 
-[node name="Icon" type="TextureRect" parent="Contents/Vitals/Energy"]
+[node name="Icon" type="TextureRect" parent="Contents/Identity/Details/Vitals/Energy"]
 layout_mode = 2
 custom_minimum_size = Vector2(18, 18)
 expand_mode = 1
 mouse_filter = 2
 
-[node name="Bar" type="ProgressBar" parent="Contents/Vitals/Energy"]
+[node name="Bar" type="ProgressBar" parent="Contents/Identity/Details/Vitals/Energy"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
@@ -149,20 +205,30 @@ step = 0.01
 theme_override_styles/background = SubResource("track")
 theme_override_styles/fill = SubResource("fill")
 
-[node name="Value" type="Label" parent="Contents/Vitals/Energy"]
+[node name="Value" type="Label" parent="Contents/Identity/Details/Vitals/Energy"]
 layout_mode = 2
 custom_minimum_size = Vector2(46, 0)
 horizontal_alignment = 2
-
-[node name="Divider" type="ColorRect" parent="Contents"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 2)
-color = Color(0.32, 0.27, 0.47, 1)
 
 [node name="Rows" type="VBoxContainer" parent="Contents"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="VitalsRefresh" type="Timer" parent="."]
 wait_time = 0.5
+
+[node name="TraitPopup" type="PopupPanel" parent="."]
+visible = false
+theme_override_styles/panel = SubResource("popup")
+
+[node name="Scroll" type="ScrollContainer" parent="TraitPopup"]
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="AllTraits" type="GridContainer" parent="TraitPopup/Scroll"]
+unique_name_in_owner = true
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6

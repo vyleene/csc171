@@ -47,6 +47,7 @@ var _selection: Dictionary = {}
 var _paused := false
 var _scene: WorldScene
 var _population_revision := -1
+var _profile_history: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -93,7 +94,8 @@ func _ready() -> void:
 		_population_table.set_column_title(index, columns[index])
 		_population_table.set_column_expand_ratio(index, 6 if index == 0 else 2)
 	%Traits/VitalsRefresh.timeout.connect(_refresh_vitals)
-	%FamilyTree.close_requested.connect(_close_panels)
+	%ProfileClose.pressed.connect(_close_panels)
+	%ProfileBack.pressed.connect(_previous_profile)
 	%FamilyTree.profile_requested.connect(_show_family_member)
 	_population_button.toggled.connect(_toggle_population)
 	_population_timer.timeout.connect(_refresh_population)
@@ -119,6 +121,9 @@ func _ready() -> void:
 
 
 func _transition(panel: Control) -> void:
+	if panel == $Inspection and not panel.visible:
+		_profile_history.clear()
+		%ProfileBack.disabled = true
 	navigation.set_covered($Help.visible or $Inspection.visible)
 	if not is_visible_in_tree() or DisplayServer.accessibility_should_reduce_animation():
 		return
@@ -299,10 +304,25 @@ func _show_profile(index: int) -> void:
 
 
 func _show_family_member(index: int) -> void:
+	if index == %Traits.inspected_index:
+		return
 	var person := _scene._humans.InspectFamilyMember(index)
 	if not person.is_empty():
+		_profile_history.append(%FamilyTree.view_state())
+		%ProfileBack.disabled = false
 		%Traits.display(person)
-		%FamilyTree.select_member(index)
+		%FamilyTree.open(_scene, index)
+
+
+func _previous_profile() -> void:
+	if _profile_history.is_empty():
+		return
+	var state: Dictionary = _profile_history.pop_back()
+	%ProfileBack.disabled = _profile_history.is_empty()
+	# Reload current data rather than restoring stale vitals or family records.
+	%Traits.display(_scene._humans.InspectFamilyMember(state.index))
+	%FamilyTree.open(_scene, state.index)
+	%FamilyTree.restore_view(state)
 
 
 func show_traits(person: Dictionary) -> void:

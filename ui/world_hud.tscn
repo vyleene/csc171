@@ -293,7 +293,7 @@ hide_root = true
 [node name="PopulationRefresh" type="Timer" parent="."]
 wait_time = 0.5
 
-[node name="Inspection" type="HBoxContainer" parent="."]
+[node name="Inspection" type="PanelContainer" parent="."]
 visible = false
 layout_mode = 1
 anchor_left = 0.5
@@ -304,13 +304,60 @@ offset_top = -36.0
 offset_bottom = -36.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 6
+mouse_force_pass_scroll_events = false
 
-[node name="Traits" parent="Inspection" instance=ExtResource("profile")]
+[node name="Layout" type="VBoxContainer" parent="Inspection"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="Control" parent="Inspection/Layout"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+
+[node name="ProfileBack" type="Button" parent="Inspection/Layout/Header"]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_bottom = 1.0
+offset_right = 100.0
+disabled = true
+mouse_default_cursor_shape = 2
+text = "< Back"
+tooltip_text = "Return to the previous profile"
+accessibility_name = "Back to previous profile"
+
+[node name="Title" type="Label" parent="Inspection/Layout/Header"]
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 110.0
+offset_right = -110.0
+theme_type_variation = &"Heading"
+text = "Profile"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ProfileClose" type="Button" parent="Inspection/Layout/Header"]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -36.0
+mouse_default_cursor_shape = 2
+text = "X"
+tooltip_text = "Close profile  (Esc)"
+accessibility_name = "Close profile and family tree"
+
+[node name="Body" type="HBoxContainer" parent="Inspection/Layout"]
+custom_minimum_size = Vector2(0, 600)
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Traits" parent="Inspection/Layout/Body" instance=ExtResource("profile")]
 unique_name_in_owner = true
 layout_mode = 2
 
-[node name="FamilyTree" parent="Inspection" instance=ExtResource("family")]
+[node name="FamilyTree" parent="Inspection/Layout/Body" instance=ExtResource("family")]
 unique_name_in_owner = true
 layout_mode = 2
 
