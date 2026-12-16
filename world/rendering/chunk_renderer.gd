@@ -100,10 +100,12 @@ func build(chunk: Vector2i, plan: Dictionary, full_detail: bool) -> RenderedChun
 
 
 func replace_props(rendered: RenderedChunk, props: PackedFloat32Array) -> void:
+	var sway_time := 0.0
 	if rendered.foliage != null:
+		sway_time = rendered.foliage.sway_time
 		_foliage.remove_child(rendered.foliage)
 		rendered.foliage.queue_free()
-	rendered.foliage = _prop_renderer.build_chunk(props, TILE_SIZE, rendered.full_detail)
+	rendered.foliage = _prop_renderer.build_chunk(props, TILE_SIZE, rendered.full_detail, sway_time)
 	if rendered.foliage != null:
 		rendered.foliage.position = rendered.ground.position
 		_foliage.add_child(rendered.foliage)

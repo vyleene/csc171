@@ -27,6 +27,7 @@ func _ready() -> void:
 	_hud.game_menu.save_requested.connect(_save_game)
 	_hud.game_menu.title_requested.connect(_return_to_title)
 	_hud.speed_requested.connect(_set_simulation_speed)
+	time_updated.connect(_hud.update_time)
 	_show_title()
 	_pointer.bind(self, _hud)
 	if not DisplayServer.accessibility_should_reduce_animation():
@@ -71,7 +72,7 @@ func _return_to_title() -> void:
 
 func _continue_game() -> void:
 	_cancelled = false
-	_load_world(_save.seed, _world.RestoreGame, true)
+	_load_world(_world.RestoreGame, true)
 
 
 func _cancel_restore() -> void:
@@ -80,7 +81,7 @@ func _cancel_restore() -> void:
 
 
 func _new_game(seed_text: String, size: Vector2i, founders: int) -> void:
-	_load_world(seed_text, _world.Generate.bind(seed_text, size, founders), false)
+	_load_world(_world.Generate.bind(seed_text, size, founders), false)
 
 
 func _generate_bounds(generate: Callable, restoring: bool) -> Rect2i:
@@ -101,7 +102,7 @@ func _wait_for_draw() -> void:
 	await get_tree().process_frame
 
 
-func _load_world(seed_text: String, generate: Callable, restoring: bool) -> void:
+func _load_world(generate: Callable, restoring: bool) -> void:
 	var bounds := await _generate_bounds(generate, restoring)
 	if restoring:
 		_setup.finish_restore()
@@ -124,7 +125,7 @@ func _load_world(seed_text: String, generate: Callable, restoring: bool) -> void
 	await _wait_for_draw()
 	_hud.populate(_world.GetPlacementOptions())
 	_hud.bind_population(self)
-	_hud.navigation.bind(self, seed_text)
+	_hud.navigation.bind(self)
 	if restoring:
 		_hud.navigation.follow(_save.following)
 		_camera.zoom = Vector2.ONE * _save.zoom

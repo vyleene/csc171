@@ -7,6 +7,8 @@ const World = preload("res://world/chunks/WorldChunks.cs")
 const Layout = preload("res://world/chunks/chunk_layout.gd")
 const STEP := 1.0 / 60
 
+var _clock := -1
+
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -30,11 +32,14 @@ func _run() -> void:
 func _check_simulation(scene: WorldScene, path: String) -> bool:
 	var world := scene._world
 	var bounds := world.Generate("kinfield", Vector2i(128, 128), 22)
+	scene.time_updated.connect(func(_year: int, seconds: int) -> void: _clock = seconds)
 	scene._present_world(bounds)
+	if _clock != 0 or not _check_foliage(scene):
+		return false
 	var ticks := 0
 	for speed in [1, 4, 0, 2, 1]:
 		scene._set_simulation_speed(speed)
-		if not is_equal_approx(scene._humans.SimulationSeconds(), ticks * STEP):
+		if _clock != floori(ticks * STEP) or not is_equal_approx(scene._humans.SimulationSeconds(), ticks * STEP):
 			return false
 		if speed == 0:
 			if scene.is_physics_processing():
@@ -53,7 +58,7 @@ func _check_simulation(scene: WorldScene, path: String) -> bool:
 			ticks += speed
 			if not is_equal_approx(scene._humans.SimulationSeconds(), ticks * STEP) or scene._simulation_task != -1:
 				return false
-			if scene._human_renderer.positions != before.positions:
+			if _clock != floori((ticks - speed) * STEP) or scene._human_renderer.positions != before.positions:
 				return false
 			if scene._humans.DisplayedHumanPosition(before.ids[0]) != before.positions[0]:
 				return false
@@ -83,6 +88,28 @@ func _check_simulation(scene: WorldScene, path: String) -> bool:
 			and _chunk_digest(world, bounds) == chunks
 
 
+func _check_foliage(scene: WorldScene) -> bool:
+	# Compare a rebuilt chunk against uninterrupted sway, including the
+	# fractional time left before each tree's next frame.
+	var plan := scene._world.BuildChunk(Vector2i.ZERO)
+	var control := scene._renderer.build(Vector2i.ZERO, plan, true)
+	var rebuilt := scene._renderer.build(Vector2i.ZERO, plan, true)
+	var passed := control.foliage != null and not control.foliage._trees.is_empty()
+	if passed:
+		control.foliage._process(5.25)
+		rebuilt.foliage._process(5.25)
+		for delta in [0.0, 0.6, 1.4]:
+			scene._renderer.replace_props(rebuilt, plan.props)
+			control.foliage._process(delta)
+			rebuilt.foliage._process(delta)
+			for cell in control.foliage._trees:
+				if control.foliage._trees[cell].frame != rebuilt.foliage._trees[cell].frame:
+					passed = false
+	control.release()
+	rebuilt.release()
+	return passed
+
+
 func _check_overrun(scene: WorldScene, world: World) -> bool:
 	scene._set_simulation_speed(4)
 	var before := scene._humans.SimulationSeconds()
@@ -102,8 +129,13 @@ func _check_overrun(scene: WorldScene, world: World) -> bool:
 	var deferred := scene._simulation_task == task and scene._queued_steps == 8 \
 			and scene._human_renderer.positions == positions
 	gate.post()
+	# A UI read may join the worker between physics and idle. The completed
+	# snapshot must still be presented before starting the queued steps.
+	var completed := scene._humans.GetRenderState()
+	scene._process(STEP)
+	var presented: bool = scene._human_renderer.positions == completed.positions and scene._simulation_task != -1
 	scene._set_simulation_speed(0)
-	return deferred and scene._simulation_task == -1 and scene._queued_steps == 0 \
+	return deferred and presented and scene._simulation_task == -1 and scene._queued_steps == 0 \
 			and is_equal_approx(scene._humans.SimulationSeconds(), before + 12 * STEP) \
 			and scene._human_renderer.positions == scene._humans.GetRenderState().positions
 

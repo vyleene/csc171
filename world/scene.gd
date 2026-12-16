@@ -1,5 +1,7 @@
 extends Node2D
 
+signal time_updated(year: int, seconds: int)
+
 const RegionCatalog = preload("res://world/regions/region_catalog.gd")
 const ChunkStream = preload("res://world/chunks/chunks.gd")
 const ChunkRenderer = preload("res://world/rendering/chunk_renderer.gd")
@@ -46,6 +48,8 @@ var _simulation_speed := 1
 var _simulation_task := -1
 var _queued_steps := 0
 var _step_delta := 0.0
+var _snapshot_pending := false
+var _displayed_second := -1
 
 
 func _ready() -> void:
@@ -86,6 +90,10 @@ func _process(_delta: float) -> void:
 	if simulation_busy():
 		return
 	_finish_simulation()
+	# The worker may have finished between physics and idle. Present that
+	# batch before handing the world back, even if a UI read already joined it.
+	if _snapshot_pending:
+		_sync_entities()
 	set_process(_chunks.advance())
 	_start_simulation()
 
@@ -93,13 +101,13 @@ func _process(_delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	# Only the first callback needs a snapshot, unless the previous batch
 	# was still running when we queued it. Retry that presentation on overrun.
-	var needs_snapshot := _queued_steps == 0 or _simulation_task != -1
 	if _queued_steps == 0:
+		_snapshot_pending = true
 		_step_delta = delta
 		set_process(true)
 	# Don't let an overloaded worker accumulate unlimited simulation debt.
 	var at_limit := _queued_steps >= Engine.max_physics_steps_per_frame * _simulation_speed
-	if needs_snapshot and (at_limit or not simulation_busy()):
+	if _snapshot_pending and (at_limit or not simulation_busy()):
 		_sync_entities()
 	_queued_steps += _simulation_speed
 
@@ -159,6 +167,13 @@ func _sync_entities() -> void:
 	_human_renderer.sync(humans, TILE_SIZE, float(_simulation_speed))
 	_chunks.sync_tree_animations(humans.tree_hits, falls)
 	_village_renderer.sync(villages, TILE_SIZE)
+	_snapshot_pending = false
+	# Use the same tick-boundary tolerance as WorldYear. Pausing also
+	# presents a snapshot, so the HUD never has to poll or join a worker.
+	var seconds := floori(_humans.SimulationSeconds() + 1e-7)
+	if seconds != _displayed_second:
+		_displayed_second = seconds
+		time_updated.emit(_humans.WorldYear(), seconds)
 
 
 func _update_chunk_view() -> void:

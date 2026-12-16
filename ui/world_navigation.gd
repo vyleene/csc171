@@ -9,7 +9,6 @@ const GOLD := Color("ffda60")
 const INK := Color("150e2b")
 const PAN_SPEED := 600.0
 
-@onready var _terrain: TextureRect = $Map/Terrain
 var _world: WorldScene
 var _camera: Camera2D
 var following_index := -1
@@ -19,50 +18,29 @@ var _last_view := Transform2D.IDENTITY
 var _refresh_in := 0.0
 var _markers := false
 var _covered := false
-var _auto_map := true
-var _at_fit := true
 
 
 func _ready() -> void:
 	set_process(false)
-	$WorldInfo/Clock.texture = Art.icon(Art.Icon.CLOCK)
-	$WorldInfo/Tree.texture = Art.icon(Art.Icon.PINE)
-	$Out.pressed.connect(zoom.bind(-1))
-	$In.pressed.connect(zoom.bind(1))
-	$Fit.pressed.connect(fit)
-	$MapToggle.toggled.connect(func(pressed: bool) -> void:
-		_auto_map = pressed
-		_update_map())
-	for child: Control in get_children():
-		child.mouse_force_pass_scroll_events = false
-	_terrain.draw.connect(_draw_map)
-	_terrain.gui_input.connect(_map_input)
+	$Follow.mouse_force_pass_scroll_events = false
 	$Follow/Back.pressed.connect(cycle.bind(-1))
 	$Follow/Next.pressed.connect(cycle.bind(1))
 	$Follow/Inspect.pressed.connect(inspect)
 	$Follow/Stop.pressed.connect(stop_following)
 
 
-func bind(world: WorldScene, seed_text: String) -> void:
+func bind(world: WorldScene) -> void:
 	_world = world
 	_camera = world._camera
-	_terrain.texture = world._renderer.get_node("Overview").texture
-	$MapToggle.icon = _terrain.texture
-	$WorldInfo/Seed.text = "Seed " + seed_text
-	var tiles := Vector2i(world._map.size / world.TILE_SIZE)
-	$WorldInfo.tooltip_text = "Seed %s\n%d × %d tiles" % [
-		seed_text, tiles.x, tiles.y]
 	stop_following()
-	_refresh()
-	_update_map()
+	_last_view = Transform2D.IDENTITY
 	set_process(true)
 
 
 func set_covered(covered: bool) -> void:
 	_covered = covered
 	$Follow.visible = is_following() and not covered
-	if _world:
-		_update_map()
+	queue_redraw()
 
 
 func _process(delta: float) -> void:
@@ -90,21 +68,16 @@ func _process(delta: float) -> void:
 		_refresh_in = 0.2
 		if _markers or is_following():
 			queue_redraw()
-		_terrain.queue_redraw()
 	if view != _last_view:
 		_last_view = view
-		_update_map()
+		_markers = _camera.zoom.x * _world.TILE_SIZE < 14
+		queue_redraw()
 
 
 func _refresh() -> void:
-	var humans := _world._humans
-	var seconds := floori(humans.SimulationSeconds())
-	@warning_ignore("integer_division")
-	$WorldInfo/Elapsed.text = "%02d:%02d:%02d" % [seconds / 3600, seconds / 60 % 60, seconds % 60]
-	$WorldInfo/Year.text = "Year %d" % humans.WorldYear()
 	if not is_following():
 		return
-	var data := humans.InspectVitals(following_index)
+	var data := _world._humans.InspectVitals(following_index)
 	if data.is_empty():
 		stop_following()
 		return
@@ -121,7 +94,7 @@ func is_following() -> bool:
 
 
 func cycle(direction: int) -> void:
-	if _world:
+	if is_following():
 		follow(_world._humans.NextLivingHuman(following_index, direction))
 
 
@@ -173,50 +146,13 @@ func zoom(direction: int) -> void:
 		_world._constrain_camera()
 
 
-func _update_map() -> void:
-	var at_fit := is_equal_approx(_camera.zoom.x, _world._fit_zoom())
-	if at_fit != _at_fit:
-		_at_fit = at_fit
-		$MapToggle.set_pressed_no_signal(_auto_map and not at_fit)
-	$Out.disabled = at_fit
-	$In.disabled = is_equal_approx(_camera.zoom.x, _world.MAX_ZOOM)
-	$Map.visible = $MapToggle.button_pressed and not _covered
-	_markers = _camera.zoom.x * _world.TILE_SIZE < 14
-	_terrain.queue_redraw()
-	queue_redraw()
-
-
-func _map_input(event: InputEvent) -> void:
-	var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed
-	var drag: bool = event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT
-	if click or drag:
-		stop_following()
-		if _at_fit:
-			_camera.zoom = Vector2.ONE
-		_camera.position = _world._map.position + event.position / _terrain.size * _world._map.size
-		_world._constrain_camera()
-		_terrain.accept_event()
-
-
-func _draw_map() -> void:
-	if not _world:
-		return
-	var bounds := _world._map
-	var ratio := _terrain.size / bounds.size
-	var view := (_world.get_canvas_transform().affine_inverse() * get_viewport_rect()).intersection(bounds)
-	var rect := Rect2((view.position - bounds.position) * ratio, view.size * ratio)
-	_draw_people(_terrain, Transform2D(0, ratio, 0, -bounds.position * ratio), 3)
-	_terrain.draw_rect(rect, INK, false, 3)
-	_terrain.draw_rect(rect, Color.WHITE, false, 1)
-
-
-func _draw_people(surface: Control, canvas: Transform2D, width: int) -> void:
+func _draw_people(canvas: Transform2D) -> void:
 	var people := _world._human_renderer
 	for i in people.count:
 		var point := canvas * (people.positions[i] * _world.TILE_SIZE)
-		var dot := Rect2((point - Vector2.ONE * width / 2).round(), Vector2.ONE * width)
-		surface.draw_rect(dot.grow(1), INK)
-		surface.draw_rect(dot, GOLD)
+		var dot := Rect2((point - Vector2(2.5, 2.5)).round(), Vector2(5, 5))
+		draw_rect(dot.grow(1), INK)
+		draw_rect(dot, GOLD)
 
 
 func _draw() -> void:
@@ -226,7 +162,7 @@ func _draw() -> void:
 	draw_set_transform_matrix(get_global_transform().affine_inverse())
 	var canvas := _world.get_canvas_transform()
 	if _markers:
-		_draw_people(self, canvas, 5)
+		_draw_people(canvas)
 	if is_following() and not _covered:
 		# Draw from the same snapshot as the camera, without joining the worker.
 		var tip := (canvas * (_follow_point * _world.TILE_SIZE)).round()

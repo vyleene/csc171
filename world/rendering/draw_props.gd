@@ -69,6 +69,7 @@ class TreeSprite extends Sway:
 
 class FoliageChunk extends Node2D:
 	var draw_bounds := Rect2()
+	var sway_time := 0.0
 	var _items: Array[RID] = []
 	var _sway: Array[Sway] = []
 	var _trees: Dictionary[Vector2i, TreeSprite] = {}
@@ -87,8 +88,15 @@ class FoliageChunk extends Node2D:
 		# All sway frames share this rectangle. Include canopy overhang and
 		# seed jitter rather than assuming the art fits the chunk's tiles.
 		var bounds := plant_transform * rect
-		Sway.draw_frame(item, rect, prop.textures[frame], tint)
 		var sways := animate and prop.animated
+		if sways:
+			# Reconstruct both the frame and the next deadline from the seeded
+			# phase, so changing one prop doesn't restart the whole chunk.
+			progress += sway_time / SWAY_PERIOD
+			var advances := floori(progress)
+			frame = (frame + advances) % prop.textures.size()
+			progress -= advances
+		Sway.draw_frame(item, rect, prop.textures[frame], tint)
 		var sway: Sway
 		if not prop.fall_frames.is_empty():
 			var tree := TreeSprite.new()
@@ -135,6 +143,7 @@ class FoliageChunk extends Node2D:
 	func _process(delta: float) -> void:
 		# Once sorted by seed phase, frame deadlines repeat in the same order.
 		# Idle plants do no work; hidden and cached chunks pause via process_mode.
+		sway_time += delta
 		_elapsed += delta
 		while _sway[_next].due <= _elapsed:
 			_sway[_next].advance()
@@ -153,10 +162,11 @@ func _init(catalog: PropCatalog) -> void:
 	_catalog = catalog
 
 
-func build_chunk(plan: PackedFloat32Array, tile_size: float, animate: bool) -> FoliageChunk:
+func build_chunk(plan: PackedFloat32Array, tile_size: float, animate: bool, sway_time := 0.0) -> FoliageChunk:
 	if plan.is_empty():
 		return null
 	var foliage := FoliageChunk.new()
+	foliage.sway_time = sway_time
 	foliage.name = "Vegetation"
 	foliage.y_sort_enabled = true
 	for index in range(0, plan.size(), Field.STRIDE):
