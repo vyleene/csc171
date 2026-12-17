@@ -279,8 +279,9 @@ public sealed partial class WorldHumans : RefCounted
                 continue;
             }
             int parent = (record.FatherAttributes >> i) & 1;
-            origins[name] = parent == 0 ? "Mother" : "Father";
-            int before = closest.Parents[parent].Attributes[gene];
+            string side = parent == 0 ? "Mother" : "Father";
+            origins[name] = record.SbxScores == null ? side : $"SBX ({side} side)";
+            int before = record.SbxScores?[i] ?? closest.Parents[parent].Attributes[gene];
             int step = record.Steps?[i] ?? 0;
             if (step != 0 || before != closest.Attributes[gene])
                 changes[name] = new Batch { ["before"] = before, ["step"] = step };
@@ -446,6 +447,7 @@ public sealed partial class WorldHumans : RefCounted
         if (record != null)
         {
             data["father_mask"] = (int)record.FatherAttributes;
+            if (record.SbxScores != null) data["sbx_scores"] = record.SbxScores;
             data["mutation_mask"] = (int)record.MutatedAttributes;
             data["steps"] = record.Steps?.Select(step => (int)step).ToArray() ?? new int[HumanAttributes.Genes.Length];
         }
@@ -545,6 +547,8 @@ public sealed partial class WorldHumans : RefCounted
             ["portrait"] = Portrait(human),
             ["stage"] = stage.ToString(),
             ["age"] = (int)(human.Life.Age / HumanLife.SecondsPerYear),
+            ["elder_age"] = human.Life.ElderThreshold / HumanLife.SecondsPerYear,
+            ["lifespan"] = human.MaximumAge / HumanLife.SecondsPerYear,
             ["indoors"] = human.IsIndoors,
             ["is_leader"] = human.Village?.Leader == human,
             ["leader_id"] = human.Village?.Leader?.PopulationId ?? 0,

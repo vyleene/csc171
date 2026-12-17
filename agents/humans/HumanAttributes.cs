@@ -87,6 +87,9 @@ internal readonly record struct HumanAttributes(
     internal int ResourceRange(HumanStage stage) => 18 + (int)Math.Round(4 * Offset(Effective(Gene.Perception, stage)));
     internal float PaceFactor(HumanStage stage) => (float)(1 + 0.10 * Offset(Effective(Gene.Agility, stage)));
     internal int MaxHealth => 100 + (int)Math.Round(15 * Offset(Vitality));
+    // Use inherited scores, not age-adjusted capabilities: aging must not
+    // move the thresholds that determine the person's current life stage.
+    internal double BaseLifespanYears => 65 + 0.35 * Vitality + 0.15 * Endurance;
     internal double Leadership => (Sociability + Intelligence + Courage) / 300.0;
     internal double HealingRate(HumanStage stage) => 0.2 * (1 + 0.25 * Offset(Effective(Gene.Vitality, stage)));
     internal double NeighborHunger => 0.60 - 0.08 * Offset(Empathy);

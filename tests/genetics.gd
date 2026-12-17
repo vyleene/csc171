@@ -8,7 +8,8 @@ const Profile = preload("res://ui/human_profile.gd")
 
 func _initialize() -> void:
 	var path := ProjectSettings.globalize_path("res://.godot/genetics-%d.save" % OS.get_process_id())
-	var passed: bool = Checks.new().Run() and _check(path)
+	var include_candidates := OS.get_cmdline_user_args().has("--candidates")
+	var passed: bool = Checks.new().Run(include_candidates) and _check(path)
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 	if passed:
@@ -69,12 +70,15 @@ func _check(path: String) -> bool:
 				return false
 			if parental and not expressed and not "child:" in record.comparisons[trait_name]:
 				return false
+		if not record.has("sbx_scores") or record.sbx_scores.size() != 12:
+			return false
 		# Reconstruct the pre-budget chromosome from the actual crossover draws.
 		var adjustments: Array[int] = []
 		for i in 12:
 			var key: String = person.scores.keys()[i]
-			var parent: int = (record.father_mask >> i) & 1
-			var before: int = record.parents[parent].scores[key]
+			var before: int = record.sbx_scores[i]
+			if person.changes.get(key, {}).get("before", person.scores[key]) != before:
+				return false
 			var step: int = record.steps[i]
 			if absi(step) > 10 or (step != 0) != bool(record.mutation_mask & (1 << i)):
 				return false
@@ -173,6 +177,10 @@ func _valid_profile(person: Dictionary) -> bool:
 		if count != 16:
 			return false
 	var v: Dictionary = person.vitals
+	var years := 65.0 + 0.35 * float(person.scores.Vitality) + 0.15 * float(person.scores.Endurance)
+	years += 5.0 if person.traits.has("Long-Lived") else (-5.0 if person.traits.has("Short-Lived") else 0.0)
+	if not is_equal_approx(v.lifespan, years) or not is_equal_approx(v.elder_age, years * 2.0 / 3.0):
+		return false
 	var condition := pow(v.hp / person.max_hp * v.satiety * v.energy, 1.0 / 3.0)
 	# The profile shows completed years; fitness uses fractional age.
 	var expected: float = 0.4 * v.age / 90.0 + 0.4 * v.efficiency + 0.2 * condition

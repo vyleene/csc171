@@ -35,12 +35,10 @@ internal sealed class HumanLife(double age)
 {
     internal const double SecondsPerYear = 36;
     internal const double AdultAge = 21 * SecondsPerYear;
-    internal const double ElderAge = 60 * SecondsPerYear;
-    internal const double MaximumAge = 90 * SecondsPerYear;
 
     internal double Age { get; private set; } = age;
-    // Derived from the owner's traits, never part of the saved chromosome.
-    [NonSerialized] internal double ElderThreshold = ElderAge;
+    // Derived from the owner's genes and traits at creation and on restore.
+    [NonSerialized] internal double ElderThreshold;
     internal HumanStage Stage => Age < AdultAge ? HumanStage.Child : Age < ElderThreshold ? HumanStage.Adult : HumanStage.Elder;
     internal bool SeekingFamily { get; set; }
 

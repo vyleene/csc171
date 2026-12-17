@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 462" role="img" aria-labelledby="title desc">
+<title id="title">Mean genetic diversity by mutation rate</title>
+<desc id="desc">Mean within-generation standard deviation across 12 genes. See the adjacent data table for exact values and sample counts.</desc>
+<rect width="940" height="462" rx="12" fill="#fbfcfe"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#1e3349" font-size="15">
+<text x="38" y="39" font-size="23" font-weight="700">Genetic diversity by generation</text>
+<text x="38" y="65">Mean gene-wise standard deviation (points) at year 250 · equal weight per world</text>
+<path d="M84 395H858" stroke="#d4dce6"/>
+<text x="66" y="400" text-anchor="end">11</text>
+<path d="M84 307H858" stroke="#d4dce6"/>
+<text x="66" y="312" text-anchor="end">12</text>
+<path d="M84 218H858" stroke="#d4dce6"/>
+<text x="66" y="223" text-anchor="end">13</text>
+<path d="M84 130H858" stroke="#d4dce6"/>
+<text x="66" y="135" text-anchor="end">14</text>
+<text x="84" y="427" text-anchor="middle">G1</text>
+<text x="170" y="427" text-anchor="middle">G2</text>
+<text x="256" y="427" text-anchor="middle">G3</text>
+<text x="342" y="427" text-anchor="middle">G4</text>
+<text x="428" y="427" text-anchor="middle">G5</text>
+<text x="514" y="427" text-anchor="middle">G6</text>
+<text x="600" y="427" text-anchor="middle">G7</text>
+<text x="686" y="427" text-anchor="middle">G8</text>
+<text x="772" y="427" text-anchor="middle">G9</text>
+<text x="858" y="427" text-anchor="middle">G10</text>
+<g stroke="#58647a" fill="none" stroke-width="3" stroke-linejoin="round" stroke-dasharray="8 4">
+<path d="M85 98h38"/>
+<polyline points="84,154 170,214 256,256 342,287 428,298 514,323 600,343 686,367 772,373 858,370"/>
+</g>
+<text x="132" y="103" fill="#58647a" font-weight="600">None</text>
+<circle cx="84" cy="154" r="4" fill="#58647a" stroke="white"/>
+<circle cx="170" cy="214" r="4" fill="#58647a" stroke="white"/>
+<circle cx="256" cy="256" r="4" fill="#58647a" stroke="white"/>
+<circle cx="342" cy="287" r="4" fill="#58647a" stroke="white"/>
+<circle cx="428" cy="298" r="4" fill="#58647a" stroke="white"/>
+<circle cx="514" cy="323" r="4" fill="#58647a" stroke="white"/>
+<circle cx="600" cy="343" r="4" fill="#58647a" stroke="white"/>
+<circle cx="686" cy="367" r="4" fill="#58647a" stroke="white"/>
+<circle cx="772" cy="373" r="4" fill="#58647a" stroke="white"/>
+<circle cx="858" cy="370" r="4" fill="#58647a" stroke="white"/>
+<g stroke="#b24b19" fill="none" stroke-width="3" stroke-linejoin="round" stroke-dasharray="3 4">
+<path d="M290 98h38"/>
+<polyline points="84,154 170,204 256,225 342,286 428,293 514,291 600,299 686,320 772,351 858,317"/>
+</g>
+<text x="337" y="103" fill="#b24b19" font-weight="600">1/24 · Low</text>
+<circle cx="84" cy="154" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="170" cy="204" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="256" cy="225" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="342" cy="286" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="428" cy="293" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="514" cy="291" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="600" cy="299" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="686" cy="320" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="772" cy="351" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="858" cy="317" r="4" fill="#b24b19" stroke="white"/>
+<g stroke="#006e67" fill="none" stroke-width="3" stroke-linejoin="round">
+<path d="M495 98h38"/>
+<polyline points="84,154 170,202 256,212 342,212 428,232 514,251 600,253 686,254 772,254 858,281"/>
+</g>
+<text x="542" y="103" fill="#006e67" font-weight="600">1/12 · Default</text>
+<circle cx="84" cy="154" r="4" fill="#006e67" stroke="white"/>
+<circle cx="170" cy="202" r="4" fill="#006e67" stroke="white"/>
+<circle cx="256" cy="212" r="4" fill="#006e67" stroke="white"/>
+<circle cx="342" cy="212" r="4" fill="#006e67" stroke="white"/>
+<circle cx="428" cy="232" r="4" fill="#006e67" stroke="white"/>
+<circle cx="514" cy="251" r="4" fill="#006e67" stroke="white"/>
+<circle cx="600" cy="253" r="4" fill="#006e67" stroke="white"/>
+<circle cx="686" cy="254" r="4" fill="#006e67" stroke="white"/>
+<circle cx="772" cy="254" r="4" fill="#006e67" stroke="white"/>
+<circle cx="858" cy="281" r="4" fill="#006e67" stroke="white"/>
+<g stroke="#5944b2" fill="none" stroke-width="3" stroke-linejoin="round" stroke-dasharray="13 4 3 4">
+<path d="M700 98h38"/>
+<polyline points="84,154 170,191 256,203 342,224 428,227 514,230 600,229 686,223 772,233 858,231"/>
+</g>
+<text x="747" y="103" fill="#5944b2" font-weight="600">1/6 · High</text>
+<circle cx="84" cy="154" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="170" cy="191" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="256" cy="203" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="342" cy="224" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="428" cy="227" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="514" cy="230" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="600" cy="229" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="686" cy="223" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="772" cy="233" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="858" cy="231" r="4" fill="#5944b2" stroke="white"/>
+</g>
+</svg>

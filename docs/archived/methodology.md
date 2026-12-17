@@ -82,6 +82,8 @@ F&=0.4L+0.4E+0.2C.
 \tag{6}
 $$
 
+&emsp;The 90-year reference in (6) compares survival at the same chronological age, not the fraction of a person's life completed. Natural lifespan in years is $65 + 0.35\,\mathrm{Vitality} + 0.15\,\mathrm{Endurance}$, with five years added for Long-Lived or subtracted for Short-Lived. Elderhood begins at two-thirds of that lifespan.
+
 &emsp;The fitness of a pair with individual scores $F_1$ and $F_2$ is $P=\sqrt{F_1F_2}$. The geometric mean favors more balanced scores at a fixed arithmetic mean. Neither the individual nor the pair score awards points directly for possessing a particular trait.
 
 &emsp;Eligible pairs must consist of bonded adults within four tiles of each other and satisfy kinship, health, dependent-care, cooldown, housing, and birth-site requirements. Algorithm 2 applies a probabilistic binary tournament to this set. The 60/40 split favors the fitter contestant while retaining a chance for the other pair to reproduce.
@@ -105,15 +107,15 @@ SelectPair(S):
 
 *E. Crossover and Mutation*
 
-&emsp;For each offspring, uniform crossover independently selects each gene from either parent with equal probability. Let $a_i$ and $b_i$ be parental scores and $c_i$ the copied score. Before mutation, the expected sum is
+&emsp;Each gene uses bounded simulated binary crossover (SBX) with distribution index $\eta=10$. Independently choose one parent's value $a$ as the anchor with probability $1/2$ and let $b$ denote the other value. Equal scores yield $c_i=a$. Otherwise let $d=|a-b|$, $r=a$ if $a<b$ and $r=100-a$ otherwise. For a separate uniform draw $u\in[0,1)$, set $v=u[2-(1+2r/d)^{-11}]$. The bounded spread and pre-mutation score are
 
 $$
-\mathbb{E}\left[\sum_{i=1}^{12}c_i\right]
-=\frac{1}{2}\sum_{i=1}^{12}(a_i+b_i)=600.
+\beta=\begin{cases}v^{1/11}&v\le1\\(2-v)^{-1/11}&v>1,\end{cases}
+\qquad c_i=\operatorname{round}\left(\frac{a+b+(a-b)\beta}{2}\right).
 \tag{7}
 $$
 
-&emsp;Individual offspring need not satisfy this constraint. For example, suppose the parents have Strength and Endurance scores of $(80,20)$ and $(20,80)$, respectively, with all other scores equal to 50. Copying both 80s produces a total of 660. Without mutation, Algorithm 1 subtracts five points from every gene, leaving two scores of 75 and ten of 45.
+&emsp;Round to the nearest integer (ties to even) and clamp to $[0,100]$. The anchor identifies the sampled side, not an exact parental copy. This score may lie outside the parental interval. Neither per-gene sampling nor rounding guarantees a total of 600; Algorithm 1 restores that constraint after mutation.
 
 &emsp;Each gene independently undergoes mutation with probability $1/12$. The mutation has a uniformly sampled integer magnitude from 1 to 10 and an equally likely positive or negative sign. The number $K$ of mutation attempts per child satisfies
 
@@ -122,7 +124,7 @@ K\sim\mathrm{Binomial}(12,1/12),\qquad \mathbb{E}[K]=1.
 \tag{8}
 $$
 
-&emsp;This rate gives one attempt on average, but the probability of no attempts is $(11/12)^{12}\approx0.352$. Algorithm 3 records the source and mutation step before clipping and repair, since a final score alone cannot identify which operation changed it.
+&emsp;This rate gives one attempt on average, but the probability of no attempts is $(11/12)^{12}\approx0.352$. Algorithm 3 records the anchor, crossover score and mutation step before clipping and repair, since a final score alone cannot identify which operation changed it.
 
 **Algorithm 3. Offspring Generation**
 
@@ -130,16 +132,16 @@ $$
 Inherit(A, B):
     for i from 1 to 12:
         s[i] ← uniform choice of A or B
-        c ← gene i of s[i]
+        c[i] ← boundedSBX(s[i].gene[i], otherParent(s[i]).gene[i], η=10)
         d[i] ← 0
         if Uniform(0, 1) < 1/12:
             sign ← uniformChoice(−1, +1)
             d[i] ← sign × UniformInt(1,10)
-        y[i] ← clip(c + d[i], 0, 100)
+        y[i] ← clip(c[i] + d[i], 0, 100)
     x ← Balance(y)
     T ← evaluate all trait rules on x
     g ← 1 + max(A.generation, B.generation)
-    return x, T, g, s, d
+    return x, T, g, s, c, d
 ~~~
 
 *F. Experimental Procedure*

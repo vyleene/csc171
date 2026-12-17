@@ -10,7 +10,7 @@ namespace Kinfield.People;
 // The catalog is shared: run in a dedicated headless process, never alongside a live game.
 public sealed partial class DiversityChecks : RefCounted
 {
-    public bool Measure(WorldChunks world, string seed, int shift, int winPercent = 60)
+    public bool Measure(WorldChunks world, string seed, int shift, int winPercent = 60, int contestants = 2)
     {
         var catalog = HumanTraits.Catalog;
         var original = catalog.Select(t => t.Requirements.ToArray()).ToArray();
@@ -27,9 +27,9 @@ public sealed partial class DiversityChecks : RefCounted
             world.Generate(seed, new Vector2I(128, 128), 22);
             var humans = world.GetHumans();
             var env = humans.Environment;
-            env.UseSbx = true;
-            var families = env.Families;
-            families.TestWinChance = winPercent / 100.0;
+            var families = env.Families.Trial;
+            families.WinChance = winPercent / 100.0;
+            families.ThreeWay = contestants == 3;
             GD.Print("Founders ", JsonSerializer.Serialize(env.Humans.Select(h =>
                 HumanAttributes.Genes.Select(g => (int)h.Attributes[g]))));
             for (int year = 0; year <= 250; year += 25)
@@ -47,7 +47,8 @@ public sealed partial class DiversityChecks : RefCounted
                     fitness = living.Length == 0 ? (double?)null : living.Average(HumanGenetics.Fitness),
                     counts, combinations, cohorts, winPercent,
                     families.SinglePairs, families.Ties, families.Contests, families.FitterWins,
-                    pedigree = Pedigree(env)
+                    pedigree = Pedigree(env), contestants,
+                    families.FirstRank, families.SecondRank, families.ThirdRank, families.ThreeWayTies
                 }));
             }
             return true;

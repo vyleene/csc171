@@ -101,9 +101,9 @@ internal sealed partial class HumanAgent
 
     private void ApplyTraitLimits()
     {
-        double lifespan = 1 + 0.2 * Traits.Bias(T.LongLived, T.ShortLived);
-        Life.ElderThreshold = HumanLife.ElderAge * lifespan;
-        MaximumAge = HumanLife.MaximumAge * lifespan;
+        double years = Attributes.BaseLifespanYears + 5 * Traits.Bias(T.LongLived, T.ShortLived);
+        MaximumAge = years * HumanLife.SecondsPerYear;
+        Life.ElderThreshold = MaximumAge * 2 / 3;
         Inventory?.SetBuild(Traits.Bias(T.Brawny, T.Delicate));
     }
 
@@ -111,9 +111,12 @@ internal sealed partial class HumanAgent
     {
         if (legacy) Traits = HumanTraits.Express(Attributes);
         ApplyTraitLimits();
-        if (!legacy || Death != HumanDeath.None) return;
-        Needs.HP.Resize(MaximumHealth);
-        Memory.SetRecall(RecallDuration);
+        if (Death != HumanDeath.None) return;
+        if (legacy)
+        {
+            Needs.HP.Resize(MaximumHealth);
+            Memory.SetRecall(RecallDuration);
+        }
         // The new elder threshold can move a legacy resident into or out
         // of the workforce without a birthday on the next tick.
         if (Village != null && Life.Stage == HumanStage.Adult && Job == null)

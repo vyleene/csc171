@@ -10,9 +10,9 @@ const GROUPS := ["Physical", "Mental", "Personality"]
 const GROUP_COLORS := {"Physical": Color("ffad70"), "Mental": Color("82d8ff"), "Personality": Color("8ae7ab"), "Social": Color("ff98c4")}
 const SCORE_HINTS := {
 	"Strength": "Improves heavy work, construction and physical power.",
-	"Endurance": "Reduces travel fatigue and supports sustained work.",
+	"Endurance": "Reduces travel fatigue, supports sustained work and adds 0.15 years of lifespan per point.",
 	"Agility": "Improves movement speed, farming, crafting and hunting.",
-	"Vitality": "Raises maximum health and improves healing when well fed.",
+	"Vitality": "Raises maximum health, improves healing when well fed and adds 0.35 years of lifespan per point.",
 	"Intelligence": "Helps with construction, crafting, medicine and leadership.",
 	"Perception": "Helps spot resources, prey and passing predators.",
 	"Memory": "Retains resource locations, hazards and blocked routes.",
@@ -200,7 +200,8 @@ func _update_vitals(data: Dictionary) -> void:
 		return
 	_info.get_node("Age").text = age + (" / Leader" if data.get("is_leader", false) else "")
 	var leader := "Village leader: %s (#%d)" % [data.leader_name, data.leader_id] if data.get("leader_id", 0) else ""
-	_info.get_node("Age").tooltip_text = ("Fitness: 40%% age, 40%% efficiency, 20%% condition.\nNet contribution: %.1f / Efficiency: %.1f%%" % [
+	_info.get_node("Age").tooltip_text = ("Elder at %.2f years / Natural lifespan: %.2f years\n" % [
+		data.elder_age, data.lifespan]) + ("Fitness: 40%% age, 40%% efficiency, 20%% condition.\nNet contribution: %.1f / Efficiency: %.1f%%" % [
 		data.net_value, 100 * data.efficiency]) + ("\n" + leader if leader else "") + "\n" + data.age_effects
 	var job := String(data.get("job", ""))
 	_info.get_node("Job").text = job

@@ -9,18 +9,20 @@ const STEPS_PER_YEAR := 36 * 30
 func _initialize() -> void:
 	var catalog := Catalog.new()
 	var seeds := OS.get_cmdline_user_args()
-	var sbx := seeds.has("--sbx")
-	if sbx:
+	var sbx := not seeds.has("--uniform")
+	if not sbx:
+		seeds.remove_at(seeds.find("--uniform"))
+	elif seeds.has("--sbx"):
 		seeds.remove_at(seeds.find("--sbx"))
-	print("Crossover: ", "bounded SBX (eta=10)" if sbx else "uniform")
+	print("Crossover: ", "bounded SBX (gameplay default)" if sbx else "uniform")
 	if seeds.is_empty():
 		seeds = PackedStringArray(["kinfield", "cross-02", "cross-03"])
 	for seed_text in seeds:
 		var world := World.new()
 		world.ConfigureRegions(catalog.profiles, catalog.props.configuration())
 		world.Generate(seed_text, Vector2i(128, 128), 22)
-		if sbx:
-			Checks.new().EnableSbx(world.GetHumans())
+		if not sbx:
+			Checks.new().EnableUniform(world.GetHumans())
 		for year in range(0, 251, 25):
 			if year > 0:
 				world.AdvanceSteps(1.0 / 30, 25 * STEPS_PER_YEAR)

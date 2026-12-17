@@ -2,7 +2,7 @@
 
 **Status:** The live [64-trait catalog](../README.md#human-traits) replaces the original 32. The standalone Evolution panel is now a test fixture. The earlier experiments below describe their original conditions.
 
-Kinfield has [12 genes and 64 traits](../README.md#human-genetics), a shared 600-point budget, [60/40 tournament selection](../agents/humans/HumanFamilies.cs), uniform crossover and [mutation](../agents/humans/HumanGenetics.cs). The examples in Phase 1 are illustrative. The checks in Phases 2 and 3 report measured results.
+Kinfield has [12 genes and 64 traits](../README.md#human-genetics), a shared 600-point budget, [60/40 tournament selection](../agents/humans/HumanFamilies.cs), bounded SBX (η = 10) and [mutation](../agents/humans/HumanGenetics.cs). The examples in Phase 1 are illustrative. The checks in Phases 2 and 3 report measured results.
 
 | Phase | Priority | Main question | Work |
 |---|---|---|---|
@@ -41,7 +41,7 @@ Sample history at a consistent simulation interval rather than per rendered fram
 
 ### Explain inheritance in the family tree
 
-Keep the existing maternal and paternal indicators. Show the inherited value, mutation, clipping, budget adjustment and final score separately. For example, an inherited 82 with a +5 mutation and a −2 budget adjustment ends at 85.
+For SBX, maternal and paternal indicators describe the selected side, not an exact copy. Show the inherited value, mutation, clipping, budget adjustment and final score separately. For example, an inherited 82 with a +5 mutation and a −2 budget adjustment ends at 85.
 
 Compare the child's expressed traits with both parents. Mark traits present in neither parent as **newly expressed**, and show which requirement prevented a parental trait from appearing in the child. Do not label a newly expressed trait as a mutation unless the gene record supports that explanation.
 
@@ -109,9 +109,9 @@ All founders survived with full health at the endpoint. The first two seeds move
 
 ### Founder contributions
 
-Report living descendants separately from inherited gene share. A person can descend from a founder without retaining any of that founder's 12 gene sources.
+Report living descendants separately from anchor share. A person can descend from a founder without retaining any of that founder's 12 gene sources.
 
-Trace each living person's gene back through the recorded parent choices at that position. Divide each founder's attributed positions by 12 times the living population. Count placements as separate origins. Mutations and budget adjustments change values, so describe this as **gene-source share**, not the percentage of unchanged DNA. Count each descendant once per founder even when multiple family paths connect them.
+Trace each living person's gene back through the recorded parent choices at that position. Divide each founder's attributed positions by 12 times the living population. Count placements as separate origins. SBX, mutations and budget adjustments change values, so describe this as **anchor share**, not the percentage of unchanged DNA. Count each descendant once per founder even when multiple family paths connect them.
 
 Track lost lineages, concentration of parenthood and population bottlenecks alongside diversity. A popular surname alone is not evidence of genetic dominance.
 

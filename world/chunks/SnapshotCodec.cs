@@ -229,11 +229,9 @@ internal sealed class SnapshotCodec(BinaryReader input, BinaryWriter output, int
                     BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
                     .Where(f => !f.IsDefined(typeof(NonSerializedAttribute)) && !typeof(Delegate).IsAssignableFrom(f.FieldType))
                     .OrderBy(f => f.Name, StringComparer.Ordinal));
+            all.RemoveAll(f => f.GetCustomAttribute<HistoricalAttribute>()?.Since > version);
             if (type == typeof(HumanAgent))
-            {
-                all.RemoveAll(f => f.GetCustomAttribute<HistoricalAttribute>()?.Since > version);
                 _historicalFields = all.Where(f => f.IsDefined(typeof(HistoricalAttribute))).ToArray();
-            }
             _fields[type] = fields = all.ToArray();
         }
         // The marker precedes the fields: on read, Death is not populated yet.

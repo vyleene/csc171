@@ -23,10 +23,8 @@ internal enum Pressure
 // A simulation fixture or world adapter supplies terrain and live sites.
 // Claims are shared by all humans in the environment; read queries don't mutate sites.
 internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed = 0)
-
 {
     internal const float ThreatSightRadius = 4;
-    [NonSerialized] internal bool UseSbx = false;
     private readonly Dictionary<Vector2I, HumanAgent> _sites = [];
     private readonly Dictionary<int, HumanAgent> _preyClaims = [];
     private readonly HashSet<Vector2I> _pastureTiles = [];

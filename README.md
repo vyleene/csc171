@@ -14,7 +14,7 @@ At 128 living humans, groups of pending route searches can use up to eight worke
 
 For a read-only benchmark of the saved world, run `dotnet build` and then `godot --fixed-fps 60 --disable-vsync --script tests/frametime.gd`. Append `-- "path/to/save"` to use another snapshot. The benchmark restores the saved camera and speed, unpauses in memory, streams the view, warms up for 120 frames and times 900 frames of the world scene without the HUD. It waits for each simulation batch before the next physics callback so slower runs cannot skip presentations. Compare wall-clock percentiles and frames over 16.67 ms on the same machine, and check that tick counts and state hashes match. Add `--headless` before `--script` to exclude GPU rendering.
 
-Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. New saves use version 21. Versions 19 and 20 still load: traits are recalculated from genes and yearly counts are reconstructed from available lifetimes. Version 19 lacks some historical dates, so those counts can be incomplete. Versions before 19 lack exclusive partnerships and are incompatible. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
+Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. New saves use version 22 to preserve pre-mutation SBX scores. Versions 19–21 still load. Existing births keep their original inheritance records; future births use SBX. For versions 19 and 20, traits are recalculated from genes and yearly counts are reconstructed from available lifetimes. Version 19 lacks some historical dates, so those counts can be incomplete. Versions before 19 lack exclusive partnerships and are incompatible. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
 
 After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and snapshot consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks positions against the serial baseline after 750 frames. It then times the batch containing the first roads (batch ending at tick 6,584) and checks roads and farm gates against the serial layout.
 
@@ -22,9 +22,9 @@ After a Debug build, run `godot --headless --script tests/genetics.gd`. The [gen
 
 ## Human genetics
 
-For proposed changes, see the [genetics and evolution roadmap](docs/genetics-roadmap.md). This section describes the current simulation.
+See the [genetic algorithm](docs/genetic_algorithm.md) for the fitness, selection, crossover and mutation formulas.
 
-Each human has 12 fixed genes in [chromosome order](agents/humans/HumanAttributes.cs), each from 0 to 100 and totaling exactly 600. Founders and placements start with seeded rolls centered on 50. At birth each gene independently comes from either parent with equal probability and has a 1/12 chance of a mutation of 1 to 10 points in either direction, clipped to the gene bounds. After rolling or inheriting, corrections are spread evenly over genes with available room, in seeded shuffled order. No additional budget penalty is needed.
+Each human has 12 fixed genes in [chromosome order](agents/humans/HumanAttributes.cs), each from 0 to 100 and totaling exactly 600. Founders and placements start with seeded rolls centered on 50. At birth, [bounded simulated binary crossover](agents/humans/HumanGenetics.cs) (SBX, η = 2) uses both parents’ scores for each gene. A fair coin chooses the parent side (anchor); the sampled value may lie outside the parental interval but stays within 0–100. Equal inputs pass through unchanged. After rounding, each gene has a 1/12 chance of a mutation of 1 to 10 points in either direction, clipped to the gene bounds. After rolling or inheriting, corrections are spread evenly over genes with available room, in seeded shuffled order. No additional budget penalty is needed.
 
 The three groups share a single budget. Their totals can vary; there is no 200-point cap per group. The profile and family tree use this inheritance order:
 
@@ -38,7 +38,9 @@ Perception determines what people notice, while Memory affects how long they rem
 
 ### Age and environment
 
-The [age multipliers](docs/genetics-roadmap.md#age-dependent-performance) apply to work, travel, healing and perception, not inheritance, trait checks or the 600-point budget. Effective Agility replaces the old stage speed penalty. Hunger retains its existing age rates. Hover over age in a profile to compare inherited and effective scores.
+Natural lifespan in years is **65 + 0.35 × Vitality + 0.15 × Endurance**, plus 5 years for Long-Lived or minus 5 for Short-Lived. It ranges from 60 to 120 years. Two scores of 50 give 90 years. Adulthood begins at 21; elderhood begins at two-thirds of each person's lifespan. Hunger and predators can still cause earlier death. Hover over age to see both thresholds. Existing saves recalculate them on load.
+
+The [age multipliers](docs/archived/genetics-roadmap.md#age-dependent-performance) apply to work, travel, healing and perception, not inheritance, trait checks or the 600-point budget. Effective Agility replaces the old stage speed penalty. Hunger retains its existing age rates. Hover over age in a profile to compare inherited and effective scores.
 
 | Environment | Effect |
 |---|---|
@@ -85,9 +87,11 @@ Press **C** to view current residents.
 
 Choose a portrait in the bottom bar, then click the map to place that human or animal. Click the portrait again, right-click, or press **Esc** to cancel placement.
 
-Right-click a human to see their attributes and family tree side by side. Hover over an attribute for its origin. Click any family member to open their profile and rebuild the tree around them, with all relationship labels relative to that person. Use **Back** to revisit earlier profiles with their previous zoom and pan. Closing the window clears this history. The tree shows grandparents, parents, aunts, uncles and first cousins on both sides, plus siblings, direct co-parents and children. Maternal relatives appear on the left and paternal relatives on the right. A relative on both sides appears once. Hover over a child to see both parents' names. Deceased relatives keep a read-only profile with their identity, ancestry, traits and genes, but no active tasks, routes or needs. Hover over their age to see birth and death years and cause of death. The tree opens on the inspected person and their immediate family. Use **−** to reveal extended relatives, **+** to zoom in, and drag to pan without changing the inspected person.
+Right-click a human to see their attributes and family tree side by side. Hover over an attribute for its origin. For SBX births, the parent label identifies the sampled side, not an exact copy. Lineage anchor share traces those choices, not fractional genetic contributions. Click any family member to open their profile and rebuild the tree around them, with all relationship labels relative to that person. Use **Back** to revisit earlier profiles with their previous zoom and pan. Closing the window clears this history. The tree shows grandparents, parents, aunts, uncles and first cousins on both sides, plus siblings, direct co-parents and children. Maternal relatives appear on the left and paternal relatives on the right. A relative on both sides appears once. Hover over a child to see both parents' names. Deceased relatives keep a read-only profile with their identity, ancestry, traits and genes, but no active tasks, routes or needs. Hover over their age to see birth and death years and cause of death. The tree opens on the inspected person and their immediate family. Use **−** to reveal extended relatives, **+** to zoom in, and drag to pan without changing the inspected person.
 
-The standalone Evolution panel is no longer part of the HUD. Run `godot --headless --script tests/evolution.gd` to check yearly sampling, lineage statistics and the profile-to-family-tree flow. The [roadmap](docs/genetics-roadmap.md#founder-contributions) explains founder contributions and the eight experimental candidates.
+The standalone Evolution panel is no longer part of the HUD. Run `godot --headless --script tests/evolution.gd` to check yearly sampling, lineage statistics and the profile-to-family-tree flow. The [archived roadmap](docs/archived/genetics-roadmap.md#founder-contributions) explains founder contributions.
+
+Run `godot --headless --script tests/genetics.gd` for genetics regression checks. Append `-- --candidates` to include the historical eight-trait proposal. Alternate selection and inheritance rules are debug-only and scoped to the benchmark world; they do not change gameplay defaults or saved inheritance records.
 
 ## Human traits
 
@@ -95,7 +99,7 @@ The [catalog](agents/humans/HumanTraits.cs) contains 64 traits in 32 opposing pa
 
 Right-click a human and hover over a badge for its effect, requirements and opposite. When there are more than eight traits, click the **+N** badge for the full list. Each sheet below is ordered left to right, top to bottom.
 
-The seeded sample of 100,000 founders averaged 3.642 traits per person; 7,295 had none. These are observations, not quotas. Work preferences apply to discretionary decisions, not emergency food priorities. Regular adulthood begins at 21; the usual elder and lifespan thresholds are 60 and 90 years.
+The seeded sample of 100,000 founders averaged 3.642 traits per person; 7,295 had none. These are observations, not quotas. Work preferences apply to discretionary decisions, not emergency food priorities.
 
 ### Physical traits
 
@@ -117,8 +121,8 @@ The seeded sample of 100,000 founders averaged 3.642 traits per person; 7,295 ha
 | Gluttonous | Strength >= 57 and Discipline <= 36 | Gets 20% less relief per meal and eats sooner. |
 | Cold Adapted | Endurance >= 62 and Vitality <= 41 | Uses 15% less food outdoors in tundra but 15% more in savanna. |
 | Heat Adapted | Endurance <= 38 and Vitality >= 59 | Uses 15% less food outdoors in savanna but 15% more in tundra. |
-| Long-Lived | Vitality >= 69 and Endurance >= 53 | Becomes an elder at 72 and can live to 108 years. |
-| Short-Lived | Vitality <= 31 and Endurance <= 47 | Becomes an elder at 48 and can live to 72 years. |
+| Long-Lived | Vitality >= 69 and Endurance >= 53 | Adds 5 years to natural lifespan and delays elderhood. |
+| Short-Lived | Vitality <= 31 and Endurance <= 47 | Subtracts 5 years from natural lifespan and brings elderhood forward. |
 
 ### Mental traits
 

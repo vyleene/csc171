@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 462" role="img" aria-labelledby="title desc">
+<title id="title">Mean genetic diversity by SBX distribution index</title>
+<desc id="desc">Mean within-generation standard deviation across 12 genes at a fixed 1/12 mutation rate. The accompanying table gives sample counts.</desc>
+<rect width="940" height="462" rx="12" fill="#fbfcfe"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#1e3349" font-size="15">
+<text x="38" y="39" font-size="23" font-weight="700">Genetic diversity by SBX distribution index</text>
+<text x="38" y="65">Mean gene-wise standard deviation (points) at year 250 · 10 matched seeds</text>
+<path d="M84 395H858" stroke="#d4dce6"/>
+<text x="66" y="400" text-anchor="end">11</text>
+<path d="M84 357H858" stroke="#d4dce6"/>
+<text x="66" y="362" text-anchor="end">12</text>
+<path d="M84 319H858" stroke="#d4dce6"/>
+<text x="66" y="324" text-anchor="end">13</text>
+<path d="M84 281H858" stroke="#d4dce6"/>
+<text x="66" y="286" text-anchor="end">14</text>
+<path d="M84 244H858" stroke="#d4dce6"/>
+<text x="66" y="249" text-anchor="end">15</text>
+<path d="M84 206H858" stroke="#d4dce6"/>
+<text x="66" y="211" text-anchor="end">16</text>
+<path d="M84 168H858" stroke="#d4dce6"/>
+<text x="66" y="173" text-anchor="end">17</text>
+<path d="M84 130H858" stroke="#d4dce6"/>
+<text x="66" y="135" text-anchor="end">18</text>
+<text x="84" y="427" text-anchor="middle">G1</text>
+<text x="170" y="427" text-anchor="middle">G2</text>
+<text x="256" y="427" text-anchor="middle">G3</text>
+<text x="342" y="427" text-anchor="middle">G4</text>
+<text x="428" y="427" text-anchor="middle">G5</text>
+<text x="514" y="427" text-anchor="middle">G6</text>
+<text x="600" y="427" text-anchor="middle">G7</text>
+<text x="686" y="427" text-anchor="middle">G8</text>
+<text x="772" y="427" text-anchor="middle">G9</text>
+<text x="858" y="427" text-anchor="middle">G10</text>
+<g stroke="#5944b2" fill="none" stroke-width="3" stroke-linejoin="round" stroke-dasharray="8 4">
+<path d="M84 98h38"/>
+<polyline points="84,292 170,277 256,252 342,240 428,219 514,208 600,194 686,188 772,184 858,168"/>
+</g>
+<text x="131" y="103" fill="#5944b2" font-weight="600">η = 2</text>
+<circle cx="84" cy="292" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="170" cy="277" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="256" cy="252" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="342" cy="240" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="428" cy="219" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="514" cy="208" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="600" cy="194" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="686" cy="188" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="772" cy="184" r="4" fill="#5944b2" stroke="white"/>
+<circle cx="858" cy="168" r="4" fill="#5944b2" stroke="white"/>
+<g stroke="#b24b19" fill="none" stroke-width="3" stroke-linejoin="round" stroke-dasharray="3 4">
+<path d="M218 98h38"/>
+<polyline points="84,292 170,302 256,301 342,296 428,293 514,292 600,293 686,285 772,289 858,290"/>
+</g>
+<text x="265" y="103" fill="#b24b19" font-weight="600">η = 5</text>
+<circle cx="84" cy="292" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="170" cy="302" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="256" cy="301" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="342" cy="296" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="428" cy="293" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="514" cy="292" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="600" cy="293" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="686" cy="285" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="772" cy="289" r="4" fill="#b24b19" stroke="white"/>
+<circle cx="858" cy="290" r="4" fill="#b24b19" stroke="white"/>
+<g stroke="#006e67" fill="none" stroke-width="3" stroke-linejoin="round">
+<path d="M370 98h38"/>
+<polyline points="84,292 170,312 256,317 342,316 428,325 514,333 600,334 686,334 772,334 858,346"/>
+</g>
+<text x="417" y="103" fill="#006e67" font-weight="600">η = 10 · default</text>
+<circle cx="84" cy="292" r="4" fill="#006e67" stroke="white"/>
+<circle cx="170" cy="312" r="4" fill="#006e67" stroke="white"/>
+<circle cx="256" cy="317" r="4" fill="#006e67" stroke="white"/>
+<circle cx="342" cy="316" r="4" fill="#006e67" stroke="white"/>
+<circle cx="428" cy="325" r="4" fill="#006e67" stroke="white"/>
+<circle cx="514" cy="333" r="4" fill="#006e67" stroke="white"/>
+<circle cx="600" cy="334" r="4" fill="#006e67" stroke="white"/>
+<circle cx="686" cy="334" r="4" fill="#006e67" stroke="white"/>
+<circle cx="772" cy="334" r="4" fill="#006e67" stroke="white"/>
+<circle cx="858" cy="346" r="4" fill="#006e67" stroke="white"/>
+<g stroke="#58647a" fill="none" stroke-width="3" stroke-linejoin="round" stroke-dasharray="13 4 3 4">
+<path d="M590 98h38"/>
+<polyline points="84,292 170,311 256,330 342,345 428,349 514,359 600,357 686,362 772,369 858,380"/>
+</g>
+<text x="637" y="103" fill="#58647a" font-weight="600">η = 20</text>
+<circle cx="84" cy="292" r="4" fill="#58647a" stroke="white"/>
+<circle cx="170" cy="311" r="4" fill="#58647a" stroke="white"/>
+<circle cx="256" cy="330" r="4" fill="#58647a" stroke="white"/>
+<circle cx="342" cy="345" r="4" fill="#58647a" stroke="white"/>
+<circle cx="428" cy="349" r="4" fill="#58647a" stroke="white"/>
+<circle cx="514" cy="359" r="4" fill="#58647a" stroke="white"/>
+<circle cx="600" cy="357" r="4" fill="#58647a" stroke="white"/>
+<circle cx="686" cy="362" r="4" fill="#58647a" stroke="white"/>
+<circle cx="772" cy="369" r="4" fill="#58647a" stroke="white"/>
+<circle cx="858" cy="380" r="4" fill="#58647a" stroke="white"/>
+<g stroke="#bb2356" fill="none" stroke-width="3" stroke-linejoin="round" stroke-dasharray="16 4">
+<path d="M740 98h38"/>
+<polyline points="84,292 170,315 256,325 342,333 428,344 514,343 600,351 686,358 772,362 858,361"/>
+</g>
+<text x="787" y="103" fill="#bb2356" font-weight="600">η = 50</text>
+<circle cx="84" cy="292" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="170" cy="315" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="256" cy="325" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="342" cy="333" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="428" cy="344" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="514" cy="343" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="600" cy="351" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="686" cy="358" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="772" cy="362" r="4" fill="#bb2356" stroke="white"/>
+<circle cx="858" cy="361" r="4" fill="#bb2356" stroke="white"/>
+</g>
+</svg>

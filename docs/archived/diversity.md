@@ -1,5 +1,7 @@
 # Trait thresholds and diversity under SBX
 
+The [selection pressure experiment](./selection.md) holds the current thresholds fixed and compares six fitter-pair win probabilities over 250 years.
+
 **Keep the current thresholds for now.** At year 250 they retained the most founder diversity on average (93.33% at G9) and produced the most births in every seed. Relaxing the thresholds more than doubled the average number of traits per person, but the chance of two people having different trait sets rose by only 0.63 percentage points. Strict thresholds reduced that chance from 99.36% to 83.96%.
 
 ## Year 250 results

@@ -1,5 +1,7 @@
 # Uniform vs. simulated binary crossover in Kinfield
 
+For comparisons within bounded SBX, see the [distribution index sensitivity results](./mutation.md#sbx-distribution-index-sensitivity).
+
 ## 64 traits: year 250 results
 
 **SBX retained more genetic diversity and produced more births in all three paired worlds.** At generation 10, SBX retained 91.75% of founder diversity on average, compared with 85.71% for uniform. Fitness was 0.77% higher on average but fell in `cross-03`. Three seeds are too few to establish a general fitness advantage.
@@ -191,7 +193,7 @@ Fitness and G6 diversity weight each world equally. Counts are totals; the trait
 | cross-02 | +0.004522 | +0.7769 | −18 | −22 | +0.0005 |
 | cross-03 | +0.021288 | +1.8870 | +43 | +55 | +0.1872 |
 
-SBX increased G6 diversity in two worlds, but not in `kinfield`. In `cross-02`, fitness rose while births fell by 22. Keep uniform as the gameplay default pending a larger paired study.
+SBX increased G6 diversity in two worlds, but not in `kinfield`. In `cross-02`, fitness rose while births fell by 22. This was the earlier 32-trait pilot; bounded SBX is now the gameplay default.
 
 ### Headless simulation
 
@@ -201,7 +203,7 @@ Under uniform crossover, the [inheritance routine](../agents/humans/HumanGenetic
 
 The SBX arm applies bounded simulated binary crossover to all 12 genes before mutation. A fair coin chooses the lower or upper side via the same parental choice as uniform. For unequal scores, the operator samples the chosen side with distribution index 10, accounting for the distance to 0 or 100, then rounds to the nearest integer (ties to even). Equal scores pass through unchanged. SBX uses a separate seeded random stream, so matching birth seeds retain the same mutation draws and repair shuffle. Later matings can differ as the simulations diverge.
 
-The [benchmark](../tests/crossover.gd) enables SBX only for the selected world. Its parent mask identifies the sampled side, not exact gene ancestry. No lineage shares are compared. Year-zero rows, including G1 diversity, matched across operators for each seed.
+The [benchmark](../tests/crossover.gd) uses SBX by default and can opt a world into uniform crossover. Its parent mask identifies the sampled side, not exact gene ancestry. No lineage shares are compared. Year-zero rows, including G1 diversity, matched across operators for each seed.
 
 ### Uniform checkpoints
 
@@ -307,12 +309,12 @@ These commands use the catalog in the current checkout (now 64 traits). Run from
 ```powershell
 dotnet build
 godot_console --headless --log-file .godot/uniform-check.log --script res://tests/genetics.gd
-godot_console --headless --log-file .godot/uniform-world.log --script res://tests/crossover.gd
+godot_console --headless --log-file .godot/uniform-world.log --script res://tests/crossover.gd -- --uniform
 godot_console --headless --log-file .godot/sbx-world.log --script res://tests/crossover.gd -- --sbx
 ```
 
-The runner defaults to all three seeds and reports every 25 years through year 250. For one seed, use `-- cross-02` for uniform or `-- --sbx cross-02` for SBX.
+The runner defaults to all three seeds and reports every 25 years through year 250. For one seed, use `-- --uniform cross-02` for uniform or `-- --sbx cross-02` for SBX.
 
-The separate [genetics checks](../tests/GeneticsChecks.cs) passed. Across 100,000 synthetic children (1.2 million gene draws), 50.032% of draws were paternal and 8.318% attempted mutation. Of attempted mutations, 50.07% were positive. The test deliberately uses opposite 0/100 parents every tenth case; its 5,112 clipped scores are not a world clipping rate.
+The historical uniform [genetics checks](../tests/GeneticsChecks.cs) passed. The current stress test runs SBX instead and recorded 3,163 clipped scores; the following numbers describe the original uniform run. Across 100,000 synthetic children (1.2 million gene draws), 50.032% of draws were paternal and 8.318% attempted mutation. Of attempted mutations, 50.07% were positive. The test deliberately uses opposite 0/100 parents every tenth case; its 5,112 clipped scores are not a world clipping rate.
 
 The SBX checks covered all integer parent pairs at five draw values, boundary behavior, extrapolation, replay, mutation steps and the repaired budget. With 1,000 matched synthetic parent pairs, 996 final chromosomes differed between operators. Snapshot and continuation checks also passed.

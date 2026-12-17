@@ -104,7 +104,7 @@ func _lineages(data: Dictionary) -> void:
 	_summary.text = "Living: %d   /   Diversity: %s   /   %s\n%s\nLost lines: %d   /   Origins with zero share: %d   /   Double-click a name for its family tree." % [
 		data.alive, diversity, parenthood, decline, data.lost, data.absent]
 	_summary.tooltip_text = "Effective parents: equivalent number contributing equally to all births.\nA smaller number means parenthood was more concentrated.\nLost: neither the origin nor any descendants are alive.\nDeclines compare yearly samples and can miss shorter dips."
-	var root := _columns(["Name", "Origin", "Children", "Living descendants", "Gene-source share"])
+	var root := _columns(["Name", "Origin", "Children", "Living descendants", "Anchor share"])
 	for i in 5:
 		_table.set_column_custom_minimum_width(i, [196, 152, 90, 178, 175][i])
 	_table.set_column_expand_ratio(0, 3)
@@ -120,7 +120,7 @@ func _lineages(data: Dictionary) -> void:
 		row.set_text(4, "%.2f%%" % (100 * origin.share) if data.alive else "No data")
 		row.set_tooltip_text(2, "All direct children, including deceased.")
 		row.set_tooltip_text(3, "Unique living descendants, excluding the origin.")
-		row.set_tooltip_text(4, "%d of %d living gene positions. Tracks source, not unchanged DNA." % [
+		row.set_tooltip_text(4, "%d of %d living gene positions. Tracks the selected parent at each birth, not exact genetic contributions." % [
 			origin.positions, data.positions])
 		if origin.lost:
 			row.set_text(1, origin.origin + " / lost")

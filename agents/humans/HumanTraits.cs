@@ -138,9 +138,9 @@ internal static class HumanTraits
             [Min(Endurance, 62), Max(Vitality, 41)], T.HeatAdapted),
         new(T.HeatAdapted, "Heat Adapted", 13, TraitCategory.Physical, "Uses 15% less food outdoors in savanna but 15% more in tundra.",
             [Max(Endurance, 38), Min(Vitality, 59)], T.ColdAdapted),
-        new(T.LongLived, "Long-Lived", 14, TraitCategory.Physical, "Becomes an elder at 72 and can live to 108 years.",
+        new(T.LongLived, "Long-Lived", 14, TraitCategory.Physical, "Adds 5 years to the lifespan set by Vitality and Endurance. Elderhood starts later.",
             [Min(Vitality, 69), Min(Endurance, 53)], T.ShortLived),
-        new(T.ShortLived, "Short-Lived", 15, TraitCategory.Physical, "Becomes an elder at 48 and can live to 72 years.",
+        new(T.ShortLived, "Short-Lived", 15, TraitCategory.Physical, "Subtracts 5 years from the lifespan set by Vitality and Endurance. Elderhood starts earlier.",
             [Max(Vitality, 31), Max(Endurance, 47)], T.LongLived),
         // Mental
         new(T.Ingenious, "Ingenious", 16, TraitCategory.Mental, "Crafts and builds 18% faster.",

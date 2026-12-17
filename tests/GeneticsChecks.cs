@@ -10,7 +10,7 @@ namespace Kinfield.People;
 // Called by genetics.gd. Keep fixture setup out of the release assembly.
 public sealed partial class GeneticsChecks : RefCounted
 {
-    public void EnableSbx(Kinfield.Entities.WorldHumans humans) => humans.Environment.UseSbx = true;
+    public void EnableUniform(Kinfield.Entities.WorldHumans humans) => humans.Environment.Families.InheritanceTrial = new(Uniform: true);
 
     public void AgeToLimit(Kinfield.Entities.WorldHumans humans, int index)
     {
@@ -18,7 +18,7 @@ public sealed partial class GeneticsChecks : RefCounted
         person.Life.Advance(person.MaximumAge - person.Life.Age);
     }
 
-    public bool Run()
+    public bool Run(bool includeCandidates = false)
     {
         try
         {
@@ -30,7 +30,7 @@ public sealed partial class GeneticsChecks : RefCounted
             CheckTraitBehavior();
             CheckAdaptation();
             CheckLineages();
-            CheckCandidates();
+            if (includeCandidates) CheckCandidates();
             CheckFarming();
             CheckFitness();
             CheckSelection();
@@ -150,7 +150,8 @@ public sealed partial class GeneticsChecks : RefCounted
     {
         Require(HumanGenetics.BoundedSbx(20, 80, 0) == 50, "SBX midpoint");
         Require(HumanGenetics.BoundedSbx(20, 80, 0.99) < 20, "SBX extrapolation");
-        Require(HumanGenetics.BoundedSbx(0, 100, 0.5) == 3, "SBX bounded distribution");
+        Require(HumanGenetics.BoundedSbx(0, 100, 0.5) == 10, "Default SBX distribution (eta = 2)");
+        Require(HumanGenetics.BoundedSbx(0, 100, 0.5, 10) == 3, "Explicit SBX index");
         for (int a = 0; a <= 100; a++)
         for (int b = 0; b <= 100; b++)
         {
@@ -169,10 +170,11 @@ public sealed partial class GeneticsChecks : RefCounted
             var b = HumanAttributes.Generate(seed + 1000);
             var uniform = new HumanGenetics.Inheritance();
             var sbx = new HumanGenetics.Inheritance();
-            var baseline = HumanGenetics.InheritAttributes(seed, a, b, uniform);
-            var child = HumanGenetics.InheritAttributes(seed, a, b, sbx, true);
+            var baseline = HumanGenetics.InheritAttributes(seed, a, b, uniform, new(Uniform: true));
+            var child = HumanGenetics.InheritAttributes(seed, a, b, sbx);
+            Require(uniform.SbxScores == null && sbx.SbxScores?.Length == 12, "Default SBX metadata");
             if (child != baseline) changed++;
-            Require(child == HumanGenetics.InheritAttributes(seed, a, b, new(), true), "SBX replay");
+            Require(child == HumanGenetics.InheritAttributes(seed, a, b, new()), "SBX replay");
             Require(uniform.FatherAttributes == sbx.FatherAttributes &&
                 (uniform.Steps ?? []).SequenceEqual(sbx.Steps ?? []), "Matched SBX random streams");
             Require(HumanAttributes.Genes.All(g => child[g] <= 100) &&
@@ -222,7 +224,7 @@ public sealed partial class GeneticsChecks : RefCounted
                 if (step > 0) positive++;
                 if (Math.Abs(step) > 10 || ((draws.MutatedAttributes >> i) & 1) != (step == 0 ? 0 : 1))
                     throw new InvalidOperationException($"Invalid mutation: {seed}/{gene}");
-                int raw = (source == 0 ? a : b)[gene] + step;
+                int raw = draws.SbxScores[i] + step;
                 if (raw is < 0 or > 100) clipped++;
                 int correction = child[gene] - Math.Clamp(raw, 0, 100);
                 if (child[gene] > 100 || founder[gene] > 100)
@@ -276,7 +278,8 @@ public sealed partial class GeneticsChecks : RefCounted
         Expect(genes.Effective(Gene.Strength, strong.Life.Stage), 49.5, "Child strength");
         strong.Life.Advance(HumanLife.AdultAge);
         Require(strong.TestRate(Kind.BuildStructure) > work, "Adult construction");
-        strong.Life.Advance(HumanLife.ElderAge - HumanLife.AdultAge);
+        strong.Life.Advance(strong.Life.ElderThreshold - HumanLife.AdultAge);
+        Require(strong.Life.Stage == HumanStage.Elder, "Individual elder boundary");
         Require(strong.Attributes == genes, "Age changed inheritance");
 
         var adult = new HumanAgent(env, new(1, 0), 2, attributes: Genome());
@@ -361,12 +364,24 @@ public sealed partial class GeneticsChecks : RefCounted
         var heavy = Make((Gene.Strength, 75), (Gene.Endurance, 65), (Gene.Vitality, 75));
         Require(heavy.Inventory.FoodCapacity == 10 && heavy.Inventory.StoneCapacity == 4, "Brawny build");
         Expect(heavy.Needs.HP.Maximum, heavy.Attributes.MaxHealth + 12, "Robust health");
-        Expect(heavy.Life.ElderThreshold, 72 * HumanLife.SecondsPerYear, "Long-lived elder age");
-        Expect(heavy.MaximumAge, 108 * HumanLife.SecondsPerYear, "Long-lived lifespan");
+        Expect(heavy.Life.ElderThreshold, 106 * HumanLife.SecondsPerYear * 2 / 3, "Long-lived elder age");
+        Expect(heavy.MaximumAge, 106 * HumanLife.SecondsPerYear, "Long-lived lifespan");
         var frail = Make((Gene.Strength, 25), (Gene.Endurance, 35), (Gene.Vitality, 25));
         Require(frail.Inventory.FoodCapacity == 6 && frail.Inventory.StoneCapacity == 3, "Delicate build");
         Expect(frail.Needs.HP.Maximum, frail.Attributes.MaxHealth - 12, "Fragile health");
-        Expect(frail.Life.ElderThreshold, 48 * HumanLife.SecondsPerYear, "Short-lived elder age");
+        Expect(frail.Life.ElderThreshold, 74 * HumanLife.SecondsPerYear * 2 / 3, "Short-lived elder age");
+        Expect(frail.MaximumAge, 74 * HumanLife.SecondsPerYear, "Short-lived lifespan");
+        foreach (var (vitality, endurance, years) in new[]
+            { (0, 0, 60.0), (50, 50, 90.0), (51, 50, 90.35), (50, 51, 90.15), (100, 100, 120.0) })
+        {
+            var person = Make((Gene.Vitality, vitality), (Gene.Endurance, endurance));
+            Expect(person.MaximumAge, years * HumanLife.SecondsPerYear, $"Lifespan {vitality}/{endurance}");
+            person.Life.Advance(person.MaximumAge - person.Life.Age - 0.5);
+            person.Advance(0.25);
+            Require(person.Death == HumanDeath.None, "Premature old age");
+            person.Advance(0.25);
+            Require(person.Death == HumanDeath.OldAge, "Individual lifespan limit");
+        }
         var nimble = Make((Gene.Agility, 75), (Gene.Perception, 65));
         Expect(nimble.Pace / nimble.Attributes.PaceFactor(HumanStage.Adult), 1.12, "Nimble pace", 1e-6);
         var planner = Make((Gene.Intelligence, 75), (Gene.Memory, 65));
@@ -437,6 +452,7 @@ public sealed partial class GeneticsChecks : RefCounted
         const int trials = 5000;
         int fitterWins = 0, firstWinsOnTie = 0;
         int[] threeWay = new int[3];
+        int[] geometric = new int[3], tied = new int[3];
         var seeds = new Random(171);
         for (int i = 0; i < trials; i++)
         {
@@ -446,6 +462,8 @@ public sealed partial class GeneticsChecks : RefCounted
             if (winner == 0) fitterWins++;
             if (SelectedPartner(seed, 0, 0) == 0) firstWinsOnTie++;
             threeWay[SelectedPartner(seed, -36, 0, 36)]++;
+            geometric[SelectWithRule(seed, true, 36, 0, -36)]++;
+            tied[SelectWithRule(seed, true, 0, 0, 0)]++;
         }
         GD.Print($"Binary tournaments: fitter won {fitterWins}/{trials}, first won {firstWinsOnTie}/{trials} ties. " +
             $"Three eligible pairs (low to high): {string.Join(", ", threeWay)}.");
@@ -455,6 +473,13 @@ public sealed partial class GeneticsChecks : RefCounted
         Expect(threeWay[0] / (double)trials, 2.0 / 3 * 0.40, "Lowest-ranked pair", 0.025);
         Expect(threeWay[1] / (double)trials, 1.0 / 3, "Middle-ranked pair", 0.025);
         Expect(threeWay[2] / (double)trials, 2.0 / 3 * 0.60, "Highest-ranked pair", 0.025);
+        double[] expected = [0.70, 0.21, 0.09];
+        for (int rank = 0; rank < 3; rank++)
+        {
+            Expect(geometric[rank] / (double)trials, expected[rank], "Geometric rank", 0.025);
+            Expect(tied[rank] / (double)trials, 1.0 / 3, "Random three-way tie", 0.025);
+        }
+        GD.Print($"Three contestants at p=0.7: {string.Join(", ", geometric)}; ties: {string.Join(", ", tied)}.");
     }
 
     private static void CheckPartnerships()
@@ -483,9 +508,17 @@ public sealed partial class GeneticsChecks : RefCounted
             && world.Humans[4].Parents[1] == other, "Repartner without changing ancestry");
     }
 
-    private static int SelectedPartner(int seed, params double?[] netValues)
+    private static int SelectedPartner(int seed, params double?[] netValues) =>
+        SelectWithRule(seed, false, netValues);
+
+    private static int SelectWithRule(int seed, bool geometric, params double?[] netValues)
     {
         var world = new HumanEnvironment(_ => true, seed);
+        if (geometric)
+        {
+            world.Families.Trial.ThreeWay = true;
+            world.Families.Trial.WinChance = 0.70;
+        }
         var village = new HumanVillage(default);
         // Two or three potential partners: choose a shelter with exactly one spare bed.
         village.Homes.Add(new(new(0, 1)) { Tier = netValues.Length });
