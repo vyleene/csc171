@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Kinfield.People;
 
 // Primary jobs persist between actions. All trades can deliver supplies.
-internal enum HumanWork { Foraging, Farming, Livestock, Materials, Construction, Provisioning, Medicine, Hauling }
+internal enum HumanWork { Foraging, Farming, Livestock, Materials, Construction, Provisioning, Medicine, Hauling, Blacksmith }
 
 internal sealed class VillageJobs
 {
@@ -16,9 +16,23 @@ internal sealed class VillageJobs
     ];
 
     private readonly List<HumanAgent> _adults = [];
-    private readonly int[] _assigned = new int[(int)HumanWork.Hauling + 1];
-    private readonly int[] _active = new int[(int)HumanWork.Hauling + 1];
+    private int[] _assigned = new int[(int)HumanWork.Blacksmith + 1];
+    private int[] _active = new int[(int)HumanWork.Blacksmith + 1];
     private readonly Dictionary<HumanAgent, HumanWork> _claims = [];
+    [Historical(24)] private bool _smithy;
+    internal void UpgradeJobSlots()
+    {
+        Array.Resize(ref _active, (int)HumanWork.Blacksmith + 1);
+        Array.Resize(ref _assigned, _active.Length);
+    }
+
+    internal void OpenSmithy()
+    {
+        if (_smithy) return;
+        _smithy = true;
+        if (_adults.Count > 6) ChangePost(Rotation[6], HumanWork.Blacksmith);
+    }
+
     private bool _hasHomes;
     private bool _needsMedic;
     private double _releaseMedicsAt;
@@ -31,6 +45,7 @@ internal sealed class VillageJobs
     // Only flex duplicate posts. A small village keeps all five core trades.
     private HumanWork Post(int index) => (index % Rotation.Length) switch
     {
+        6 when index == 6 && _smithy => HumanWork.Blacksmith,
         5 when _hasHomes => HumanWork.Provisioning,
         7 when _needsMedic => HumanWork.Medicine,
         var slot => Rotation[slot],

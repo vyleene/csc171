@@ -204,6 +204,18 @@ internal sealed class HumanVillage(Vector2I stockpile)
         return distance;
     }
     internal HumanInventory Shared { get; } = new(Math.Max(12, FoodCapacity), Math.Max(24, WoodCapacity), Math.Max(12, StoneCapacity));
+    // Don't block housing behind a smithy in a village that hasn't found ore.
+    private bool HasSmithyOre => Shared.Forge?.StarterOre >= ConstructionProfiles.BlacksmithOre;
+    internal bool CanPlanSmithy => TownHall is { Tier: >= 3 } && Smithy == null && Pending == null && HasSmithyOre;
+    [field: Historical(24)] internal Building Smithy { get; private set; }
+    internal bool PlanSmithy(Vector2I access)
+    {
+        if (!CanPlanSmithy) return false;
+        Smithy = new(access);
+        Pending = new(Smithy, ConstructionProfiles.Tier1Blacksmith);
+        return true;
+    }
+
     internal Building TownHall { get; private set; }
     internal List<Shelter> Homes { get; } = [];
     // The layout can request a resource be cleared, with lot/entrance work ahead
@@ -222,7 +234,10 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal double LeaderScore { get; private set; }
     internal double LastBirth { get; set; } = double.NegativeInfinity;
     internal double WorkRadius => Leader != null && Priority == HumanPriority.Safety ? 8 : 14;
-    internal bool CanAffordStage => Pending is { } project && CanAfford(Shared, project.StageCost);
+    private bool NeedsSmithyOre(Construction project) =>
+        project.Building == Smithy && project.Stages == Construction.RequiredStages - 1;
+    internal bool CanAffordStage => Pending is { } project && CanAfford(Shared, project.StageCost)
+        && (!NeedsSmithyOre(project) || HasSmithyOre);
     private Vector2I RemainingCost => Pending?.RemainingCost ?? Vector2I.Zero;
     internal Vector2I Shortfall => (RemainingCost - new Vector2I(Shared.Wood, Shared.Stone)).Max(Vector2I.Zero);
 
@@ -308,6 +323,8 @@ internal sealed class HumanVillage(Vector2I stockpile)
     {
         if (project == null || project != Pending || !CanAffordStage)
             return false;
+        // Fit the forge at completion; an abandoned frame has no ore to refund.
+        if (NeedsSmithyOre(project)) Shared.Forge.SpendStarterOre(ConstructionProfiles.BlacksmithOre);
         Shared.Wood -= project.StageCost.X;
         Shared.Stone -= project.StageCost.Y;
         project.FailedAttempts = 0;
@@ -315,12 +332,13 @@ internal sealed class HumanVillage(Vector2I stockpile)
         if (++project.Stages == Construction.RequiredStages)
         {
             project.Building.Tier = project.Tier;
+            if (project.Building == Smithy) Jobs.OpenSmithy();
             Pending = _inheritedProjects.TryDequeue(out var next) ? next : null;
         }
         return true;
     }
 
-    internal Construction ProjectFor(Shelter home)
+    internal Construction ProjectFor(Building home)
     {
         if (Pending?.Building == home)
             return Pending;
@@ -401,10 +419,16 @@ internal sealed class HumanVillage(Vector2I stockpile)
         NextTreePlanting = Math.Max(NextTreePlanting, other.NextTreePlanting);
         Depots.Add(other.Stockpile);
         Depots.AddRange(other.Depots);
+        if (Smithy == null && other.Smithy != null)
+        {
+            Smithy = other.Smithy;
+            if (Smithy.Complete) Jobs.OpenSmithy();
+        }
+        else if (other.Smithy != null) Depots.Add(other.Smithy.Access);
         var refund = Vector2I.Zero;
         if (other.Pending is { } project)
         {
-            if (project.Building == other.TownHall)
+            if (project.Building == other.TownHall || (project.Building == other.Smithy && Smithy != other.Smithy))
             {
                 refund = project.Spent;
                 other.Clearing.Remove(project.Access);

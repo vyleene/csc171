@@ -12,7 +12,7 @@ internal sealed partial class HumanAgent
 {
     private static readonly Vector2I[] Cardinal = [Vector2I.Left, Vector2I.Right, Vector2I.Up, Vector2I.Down];
 
-    private const double FightReach = 1.5;
+    private double FightReach => Inventory.Weapon switch { Weapon.Bow => 4, Weapon.Spear => 2.5, _ => 1.5 };
 
     internal bool CanReachStorage(HumanVillage group, int range)
     {
@@ -46,7 +46,7 @@ internal sealed partial class HumanAgent
 
     private HumanSighting? FightTarget()
     {
-        if (_world.RepelPredator == null || Life.Stage != HumanStage.Adult || Memory.Now < _fightRetryAt
+        if (Inventory.Weapon == Weapon.None || _world.RepelPredator == null || Life.Stage != HumanStage.Adult || Memory.Now < _fightRetryAt
             || Traits.Has(T.Fearful) || Needs.Health < DefenseThreshold()
             || Needs.Fatigue >= Urgent || Needs.Hunger >= Urgent)
             return null;
@@ -155,6 +155,9 @@ internal sealed partial class HumanAgent
                 if (!caring) AddProvisions(options, search, group, members);
             }
         }
+
+        if (group != null && Life.Stage == HumanStage.Adult && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
+            AddGear(options, search, group);
 
         int endTask = options.Count;
         bool priorityHandoff = AddFoodOffers(options, search);
@@ -422,10 +425,15 @@ internal sealed partial class HumanAgent
             options.Add(new(Kind.CraftAxe, Motion.Tile, 0.5, 1));
         if (canGatherMaterials)
         {
-            if (Inventory.HasWoodSpace(1)
+            var recipe = Recipe;
+            if (Inventory.Wood < recipe.Wood)
+                FindResource(HumanResource.Wood, Kind.GatherWood, 0.65);
+            else if (Inventory.HasWoodSpace(1)
                 && ((!Inventory.HasAxe && Inventory.Wood < 2) || (shortage.X > 0 && needWood)))
                 FindResource(HumanResource.Wood, Kind.GatherWood, 0.4);
-            if (Inventory.Stone < Inventory.StoneCapacity
+            if (Inventory.Stone < recipe.Stone)
+                FindResource(HumanResource.Stone, Kind.GatherStone, 0.65);
+            else if (Inventory.Stone < Inventory.StoneCapacity
                 && (!Inventory.HasAxe || (supply && shortage.Y > 0 && shared.Stone < shared.StoneCapacity)))
                 FindResource(HumanResource.Stone, Kind.GatherStone, 0.39);
         }
@@ -562,7 +570,7 @@ internal sealed partial class HumanAgent
         {
             double distance = Motion.Position.DistanceTo(prey.Position);
             if (distance > range || !Inventory.CanStoreFood(prey.FoodUnits)
-                || !_world.PreyOpen(prey.Id) || Approach(prey.Position, search) == null)
+                || !_world.PreyOpen(prey.Id) || (!Motion.CanContact(Motion.Position, prey.Position, FightReach) && Approach(prey.Position, search) == null))
                 continue;
             double effort = Math.Clamp(0.55 * distance / range + 0.25 * Needs.Fatigue, 0, 1);
             double motivation = volunteerFood ? Math.Max(Needs.Hunger, 0.25) : Needs.Hunger;

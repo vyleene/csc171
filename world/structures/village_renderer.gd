@@ -30,6 +30,9 @@ const BUILDINGS: Array[Texture2D] = [
 	preload("res://assets/structures/townhalls/tier3/town_hall_tier_3_site.svg"),
 	preload("res://assets/structures/townhalls/tier3/town_hall_tier_3_frame.svg"),
 	preload("res://assets/structures/townhalls/tier3/town_hall_tier_3_complete.svg"),
+	preload("res://assets/structures/blacksmith/tier1/blacksmith_tier_1_site.svg"),
+	preload("res://assets/structures/blacksmith/tier1/blacksmith_tier_1_frame.svg"),
+	preload("res://assets/structures/blacksmith/tier1/blacksmith_tier_1_complete.svg"),
 ]
 
 var _sites: Dictionary[Vector2i, Sprite2D] = {}
@@ -69,7 +72,7 @@ func sync(sites: Dictionary[Vector2i, int], tile_size: float) -> void:
 			sprite.texture = texture
 			sprite.scale = Vector2.ONE * (tile_size / 32.0)
 			sprite.offset.y = -4.0
-			if stage >= FIRST_HALL_STAGE:
+			if stage >= FIRST_HALL_STAGE and stage < 21:
 				sprite.scale *= HALL_SCALE
 				# Hall art ends at row 45 on a 48 px canvas.
 				sprite.offset.y = -21.0

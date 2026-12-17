@@ -32,6 +32,7 @@ public sealed partial class GeneticsChecks : RefCounted
             CheckLineages();
             if (includeCandidates) CheckCandidates();
             CheckFarming();
+            CheckArmament();
             CheckFitness();
             CheckSelection();
             CheckPartnerships();

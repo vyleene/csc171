@@ -100,6 +100,7 @@ public sealed partial class GroundAnimalBehavior
     public GroundAnimalAction Action => Current?.Choice.Action ?? GroundAnimalAction.Idle;
     internal bool IsFeeding => Current is GrazeState { IsFeeding: true };
     internal PredatorHuntStage? HuntStage => Action == GroundAnimalAction.Hunt ? _hunt?.Stage : null;
+    internal PredatorHunt.Target? PackTarget => Action == GroundAnimalAction.Hunt ? _hunt?.ActiveTarget : null;
     internal bool PursuingHuman => _hunt?.PursuingHuman == true;
     internal float? HuntTargetX => _hunt?.PreyX;
     public double Hunger { get; private set; }
@@ -186,7 +187,7 @@ public sealed partial class GroundAnimalBehavior
 
     internal bool CanHunt(AnimalSpecies species) => _canHunt?.Invoke(species) != false;
 
-    internal bool NearVillage(Vector2I tile) => _humans?.NearVillage(tile) == true;
+    internal bool NearVillage(Vector2I tile) => _humans?.NearVillage(tile, coreOnly: Species == AnimalSpecies.Wolf) == true;
 
     private void LeaveVillage(GroundAnimalNavigation terrain)
     {

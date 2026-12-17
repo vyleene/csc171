@@ -126,6 +126,7 @@ internal readonly record struct HumanAttributes(
         HumanWork.Materials => (6 * Effective(Gene.Strength, stage) + 5 * Effective(Gene.Endurance, stage) + 5 * Effective(Gene.Perception, stage) + 4 * Memory) / 20.0,
         HumanWork.Construction => (8 * Effective(Gene.Strength, stage) + 7 * Effective(Gene.Intelligence, stage) + 5 * Discipline) / 20.0,
         HumanWork.Provisioning or HumanWork.Hauling => (8 * Effective(Gene.Endurance, stage) + 6 * Empathy + 6 * Discipline) / 20.0,
+        HumanWork.Blacksmith => (Effective(Gene.Strength, stage) + Effective(Gene.Intelligence, stage) + Discipline) / 3.0,
         HumanWork.Medicine => (8 * Effective(Gene.Intelligence, stage) + 6 * Empathy + 6 * Effective(Gene.Perception, stage)) / 20.0,
         _ => throw new ArgumentOutOfRangeException(nameof(job)),
     };
@@ -140,9 +141,10 @@ internal readonly record struct HumanAttributes(
                 Aptitude(HumanWork.Farming, stage),
             Kind.TameLivestock or Kind.FeedLivestock or Kind.HarvestLivestock or Kind.MilkCow or Kind.CollectEggs =>
                 Aptitude(HumanWork.Livestock, stage),
-            Kind.GatherWood or Kind.GatherStone or Kind.Chop => Aptitude(HumanWork.Materials, stage),
+            Kind.GatherWood or Kind.GatherStone or Kind.Chop or Kind.Mine => Aptitude(HumanWork.Materials, stage),
             Kind.BuildStructure or Kind.BuildPasture => Aptitude(HumanWork.Construction, stage),
-            Kind.CraftAxe => (Effective(Gene.Intelligence, stage) + Effective(Gene.Agility, stage)) / 2.0,
+            Kind.Forge => Aptitude(HumanWork.Blacksmith, stage),
+            Kind.CraftGear or Kind.CraftAxe => (Effective(Gene.Intelligence, stage) + Effective(Gene.Agility, stage)) / 2.0,
             Kind.FetchProvisions or Kind.StockPantry or Kind.StockpileDeposit or Kind.StockpileWithdraw
                 or Kind.HomeDeposit or Kind.HomeWithdraw => Aptitude(HumanWork.Provisioning, stage),
             Kind.TreatWounds => Aptitude(HumanWork.Medicine, stage),

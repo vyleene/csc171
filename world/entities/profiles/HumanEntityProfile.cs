@@ -8,7 +8,7 @@ namespace Kinfield.Entities;
 internal enum HumanClip : byte
 {
     Idle, Move, Flee, Rest, Gather, Eat, Receive, GatherStone, CraftAxe, Chop, Give, Hunt, Stockpile, Carry, Build, Water, Weed, Fight,
-    Basket, Treat, Milk,
+    Basket, Treat, Milk, Spear, Sword, Bow, StonePick, CopperPick, IronPick, DiamondPick, Forge,
 }
 
 // Humans share the entity rendering pipeline but use their own needs and life history.
@@ -24,7 +24,7 @@ internal static class HumanEntityProfile
         or RegionType.Savanna or RegionType.Tundra;
 
     internal static bool IsThreat(AnimalSpecies species) =>
-        species is AnimalSpecies.BlackBear or AnimalSpecies.BrownBear or AnimalSpecies.PolarBear or AnimalSpecies.Lion;
+        species is AnimalSpecies.BlackBear or AnimalSpecies.BrownBear or AnimalSpecies.PolarBear or AnimalSpecies.Lion or AnimalSpecies.Wolf;
 
     internal static int ArtId(HumanStage stage, bool female) => 2 * (int)stage + (female ? 1 : 0);
 
@@ -72,6 +72,14 @@ internal static class HumanEntityProfile
             Add(HumanClip.Carry, "carry", "carry_walk", 10);
             Add(HumanClip.Build, "build", "build_work", 12);
             Add(HumanClip.Water, "water", "water", 10, false);
+            Add(HumanClip.Forge, "forge", "forge", 12, false);
+            Add(HumanClip.Spear, "spear", "spear", 16, false);
+            Add(HumanClip.Sword, "sword", "sword", 16, false);
+            Add(HumanClip.Bow, "bow", "bow", 16, false);
+            Add(HumanClip.StonePick, "stone_pick", "stone_pick", 12, false);
+            Add(HumanClip.CopperPick, "copper_pick", "copper_pick", 12, false);
+            Add(HumanClip.IronPick, "iron_pick", "iron_pick", 12, false);
+            Add(HumanClip.DiamondPick, "diamond_pick", "diamond_pick", 12, false);
             Add(HumanClip.Fight, "fight", "fight", 16, false);
             Add(HumanClip.Weed, "weed", "weed", 10, false);
             Add(HumanClip.Basket, "basket", "basket", 10, false);

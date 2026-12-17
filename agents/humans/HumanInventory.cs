@@ -30,6 +30,11 @@ internal sealed class HumanInventory(int foodCapacity = HumanInventory.BaseFood,
     internal int Food { get; private set; }
     internal int Wood { get; set; }
     internal int Stone { get; set; }
+    [Historical(24)] internal Weapon Weapon;
+    [Historical(24)] internal Pickaxe Pick;
+    [Historical(24)] internal string Cargo;
+    [Historical(24)] internal ForgeStock Forge;
+
     internal bool HasAxe { get; private set; }
     internal bool HasFoodSpace => CanStoreFood(1);
     internal bool CanStoreFood(int units) => units > 0 && units <= FoodCapacity - Food;
@@ -47,6 +52,7 @@ internal sealed class HumanInventory(int foodCapacity = HumanInventory.BaseFood,
 
     internal void CombineStorage(HumanInventory other, int reclaimedWood, int reclaimedStone)
     {
+        if (other.Forge != null) (Forge ??= new()).Merge(other.Forge);
         Food += other.Food;
         Wood += other.Wood + reclaimedWood;
         Stone += other.Stone + reclaimedStone;

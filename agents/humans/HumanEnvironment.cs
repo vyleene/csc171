@@ -89,10 +89,12 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     // tile mask keeps observations and harvests consistent without RNG draws.
     internal bool Edible(Vector2I tile) => ((tile.X ^ tile.Y) & 1) == 0 || PressureAt(tile) != Pressure.Savanna;
     internal Func<HumanResource, Vector2I, bool> HasResource { get; set; } = (_, _) => false;
+    internal Func<Vector2I, string> OreAt { get; set; }
+    internal Func<Vector2I, string> TakeOre { get; set; }
     internal Func<HumanAgent, bool> CanGatherMaterials { get; set; } = _ => true;
     internal HumanFood Food { get; } = HumanFood.Current;
 
-    internal bool NearVillage(Vector2I tile) => _groups.NearVillage(tile);
+    internal bool NearVillage(Vector2I tile, bool coreOnly = false) => _groups.NearVillage(tile, coreOnly);
     // A successful take returns a nonempty marker for one resource site.
     internal Func<HumanResource, Vector2I, string> TakeResource { get; set; } = (_, _) => null;
     internal Func<Vector2, IEnumerable<HumanSighting>> Threats { get; set; } = _ => [];

@@ -27,6 +27,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
             int damage = hunter.Species switch
             {
                 AnimalSpecies.RedFox or AnimalSpecies.SnowFox => 22,
+                AnimalSpecies.Wolf => 24,
                 AnimalSpecies.BlackBear => 32,
                 AnimalSpecies.BrownBear or AnimalSpecies.PolarBear => 45,
                 _ => 38,
@@ -48,6 +49,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
     private double _stageTime;
     private double _retry;
     internal PredatorHuntStage Stage { get; private set; }
+    internal Target? ActiveTarget => Stage == PredatorHuntStage.Feed ? null : _plan?.Prey;
     internal bool PursuingHuman => _plan?.Prey.Human != null && Stage != PredatorHuntStage.Feed;
     internal float? PreyX => _plan?.Prey.Position.X;
     internal void AdvanceRetry(double delta) => _retry = Math.Max(0, _retry - delta);
@@ -65,20 +67,45 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
             if (profile.Prey.Contains(prey.Species))
                 Consider(new(prey, null));
         }
-        // Risk a human encounter only when no reachable wildlife can satisfy the hunt.
-        if (best == null && humans != null && hunter.Life.HP.Fraction >= 0.4
+        // Wolves weigh exposed humans alongside game and converge on a nearby packmate's quarry.
+        bool wolf = hunter.Species == AnimalSpecies.Wolf;
+        if (wolf && hunter.Life.IsMature && hunter.Life.HP.Fraction >= 0.4)
+            foreach (var mate in animals)
+                if (mate != hunter && mate.Species == AnimalSpecies.Wolf && mate.Life.DeathCause == null
+                    && motion.Position.DistanceSquaredTo(mate.Position) <= 64 && mate.PackTarget is { } quarry
+                    && (quarry.Human == null || hunter.Hunger >= profile.HumanHungerThreshold))
+                    Consider(quarry, -5);
+
+        if ((best == null || wolf) && humans != null && hunter.Life.HP.Fraction >= 0.4
+            && (!wolf || hunter.Life.IsMature)
             && profile.HumanHungerThreshold is { } threshold && hunter.Hunger >= threshold)
         {
             humans.FindNearby(motion.Position + HumanMotion.Anchor(Vector2I.Zero), profile.SearchRadius, _nearbyHumans);
             foreach (var human in _nearbyHumans)
-                Consider(new(null, human));
+            {
+                if (!human.CanBeHunted || hunter.NearVillage(human.Motion.Tile)) continue;
+                double risk = 0;
+                if (wolf)
+                {
+                    if (human.Inventory.Weapon != Weapon.None) risk += 3;
+                    foreach (var companion in _nearbyHumans)
+                        if (companion != human && companion.CanBeHunted
+                            && companion.Motion.Position.DistanceSquaredTo(human.Motion.Position) <= 9)
+                        {
+                            risk += 4;
+                            if (hunter.Hunger < 0.85) break;
+                        }
+                    if (risk >= 4 && hunter.Hunger < 0.85) continue;
+                }
+                Consider(new(null, human), risk);
+            }
             _nearbyHumans.Clear();
         }
         if (best == null)
             _retry = profile.RetrySeconds;
         return best;
 
-        void Consider(Target prey)
+        void Consider(Target prey, double risk = 0)
         {
             if (!prey.IsAvailable)
                 return;
@@ -91,7 +118,7 @@ internal sealed class PredatorHunt(GroundAnimalNavigation navigation, GroundAnim
             var route = FindRoute(position, preyTile, penalty);
             if (route == null)
                 return;
-            double cost = route.Count;
+            double cost = route.Count + risk;
             if (penalty != 0)
             {
                 cost += OutsideCost(preyTile, penalty);

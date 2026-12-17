@@ -68,7 +68,16 @@ internal sealed class HumanMotion
             return false;
         var source = Cell(from);
         var target = Cell(to);
-        return source == target || _terrain.CanMove(source, target);
+        if (radius <= 1.5) return source == target || _terrain.CanMove(source, target);
+        // Trace in sub-tile steps so ranged attacks cannot pass through blocked terrain.
+        int steps = Mathf.CeilToInt(from.DistanceTo(to) * 4);
+        for (int i = 1; i <= steps; i++)
+        {
+            var next = Cell(from.Lerp(to, (float)i / steps));
+            if (source != next && !_terrain.CanMove(source, next)) return false;
+            source = next;
+        }
+        return true;
     }
 
     internal HumanReachability Search(bool avoidDanger = true, HumanReachability reuse = null)

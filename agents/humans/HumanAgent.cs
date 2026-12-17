@@ -13,7 +13,7 @@ internal enum HumanActionKind
     Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
     GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildStructure, ShelterRest, FollowGuardian,
     Till, Plant, Harvest, HomeDeposit, HomeWithdraw, BuildPasture, TameLivestock, FeedLivestock, HarvestLivestock, Water, Weed, Fight,
-    CollectEggs, MilkCow, FetchProvisions, StockPantry, TreatWounds, ReceiveCare, PlantTree,
+    CollectEggs, MilkCow, FetchProvisions, StockPantry, TreatWounds, ReceiveCare, PlantTree, CraftGear, Mine, DeliverOre, Forge, CollectGear,
 }
 
 // Only these fields belong to a historical profile in a world snapshot.
@@ -464,7 +464,8 @@ internal sealed partial class HumanAgent
             return true;
         return plan.Kind switch
         {
-            HumanActionKind.CraftAxe or HumanActionKind.GatherWood or HumanActionKind.GatherStone or HumanActionKind.Chop
+            HumanActionKind.CraftGear or HumanActionKind.Mine or HumanActionKind.DeliverOre
+                or HumanActionKind.Forge or HumanActionKind.CollectGear or HumanActionKind.CraftAxe or HumanActionKind.GatherWood or HumanActionKind.GatherStone or HumanActionKind.Chop
                 or HumanActionKind.StockpileDeposit or HumanActionKind.HomeDeposit =>
                 Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent,
             HumanActionKind.BuildStructure or HumanActionKind.Till or HumanActionKind.Plant or HumanActionKind.PlantTree

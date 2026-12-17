@@ -92,6 +92,8 @@ public sealed partial class WorldHumans : RefCounted
         _environment.RegionAt = tile => (RegionType)terrain.RegionTypeAt(tile);
         _environment.Walkable = animals.IsWalkable;
         // Until a group has a stockpile, leave founders free to meet and forage.
+        _environment.OreAt = vegetation.OreAt;
+        _environment.TakeOre = vegetation.TakeOre;
         _environment.CanGatherMaterials = human => human.Village != null;
         bool ForestGround(Vector2I tile) =>
             _environment.RegionAt(tile) is RegionType.Forest or RegionType.BirchWoods && animals.IsWalkable(tile);
@@ -567,20 +569,22 @@ public sealed partial class WorldHumans : RefCounted
                 HumanWork.Materials => "Resource Gatherer",
                 HumanWork.Construction => "Builder",
                 HumanWork.Provisioning => "Provisioner",
+                HumanWork.Blacksmith => "Blacksmith",
                 HumanWork.Medicine => "Medic",
                 _ => "",
             },
-            ["job_detail"] = human.Job switch
+            ["job_detail"] = human.GearDescription + (human.Job switch
             {
                 HumanWork.Foraging => "Gathers wild food and hunts to replenish village stores.",
                 HumanWork.Farming => "Plants, tends and harvests village crops.",
                 HumanWork.Livestock => "Cares for livestock and collects milk and eggs.",
-                HumanWork.Materials => "Collects wood and stone for construction and replants trees.",
+                HumanWork.Materials => "Gathers wood and stone, mines ore and replants trees.",
                 HumanWork.Construction => "Builds and upgrades homes and town halls.",
                 HumanWork.Provisioning => "Brings surplus food to empty home pantries.",
+                HumanWork.Blacksmith => "Forges pickaxes and swords from delivered ore.",
                 HumanWork.Medicine => "Treats wounded neighbors while the village needs care.",
                 _ => "",
-            },
+            }),
             ["action"] = (human.Action ?? Kind.Idle).ToString(),
             ["region"] = _environment.RegionAt(human.Motion.Tile).ToString(),
             ["mountain_trail"] = _environment.MountainTrail(human.Motion.Tile),
@@ -630,6 +634,8 @@ public sealed partial class WorldHumans : RefCounted
                 actionFrame = (human.Action == Kind.StockPantry ? 15 - frame : frame) + 1;
             if (human.CareTargetX is { } targetX)
                 facesLeft = targetX < human.Motion.Position.X;
+            if (human.MiningSite is { } rock && rock.X != human.Motion.Tile.X)
+                facesLeft = rock.X < human.Motion.Tile.X;
             if (human.ChoppingTree is { } chop)
             {
                 treeHits[chop.Cell] = chop.Frame;
@@ -681,7 +687,11 @@ public sealed partial class WorldHumans : RefCounted
             Kind.Gather or Kind.GatherWood or Kind.Till or Kind.Plant or Kind.PlantTree or Kind.Harvest or Kind.TameLivestock
                 or Kind.FeedLivestock or Kind.HarvestLivestock when human.IsWorking => HumanClip.Gather,
             Kind.Water when human.IsWorking => HumanClip.Water,
-            Kind.Fight => HumanClip.Fight,
+            Kind.Mine when human.IsWorking => human.MiningClip,
+            Kind.Forge when human.IsWorking => HumanClip.Forge,
+            Kind.CraftGear when human.IsWorking => HumanClip.CraftAxe,
+            Kind.DeliverOre or Kind.CollectGear when human.IsWorking => HumanClip.Stockpile,
+            Kind.Fight => human.ArmedClip,
             Kind.Weed when human.IsWorking => HumanClip.Weed,
             Kind.GatherStone when human.IsWorking => HumanClip.GatherStone,
             Kind.CraftAxe when human.IsWorking => HumanClip.CraftAxe,
@@ -689,7 +699,7 @@ public sealed partial class WorldHumans : RefCounted
             Kind.Eat when human.IsWorking => HumanClip.Eat,
             Kind.OfferFood => HumanClip.Give,
             Kind.ReceiveFood => HumanClip.Receive,
-            Kind.Hunt when human.IsWorking => HumanClip.Hunt,
+            Kind.Hunt when human.IsWorking => human.Inventory.Weapon == Weapon.None ? HumanClip.Hunt : human.ArmedClip,
             Kind.StockpileWithdraw when human.IsWorking && stage != HumanStage.Adult => HumanClip.Receive,
             Kind.StockpileDeposit or Kind.StockpileWithdraw when human.IsWorking => HumanClip.Stockpile,
             Kind.BuildStructure or Kind.BuildPasture when human.IsWorking => HumanClip.Build,
@@ -774,7 +784,7 @@ public sealed partial class WorldHumans : RefCounted
             var animal = member.Agent;
             if (animal.Life.DeathCause != null || animal.Pasture != null)
                 continue;
-            bool threat = HumanEntityProfile.IsThreat(animal.Species);
+            bool threat = HumanEntityProfile.IsThreat(animal.Species) && (animal.Species != AnimalSpecies.Wolf || animal.Life.IsMature);
             int food = _environment.Food.Meat(animal.Species);
             if (!threat && food == 0)
                 continue;

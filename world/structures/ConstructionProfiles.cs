@@ -10,6 +10,9 @@ internal readonly record struct ConstructionProfile(int Wood, int Stone, int Req
 
 internal static class ConstructionProfiles
 {
+    internal static readonly ConstructionProfile Tier1Blacksmith = new(Wood: 4, Stone: 12);
+    internal const int BlacksmithOre = 2;
+
     // Each entry is the total cost to build or upgrade to that tier, not the cost per stage.
     internal static IReadOnlyList<ConstructionProfile> Houses { get; } =
     [

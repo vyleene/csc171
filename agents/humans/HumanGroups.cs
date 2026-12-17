@@ -19,13 +19,14 @@ internal sealed class HumanGroups
     private readonly HumanExchange _exchange = new();
 
     internal IEnumerable<HumanVillage> Villages => _sites.Values;
-    internal bool NearVillage(Vector2I tile)
+    internal bool NearVillage(Vector2I tile, bool coreOnly = false)
     {
         // Every founding center survives mergers. Include the outer fields
         // and a sight radius beyond them so residents can work at the edge.
         foreach (var village in _inhabited)
         {
-            float radius = village.Radius + HumanEnvironment.ThreatSightRadius + 1;
+            // Wolves venture into outer fields, but the inhabited core remains a refuge.
+            float radius = coreOnly ? 4 : village.Radius + HumanEnvironment.ThreatSightRadius + 1;
             if (village.DistanceSquaredToCenter(tile) <= radius * radius)
                 return true;
         }
@@ -211,7 +212,8 @@ internal sealed class HumanGroups
                 continue;
             if (village.Beds - count < HumanFamilies.MaxBirthSize)
                 TryOpenDistrict(world, village, count);
-            if (village.PlanLoft(count))
+            bool needsSmithy = village.CanPlanSmithy;
+            if (!needsSmithy && village.PlanLoft(count))
                 continue;
             // Once residents have beds, let a reserve project create demand for
             // missing materials instead of waiting for an accidental surplus.
@@ -219,11 +221,11 @@ internal sealed class HumanGroups
             bool forFamily = village.CanExpandForFamily(count, requestMaterials)
                 && residents.Any(h => h.Female && h.Life.Stage == HumanStage.Adult)
                 && residents.Any(h => !h.Female && h.Life.Stage == HumanStage.Adult);
-            if (!forFamily && village.PlanUpgrade())
+            if (!needsSmithy && !forFamily && village.PlanUpgrade())
                 continue;
             bool needsTownHall = village.TownHall == null;
 
-            if (needsTownHall ? !village.CanPlanTownHall : !village.CanPlanShelter(count, forFamily, requestMaterials))
+            if (needsTownHall ? !village.CanPlanTownHall : !needsSmithy && !village.CanPlanShelter(count, forFamily, requestMaterials))
                 continue;
             var adult = residents.FirstOrDefault(human => human.Life.Stage == HumanStage.Adult
                 && CanJoin(human, village));
@@ -240,6 +242,7 @@ internal sealed class HumanGroups
                 continue;
             }
             bool planned = needsTownHall ? village.PlanTownHall(lot.Access)
+                : needsSmithy ? village.PlanSmithy(lot.Access)
                 : village.PlanShelter(lot.Access, count, forFamily, requestMaterials);
             if (!planned)
                 continue;

@@ -26,6 +26,7 @@ internal static class EntityProfiles
         SnowFoxProfile.Definition,
         RobinProfile.Definition,
         SongbirdProfile.Definition,
+        WolfProfile.Definition,
     ];
 
     // These species can be supplied by simulation callers but are not spawned or rendered yet.

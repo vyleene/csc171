@@ -16,7 +16,7 @@ internal sealed partial class HumanAgent
 
     internal bool IsWorking => _active?.Phase == Phase.Work;
     internal int? ServiceFrame => _active is { Phase: Phase.Work, Plan.Kind: Kind.MilkCow or Kind.CollectEggs
-        or Kind.TreatWounds or Kind.FetchProvisions or Kind.StockPantry } state
+        or Kind.Mine or Kind.Forge or Kind.CraftGear or Kind.TreatWounds or Kind.FetchProvisions or Kind.StockPantry } state
         ? Math.Clamp((int)(16 * state.PhaseTime * state.WorkRate / state.Plan.Duration), 0, 15) : null;
     internal float? CareTargetX => _active is { Phase: Phase.Work, Plan.Kind: Kind.TreatWounds } care
         ? care.Plan.Recipient.Motion?.Position.X : _medic?.Motion?.Position.X;
@@ -161,7 +161,7 @@ internal sealed partial class HumanAgent
             // Frame six is the first full extension. Finish recovery even if the animal leaves.
             if (state.Elapsed >= 6.0 / 16)
             {
-                if (!_world.RepelPredator(target.Id, Motion.Position, Attributes.StrikeDamage))
+                if (!_world.RepelPredator(target.Id, Motion.Position, WeaponDamage))
                     return Status.Failure;
                 state.Repelled = true;
                 state.AttemptFatigue = 0.12 / Stamina;
@@ -245,6 +245,8 @@ internal sealed partial class HumanAgent
                 Needs.Eat(_world.Food, 1 + 0.20 * Traits.Bias(T.LightEater, T.Gluttonous));
                 state.InventoryDelta = -1;
                 return true;
+            case Kind.CraftGear or Kind.Mine or Kind.DeliverOre or Kind.Forge or Kind.CollectGear:
+                return CompleteGear(state);
             case Kind.CraftAxe:
                 return Inventory.Craft();
             case Kind.PlantTree:
@@ -360,11 +362,11 @@ internal sealed partial class HumanAgent
         {
             if (state.PhaseTime * state.WorkRate < 8.0 / 12)
                 return null;
-            if (!Motion.CanContact(Motion.Position, prey, 1.5))
+            if (!Motion.CanContact(Motion.Position, prey, tame ? 1.5 : FightReach))
                 return Status.Failure;
             if (tame)
                 return _world.AdoptPrey(state.Plan.Prey, pasture) ? Status.Success : Status.Failure;
-            switch (_world.StrikePrey(state.Plan.Prey, Motion.Position, Attributes.StrikeDamage))
+            switch (_world.StrikePrey(state.Plan.Prey, Motion.Position, WeaponDamage))
             {
                 case HuntResult.Miss:
                     return Status.Failure;
@@ -379,7 +381,7 @@ internal sealed partial class HumanAgent
         }
         if (!Motion.AtAnchor)
             return null;
-        if (Motion.CanContact(Motion.Position, prey, 1.5))
+        if (Motion.CanContact(Motion.Position, prey, tame ? 1.5 : FightReach))
         {
             Motion.Cancel();
             double cost = state.AttemptFatigue == 0 ? 0.10 : 0.03;

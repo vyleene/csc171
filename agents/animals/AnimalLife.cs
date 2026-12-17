@@ -24,7 +24,7 @@ public sealed class AnimalLife
             AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny or AnimalSpecies.Chicken => 20,
             AnimalSpecies.RedFox or AnimalSpecies.SnowFox or AnimalSpecies.Penguin => 40,
             AnimalSpecies.Sheep or AnimalSpecies.Gazelle or AnimalSpecies.Doe => 60,
-            AnimalSpecies.Pig or AnimalSpecies.Stag => 80,
+            AnimalSpecies.Wolf or AnimalSpecies.Pig or AnimalSpecies.Stag => 80,
             AnimalSpecies.Camel or AnimalSpecies.Cow => 110,
             AnimalSpecies.Lion or AnimalSpecies.BlackBear => 140,
             AnimalSpecies.BrownBear or AnimalSpecies.PolarBear => 180,

@@ -26,7 +26,7 @@ internal static class HumanGenetics
             or Kind.Harvest or Kind.HarvestLivestock or Kind.MilkCow or Kind.CollectEggs => units,
         Kind.Eat => -1,
         Kind.BuildStructure or Kind.BuildPasture or Kind.TreatWounds or Kind.TameLivestock => 2,
-        Kind.CraftAxe or Kind.PlantTree or Kind.OfferFood or Kind.Fight => 1,
+        Kind.Mine or Kind.Forge or Kind.CraftGear or Kind.CraftAxe or Kind.PlantTree or Kind.OfferFood or Kind.Fight => 1,
         Kind.StockPantry => -0.5 * units, // delivered units have a negative inventory delta
         Kind.Till or Kind.Plant or Kind.Water or Kind.Weed or Kind.FeedLivestock => 0.5,
         _ => 0,
