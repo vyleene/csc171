@@ -78,9 +78,13 @@ public sealed partial class WorldAnimals : RefCounted
         var chunk = FloorCell((Vector2)cell / ChunkSize);
         var region = (RegionType)_terrain.RegionTypeAt(cell);
         foreach (var profile in EntityProfiles.WorldProfiles)
-            if (profile.Flight != null && profile.Prefers(region)
-                && _birdPerches.TryGetValue((profile.Species, chunk), out var perches) && !perches.Contains(cell))
-                perches.Add(cell);
+        {
+            if (profile.Flight == null || !profile.Prefers(region)) continue;
+            var key = (profile.Species, chunk);
+            if (!_birdPerches.TryGetValue(key, out var perches))
+                _birdPerches[key] = perches = [];
+            if (!perches.Contains(cell)) perches.Add(cell);
+        }
     }
 
     internal bool HasFreePerch(EntityProfile profile, Vector2I cell) =>

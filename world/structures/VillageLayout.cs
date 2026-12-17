@@ -127,14 +127,6 @@ internal sealed class VillageLayout
         }
     }
 
-    internal bool IsDecorativeTree(HumanEnvironment world, Vector2I tile)
-    {
-        foreach (var side in Sides)
-            if (IsRoad(tile + side) || world.IsVillageSite(tile + side))
-                return true;
-        return false;
-    }
-
     internal readonly record struct Lot(Vector2I Access, Vector2I RoadEnd, bool ClearTree);
 
     internal Vector2I? FindDistrict(HumanEnvironment world, HumanVillage village, Routes routes)

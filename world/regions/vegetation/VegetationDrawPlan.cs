@@ -39,7 +39,7 @@ internal sealed partial class VegetationKernel
     internal float[] BuildChunkPlan(Vector2I chunk, byte[] cells, bool fullDetail)
     {
         using var canopyRng = new Rng { Seed = TextSeed($"vegetation:{chunk.X},{chunk.Y}:{_seed}") };
-        using var oreRng = new Rng();
+        using var cellRng = new Rng();
         using var grassRng = fullDetail ? new Rng { Seed = SeedHash(new Vector3I(chunk.X, chunk.Y, _patchSeed)) } : null;
         using var detailRng = fullDetail ? new Rng() : null;
         using var coverNoise = fullDetail ? new FastNoiseLite
@@ -64,25 +64,33 @@ internal sealed partial class VegetationKernel
                 byte flags = _placements[index];
                 if (flags == Ore)
                 {
-                    oreRng.Seed = SeedHash(new Vector2I(index, _patchSeed));
-                    int frame = (int)_ores[index] * 4 + oreRng.RandiRange(0, 3);
+                    cellRng.Seed = SeedHash(new Vector2I(index, _patchSeed));
+                    int frame = (int)_ores[index] * 4 + cellRng.RandiRange(0, 3);
                     AddProp(plan, local, PropKind.Ore, SharedPalette, Palette(PropKind.Ore, SharedPalette),
-                        oreRng, choice: 0, fixedFrame: frame);
+                        cellRng, choice: 0, fixedFrame: frame);
                     continue;
                 }
                 // A falling tree is already harvested in the simulation, but still needs a sprite.
                 bool sapling = _saplings.Contains(index);
                 bool hideHarvest = !sapling && _harvested.Contains(index) && !_fallStartedAt.ContainsKey(index);
+                // Planted trees use a cell seed, leaving neighboring canopies unchanged.
+                var treeRng = canopyRng;
+                if ((flags & Planted) != 0)
+                {
+                    treeRng = cellRng;
+                    treeRng.Seed = SeedHash(new Vector3I(index, _patchSeed, Planted));
+                }
                 if (!fullDetail)
                 {
-                    AddLargeProps(plan, local, regionType, flags, canopyRng, hideHarvest, sapling);
+                    AddLargeProps(plan, local, regionType, flags, treeRng, hideHarvest, sapling, index);
                     continue;
                 }
 
                 var cell = new Vector2I(area.Position.X + x, y);
                 int forage = _forage[index];
                 if (forage == 0 && (flags & (Stone | Wood)) == 0)
-                    AddGroundCover(plan, local, cell, regionType, flags, coverNoise, grassRng, detailRng);
+                    AddGroundCover(plan, local, cell, regionType, (flags & Planted) != 0 ? (byte)0 : flags,
+                        coverNoise, grassRng, detailRng);
 
                 if (forage != 0)
                 {
@@ -97,14 +105,15 @@ internal sealed partial class VegetationKernel
                 }
                 else if (flags != 0)
                 {
-                    AddLargeProps(plan, local, regionType, flags, canopyRng, hideHarvest, sapling);
+                    AddLargeProps(plan, local, regionType, flags, treeRng, hideHarvest, sapling, index);
                 }
             }
         }
         return plan.ToArray();
     }
 
-    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng, bool hideHarvest, bool sapling)
+    private void AddLargeProps(List<float> plan, int local, int regionType, byte flags, Rng rng,
+        bool hideHarvest, bool sapling, int index)
     {
         if ((flags & Tree) != 0)
         {
@@ -112,7 +121,9 @@ internal sealed partial class VegetationKernel
             AddProp(plan, local, PropKind.Tree, regionType, Palette(PropKind.Tree, regionType), rng,
                 sizeScale: sapling ? 0.35f : 1f);
             // Keep consuming the original seeded draws so neighboring plants don't change.
-            if (hideHarvest)
+            if (hideHarvest && _stumps.ContainsKey(index))
+                plan[start + 4] = -1; // Stump frame; retain the original tree's jitter.
+            else if (hideHarvest)
                 plan.RemoveRange(start, plan.Count - start);
         }
         if ((flags & Brush) != 0)

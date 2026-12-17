@@ -248,10 +248,13 @@ internal sealed partial class HumanAgent
             case Kind.CraftAxe:
                 return Inventory.Craft();
             case Kind.PlantTree:
-                return Life.Stage == HumanStage.Adult && _world.PlantTree(plan.Site.Value, this);
+                if (Life.Stage != HumanStage.Adult || Village is not { } village || village != plan.Group
+                    || _world.Time < village.NextTreePlanting || !village.NearForestEdge(plan.Site.Value)
+                    || !_world.PlantTree(plan.Site.Value, this)) return false;
+                village.NextTreePlanting = _world.Time + HumanVillage.PlantingInterval;
+                return true;
             case Kind.Chop:
                 if (!Inventory.HasAxe || !Inventory.HasWoodSpace(HumanInventory.ChopYield)
-                    || !CanChop(plan.Site.Value)
                     || string.IsNullOrEmpty(_world.TakeResource(HumanResource.Tree, plan.Site.Value)))
                     return false;
                 state.InventoryDelta = WoodYield(plan.Site.Value);

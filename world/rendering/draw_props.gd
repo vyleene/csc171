@@ -121,6 +121,21 @@ class FoliageChunk extends Node2D:
 		draw_bounds = bounds if _items.is_empty() else draw_bounds.merge(bounds)
 		_items.append(item)
 
+	func add_stump(anchor: Vector2, tile_size: float) -> void:
+		var item := RenderingServer.canvas_item_create()
+		RenderingServer.canvas_item_set_parent(item, get_canvas_item())
+		var pose := Transform2D(0.0, Vector2.ONE * (tile_size / 16.0), 0.0, anchor)
+		RenderingServer.canvas_item_set_transform(item, pose)
+		RenderingServer.canvas_item_set_draw_index(item, _items.size())
+		RenderingServer.canvas_item_add_rect(item, Rect2(-5, -2, 10, 2), Color("503526"))
+		RenderingServer.canvas_item_add_rect(item, Rect2(-4, -6, 8, 5), Color("71442b"))
+		RenderingServer.canvas_item_add_rect(item, Rect2(-3, -4, 2, 3), Color("a06637"))
+		RenderingServer.canvas_item_add_rect(item, Rect2(-3, -6, 6, 2), Color("e3b76e"))
+		RenderingServer.canvas_item_add_rect(item, Rect2(-1, -6, 2, 1), Color("b97b42"))
+		var bounds := pose * Rect2(-5, -6, 10, 6)
+		draw_bounds = bounds if _items.is_empty() else draw_bounds.merge(bounds)
+		_items.append(item)
+
 	func sync_tree_animations(effects: Dictionary) -> void:
 		for cell in _tree_effects:
 			if not effects.has(cell) and _trees.has(cell):
@@ -175,12 +190,15 @@ func build_chunk(plan: PackedFloat32Array, tile_size: float, animate: bool, sway
 		var palette := int(plan[index + Field.PALETTE])
 		var prop := _catalog.get_prop(kind, palette, int(plan[index + Field.PROP]))
 		var frame := int(plan[index + Field.FRAME])
+		var jitter := Vector2(plan[index + Field.JITTER_X], plan[index + Field.JITTER_Y])
+		var position := (Vector2(cell) + ANCHORS[kind] + jitter) * tile_size
+		if kind == PropCatalog.Kind.TREE and frame == -1:
+			foliage.add_stump(position, tile_size)
+			continue
 		var size := prop.textures[frame].get_size()
 		var scale_reference := prop.reference_extent if prop.reference_extent > 0.0 else size.y
 		var size_multiplier := TREE_SIZE_MULTIPLIER if kind == PropCatalog.Kind.TREE else DETAIL_SIZE_MULTIPLIER
 		var scale := plan[index + Field.HEIGHT] * tile_size * size_multiplier / scale_reference
-		var jitter := Vector2(plan[index + Field.JITTER_X], plan[index + Field.JITTER_Y])
-		var position := (Vector2(cell) + ANCHORS[kind] + jitter) * tile_size
 		var rect := Rect2(Vector2(-size.x * 0.5, -size.y), size)
 		var tint := Color(1.0, 1.0, 1.0, GRASS_OPACITY) if kind == PropCatalog.Kind.GRASS else Color.WHITE
 		foliage.add_plant(Transform2D(0.0, Vector2.ONE * scale, 0.0, position),

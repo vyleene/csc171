@@ -93,8 +93,11 @@ public sealed partial class WorldHumans : RefCounted
         _environment.Walkable = animals.IsWalkable;
         // Until a group has a stockpile, leave founders free to meet and forage.
         _environment.CanGatherMaterials = human => human.Village != null;
-        _environment.CanPlantTree = tile => vegetation.IsStump(tile) && RegrowthSiteOpen(tile, null);
-        _environment.PlantTree = vegetation.PlantTree;
+        bool ForestGround(Vector2I tile) =>
+            _environment.RegionAt(tile) is RegionType.Forest or RegionType.BirchWoods && animals.IsWalkable(tile);
+        _environment.CanPlantTree = tile => ForestGround(tile) && vegetation.SparsePlantingSite(tile)
+            && RegrowthSiteOpen(tile, null);
+        _environment.PlantTree = (tile, planter) => ForestGround(tile) && vegetation.PlantTree(tile, planter);
         _environment.HasResource = (kind, tile) => kind switch
         {
             HumanResource.Food => animals.Ground.HasForage(tile) && _environment.Edible(tile),
@@ -143,7 +146,10 @@ public sealed partial class WorldHumans : RefCounted
 
         string HarvestTree(Vector2I tile)
         {
-            if (animals.Flying.IsOccupied(tile) || vegetation.TakeMaterial(HumanResource.Tree, tile) is not { } wood)
+            // Construction lots are reserved before the clearing request is issued.
+            bool clearing = _environment.IsVillageSite(tile) || _environment.Layout.IsRoad(tile)
+                || _environment.IsAgriculturalSite(tile);
+            if (animals.Flying.IsOccupied(tile) || vegetation.TakeMaterial(HumanResource.Tree, tile, clearing) is not { } wood)
                 return null;
             animals.RemovePerch(tile);
             return wood;

@@ -410,16 +410,9 @@ internal sealed partial class HumanAgent
         bool supply = Job == null || !Village.Specialization || Village.WorkOpen(HumanWork.Materials);
         bool needWood = supply && (shared == null || (shared.HasWoodSpace(1) && (shortage.X > 0 || shared.Wood < 2)));
         bool canGatherMaterials = canWork && _world.CanGatherMaterials(this);
-        // Replant from a neighboring stand, including immediately after a cut.
-        // Cleared construction sites remain reserved for their intended use.
-        if (canGatherMaterials && Inventory.HasAxe)
-            foreach (var side in Cardinal)
-            {
-                var stump = Motion.Tile + side;
-                if (!_world.CanPlantTree(stump)) continue;
-                options.Add(new(Kind.PlantTree, Motion.Tile, 0.88, 1.6) { Site = stump, Group = Village });
-                break;
-            }
+        if (canWork && Village is { } village && _world.Time >= village.NextTreePlanting
+            && _world.Time >= village.NextTreeSearch)
+            AddTreePlanting(options, search, village);
         bool seekTree = canGatherMaterials && needWood
             && Inventory.HasAxe && Inventory.HasWoodSpace(HumanInventory.ChopYield);
         double foodFloor = Village is { Beds: > 0 } && shared.Food < HumanVillage.FoodReserve ? 0.44 : 0.18;
@@ -445,7 +438,7 @@ internal sealed partial class HumanAgent
                 foreach (var offset in Cardinal)
                 {
                     var tree = stand + offset;
-                    if (!ResourceOpen(tree) || !_world.HasResource(HumanResource.Tree, tree) || !CanChop(tree))
+                    if (!ResourceOpen(tree) || !_world.HasResource(HumanResource.Tree, tree))
                         continue;
                     options.Add(new(Kind.Chop, stand, 0.42, 16.0 / 12) { Site = tree });
                     return;
@@ -533,8 +526,29 @@ internal sealed partial class HumanAgent
         }
     }
 
-    private bool CanChop(Vector2I tree) => Village?.Clearing.ContainsKey(tree) == true
-        || !_world.Layout.IsDecorativeTree(_world, tree);
+    private void AddTreePlanting(List<Plan> options, HumanReachability search, HumanVillage village)
+    {
+        double aptitude = Attributes.Aptitude(HumanWork.Farming)
+            + 10 * Traits.Bias(T.Diligent, T.Lazy) + 10 * Traits.Bias(T.Strategic, T.Impulsive);
+        if (aptitude < 45) return;
+
+        // Only qualified residents spend the village's shared search budget.
+        village.NextTreeSearch = _world.Time + 2;
+        foreach (var resident in village.Residents)
+            if (resident.Action == Kind.PlantTree) return;
+        foreach (var stand in search.Within(20))
+        {
+            if (Memory.IsBlocked(stand) || _world.HasTraffic(stand, this)) continue;
+            foreach (var side in Cardinal)
+            {
+                var site = stand + side;
+                if (!village.NearForestEdge(site) || !_world.CanPlantTree(site) || !SafeDestination(site))
+                    continue;
+                options.Add(new(Kind.PlantTree, stand, 0.45 + aptitude / 250, 1.6) { Site = site, Group = village });
+                return;
+            }
+        }
+    }
 
     private void AddHunt(List<Plan> options, HumanReachability search, bool volunteerFood)
     {

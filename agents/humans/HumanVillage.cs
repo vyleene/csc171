@@ -158,6 +158,15 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal Vector2I Stockpile => TownHall is { Complete: true } hall ? hall.Access : FoundingSite;
     internal List<Vector2I> Depots { get; } = [];
     internal int Radius { get; private set; } = VillageLayout.Radius;
+    internal const double PlantingInterval = 3 * HumanLife.SecondsPerYear;
+    [Historical(23)] internal double NextTreePlanting;
+    [Historical(23)] internal double NextTreeSearch;
+
+    internal bool NearForestEdge(Vector2I tile)
+    {
+        int distance = DistanceSquaredToCenter(tile);
+        return distance > Radius * Radius && distance <= (Radius + 6) * (Radius + 6);
+    }
     internal double NextDistrictSearch { get; set; }
 
     // Keep developed land in bounds through deaths, departures and mergers.
@@ -389,6 +398,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
         // Retire the second hall, but keep local access to the combined inventory.
         _centers.AddRange(other._centers);
         Radius = Math.Max(Radius, other.Radius);
+        NextTreePlanting = Math.Max(NextTreePlanting, other.NextTreePlanting);
         Depots.Add(other.Stockpile);
         Depots.AddRange(other.Depots);
         var refund = Vector2I.Zero;

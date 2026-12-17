@@ -20,7 +20,11 @@ internal sealed partial class VegetationKernel
     private readonly Dictionary<int, double> _fallStartedAt = [];
     private double _treeTime;
     private const double FallenWoodDelay = 8 * HumanLife.SecondsPerYear;
-    private const double Maturation = 4 * HumanLife.SecondsPerYear;
+    private const double Maturation = 50 * HumanLife.SecondsPerYear;
+    private const double SproutDelay = HumanLife.SecondsPerYear;
+    private const byte Planted = 32;
+    // A passing animal can delay sprouting without restarting the 50-year clock.
+    [Historical(23)] private Dictionary<int, double> _stumps = [];
     private readonly HashSet<int> _saplings = [];
     private readonly PriorityQueue<int, (double Time, int Index)> _growth = new();
     private Func<Vector2I, HumanAgent, bool> _siteAvailable;
@@ -33,8 +37,8 @@ internal sealed partial class VegetationKernel
     {
         int index = _grid.Index(cell);
         byte props = _placements[index];
-        if (_harvested.Contains(index) && !_saplings.Contains(index))
-            props &= unchecked((byte)~(Tree | Wood));
+        if (_harvested.Contains(index) && !_saplings.Contains(index) && !_stumps.ContainsKey(index))
+            props &= unchecked((byte)~(Tree | Wood | Planted));
         return props == 0 && (allowForage || _forage[index] == 0);
     }
 
@@ -52,7 +56,7 @@ internal sealed partial class VegetationKernel
         };
     }
 
-    internal string TakeMaterial(HumanResource resource, Vector2I cell)
+    internal string TakeMaterial(HumanResource resource, Vector2I cell, bool clearing = false)
     {
         if (!HasMaterial(resource, cell))
             return null;
@@ -66,6 +70,12 @@ internal sealed partial class VegetationKernel
         if (resource == HumanResource.Tree)
         {
             _fallStartedAt[index] = _treeTime;
+            // One reproducible coin flip per cut, including repeat cuts of the same tree.
+            if (!clearing && (SeedHash(new Vector3I(_patchSeed, index, _treeTime.GetHashCode())) & 1) == 0)
+            {
+                _stumps[index] = _treeTime + Maturation;
+                Schedule(index, SproutDelay);
+            }
             TravelChanged?.Invoke(cell);
         }
         _changedChunks.Add(FloorCell((Vector2)cell / ChunkSize));
@@ -88,6 +98,20 @@ internal sealed partial class VegetationKernel
             var tile = _grid.CellAt(index);
             if ((_placements[index] & Tree) != 0)
             {
+                if (_stumps.TryGetValue(index, out double matureAt))
+                {
+                    if (!_siteAvailable(tile, null))
+                    {
+                        Schedule(index, HumanLife.SecondsPerYear);
+                        continue;
+                    }
+                    _stumps.Remove(index);
+                    _saplings.Add(index);
+                    TravelChanged?.Invoke(tile);
+                    _growth.Enqueue(index, (matureAt, index));
+                    _changedChunks.Add(FloorCell((Vector2)tile / ChunkSize));
+                    continue;
+                }
                 if (!_saplings.Remove(index)) continue;
                 _harvested.Remove(index);
                 _restorePerch(tile);
@@ -109,7 +133,7 @@ internal sealed partial class VegetationKernel
     internal void EnableRegrowth(Func<Vector2I, HumanAgent, bool> siteAvailable, Action<Vector2I> restorePerch)
     {
         BindRegrowth(siteAvailable, restorePerch);
-        // Only loose wood replenishes without planting.
+        // Pre-simulation wood pickups have no timer yet.
         foreach (int index in _harvested)
             if ((_placements[index] & Wood) != 0)
                 Schedule(index, FallenWoodDelay);
@@ -121,23 +145,54 @@ internal sealed partial class VegetationKernel
         _restorePerch = restorePerch;
     }
 
+    internal void UpgradeSaplingTimers()
+    {
+        _stumps = [];
+        // Preserve elapsed growth for trees planted under the old four-year rule.
+        var pending = new List<(int Index, double Time)>();
+        while (_growth.TryDequeue(out int index, out var due))
+            pending.Add((index, due.Time));
+        foreach (var (index, time) in pending)
+        {
+            double extra = _saplings.Contains(index) ? Maturation - 4 * HumanLife.SecondsPerYear : 0;
+            _growth.Enqueue(index, (time + extra, index));
+        }
+    }
+
     private void Schedule(int index, double delay)
     {
         _growth.Enqueue(index, (_treeTime + delay, index));
     }
 
-    internal bool IsStump(Vector2I tile)
+    internal bool SparsePlantingSite(Vector2I tile)
     {
         if (!_grid.Bounds.HasPoint(tile)) return false;
         int index = _grid.Index(tile);
-        return (_placements[index] & Tree) != 0 && _harvested.Contains(index) && !_saplings.Contains(index);
+        if (_placements[index] != 0 || _forage[index] != 0 || _grazingRegrowth[index] != 0)
+            return false;
+
+        // Count future canopy too. Leave a full tile between trunks.
+        int trees = 0;
+        for (int y = -2; y <= 2; y++)
+            for (int x = -2; x <= 2; x++)
+            {
+                var neighbor = tile + new Vector2I(x, y);
+                if (!_grid.Bounds.HasPoint(neighbor)) continue;
+                int other = _grid.Index(neighbor);
+                if (!HasTreeAtIndex(other) && !_saplings.Contains(other) && !_stumps.ContainsKey(other))
+                    continue;
+                if ((Math.Abs(x) <= 1 && Math.Abs(y) <= 1) || ++trees >= 4)
+                    return false;
+            }
+        return true;
     }
 
     internal bool PlantTree(Vector2I tile, HumanAgent planter)
     {
-        if (!IsStump(tile) || _siteAvailable == null || !_siteAvailable(tile, planter)) return false;
+        if (!SparsePlantingSite(tile) || _siteAvailable == null || !_siteAvailable(tile, planter)) return false;
         int index = _grid.Index(tile);
-        _fallStartedAt.Remove(index);
+        _placements[index] = Tree | Planted;
+        _harvested.Add(index);
         _saplings.Add(index);
         TravelChanged?.Invoke(tile);
         Schedule(index, Maturation);

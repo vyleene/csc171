@@ -73,6 +73,10 @@ Hunters and gatherers share a post. Hunting speed uses the mean of Perception, A
 
 Farmers choose between tasks based on needs, village demand and available plots. Watering affects one plot. Harvesting leaves tilled soil, even after weeding. A farmer may choose to replant immediately, but planting remains a separate timed action that competes with delivering the harvest.
 
+Trees cleared for construction disappear permanently. Other cuts have a 50% chance to leave a stump. A stump sprouts on its own after one year if the tile is free, and the tree matures 50 years after cutting. Roads and buildings do not give neighboring trees decorative protection.
+
+Every three years a village can plant one tree on sparse forest or birch woodland within six tiles beyond its boundary. Adults use farming aptitude, modified by diligence and strategic thinking, to decide whether to plant. They need no axe. New saplings take 50 years to mature. If nobody can plant, the opportunity stays open until a successful planting starts the next three-year interval.
+
 ### Fitness and reproduction
 
 The [fitness score](agents/humans/HumanGenetics.cs) weights age (40%, capped at 90 years), lifetime net efficiency (40%), and current condition (20%, geometric mean of health, fullness and energy). Survival to date is used because parents are still alive at selection.
