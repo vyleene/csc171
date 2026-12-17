@@ -9,6 +9,11 @@ func _initialize() -> void:
 	var catalog := preload("res://world/regions/region_catalog.gd").new()
 	world.ConfigureRegions(catalog.profiles, catalog.props.configuration())
 	world.Generate(seed_text, Vector2i(256, 256), 22)
-	print("Seed ", seed_text, " | cumulative successful / resolved actions")
-	preload("res://tests/FieldTrial.cs").new().Run(world, years)
+	var trial := preload("res://tests/FieldTrial.cs").new()
+	if args.has("--health"):
+		print("Seed ", seed_text, " | 256x256 | 22 founders | 60 Hz | health sampled every 0.5s")
+		trial.RunHealth(world, years)
+	else:
+		print("Seed ", seed_text, " | cumulative successful / resolved actions")
+		trial.Run(world, years)
 	quit(0 if world.GetHumans().WorldYear() == years else 1)

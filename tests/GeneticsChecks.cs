@@ -403,6 +403,23 @@ public sealed partial class GeneticsChecks : RefCounted
     private static void CheckClimate()
     {
         const int seed = 123;
+        int snaps = 0;
+        for (int year = 0; year < 1000; year++)
+        {
+            int quarter = year * 4 + 3;
+            var winter = Climate.For(RegionType.Tundra, seed, quarter);
+            if (!winter.ColdSnap)
+            {
+                Require(winter == NormalWinter, "Ordinary tundra winters unchanged");
+                continue;
+            }
+            snaps++;
+            Require(winter.Celsius == -34 && winter == Climate.For(RegionType.Tundra, seed, quarter),
+                "Repeatable severe winter");
+            Require(!Climate.For(RegionType.Tundra, seed, quarter + 1).ColdSnap
+                && !Climate.For(RegionType.Forest, seed, quarter).ColdSnap, "Cold snaps limited to tundra winters");
+        }
+        Require(snaps is > 5 and < 40, "Rare tundra cold snaps");
         for (int q = 0; q < 8; q++)
         {
             double boundary = q * HumanLife.SecondsPerYear / 4;

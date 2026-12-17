@@ -11,7 +11,7 @@ namespace Kinfield.Chunks;
 
 public sealed partial class WorldChunks
 {
-    private const int SaveVersion = 26;
+    private const int SaveVersion = 29;
     private const int HashSize = SHA256.HashSizeInBytes;
     private sealed record Snapshot(TerrainKernel Terrain, VegetationKernel Vegetation,
         WorldAnimals Animals, WorldHumans Humans, PopulationLedger Ledger, bool Started);

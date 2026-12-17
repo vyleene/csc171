@@ -127,6 +127,17 @@ internal sealed partial class HumanAgent
 
     private double Effective(Gene gene) => Attributes.Effective(gene, Life.Stage);
     private Pressure LocalPressure => _world.PressureAt(Motion.Tile);
+    internal double ThermalRate
+    {
+        get
+        {
+            if (IsIndoors || LocalPressure == Pressure.None) return 0;
+            double rate = _world.ClimateAt(Motion.Tile).ThermalRate;
+            if (rate == 0) return 0;
+            if (rate < 0) return Traits.Has(T.ColdAdapted) ? rate * 0.65 : rate;
+            return Traits.Has(T.HeatAdapted) ? rate * 0.8 : rate;
+        }
+    }
     private bool InForest => LocalPressure == Pressure.Forest;
     internal int WoodYield(Vector2I site) => _world.PressureAt(site) == Pressure.Beach
         ? HumanInventory.ChopYield - 1 : HumanInventory.ChopYield;
@@ -246,6 +257,26 @@ internal sealed partial class HumanAgent
         : _medic != null ? HumanActionKind.ReceiveCare : _active?.Plan.Kind;
     internal Vector2I? Destination => _active?.Target;
 
+    internal double Resistance => Math.Clamp(0.15 + 0.006 * Attributes.Effective(Gene.Vitality, Life.Stage)
+        - (Needs.Starving ? 0.25 : 0) - (Needs.Exhausted ? 0.15 : 0), 0, 1);
+
+    internal void CheckExposure(Random random)
+    {
+        double risk = 1 - Resistance;
+        if (Needs.HP.RecoveryDelay > 0 && random.NextDouble() < 0.08 * risk)
+            Needs.Illness.InfectWound();
+        if (Needs.Illness.Contagious)
+        {
+            _world.FindNearby(Motion.Position, 2, _neighbors);
+            foreach (var other in _neighbors)
+                if (other != this && !other.IsIndoors && other.Death == HumanDeath.None
+                    && random.NextDouble() < 0.24 * (1 - other.Resistance))
+                    other.Needs.Illness.Expose(Needs.Illness.Active);
+        }
+        else if (Needs.Illness.Active == Disease.None && random.NextDouble() < 0.008 * risk)
+            Needs.Illness.Expose(random.NextDouble() < 0.7 ? Disease.Cold : Disease.Fever);
+    }
+
     internal void Advance(double delta)
     {
         if (Death != HumanDeath.None || delta <= 0)
@@ -253,6 +284,11 @@ internal sealed partial class HumanAgent
         Memory.Now += delta;
         var stage = Life.Stage;
         Life.Advance(delta);
+        if (Needs.Illness.AdvanceCancer(delta))
+        {
+            Die(HumanDeath.Cancer);
+            return;
+        }
         if (Life.Age >= MaximumAge)
         {
             Die(HumanDeath.OldAge);
@@ -270,19 +306,39 @@ internal sealed partial class HumanAgent
             }
         }
 
+        bool seekingRelief = Needs.SeekRelief;
+        var thermalDeath = Needs.AdvanceTemperature(delta, ThermalRate, IsIndoors);
+        if (thermalDeath != HumanDeath.None)
+        {
+            Die(thermalDeath);
+            return;
+        }
         if (!IsIndoors)
             Observe();
+        if (!seekingRelief && Needs.SeekRelief && !HasThreat && Needs.Hunger < Urgent
+            && _active is { Plan.Kind: not (HumanActionKind.ShelterRest or HumanActionKind.Eat
+                or HumanActionKind.Flee or HumanActionKind.Fight or HumanActionKind.Assist) })
+            Finish(HumanActionStatus.Cancelled);
 
         ChooseAndAct(delta);
 
-        double distance = RestOnJourney(delta) ? 0 : Motion.Advance(delta * Needs.HP.Mobility);
+        double distance = RestOnJourney(delta) ? 0 : Motion.Advance(delta * Needs.Mobility);
         if (_active != null)
             _active.Distance += distance;
         Needs.Advance(delta, distance, distance > 0 ? TravelStamina : 1, Life.Stage, _world.Food,
             HungerFactor, NaturalHealingRate);
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
-        else if (!IsIndoors)
+        else
+        {
+            bool infection = Needs.Illness.WoundInfection > 0;
+            double damage = Needs.Illness.Advance(delta, !Motion.IsMoving &&
+                Action is HumanActionKind.Rest or HumanActionKind.ShelterRest or HumanActionKind.ReceiveCare);
+            if (damage > 0) Needs.HP.Damage(damage, combat: false);
+            if (Needs.Health == 0)
+                Die(infection ? HumanDeath.Infection : HumanDeath.Disease);
+        }
+        if (Death == HumanDeath.None && !IsIndoors)
             ScanSocial();
     }
 
@@ -292,7 +348,8 @@ internal sealed partial class HumanAgent
         {
             if (HasThreat || Action is HumanActionKind.Fight or HumanActionKind.Flee or HumanActionKind.Assist
                 or HumanActionKind.Hunt || Needs.Hunger >= GatherAt) return 0;
-            double rate = Attributes.HealingRate(Life.Stage) * (1 + 0.35 * Traits.Bias(T.FastHealer, T.SlowHealer));
+            double rate = Attributes.HealingRate(Life.Stage) * Needs.Illness.Capacity
+                * (1 + 0.35 * Traits.Bias(T.FastHealer, T.SlowHealer));
             if (IsIndoors && Action == HumanActionKind.ShelterRest) return rate * 3;
             if (Action == HumanActionKind.Rest) return rate * 2;
             return Motion.IsMoving ? rate * 0.5 : rate;
@@ -487,6 +544,9 @@ internal sealed partial class HumanAgent
     private bool ShouldInterrupt(ActionState action)
     {
         var plan = action.Plan;
+        if (plan.Kind == HumanActionKind.Roam && Needs.SeekRelief && Needs.Hunger < Urgent
+            && _world.ClimateAt(plan.Target).ThermalRate == 0 && !Memory.Alerted)
+            return false;
         if (plan.Kind == HumanActionKind.Accompany && (Needs.Fatigue >= Urgent || Needs.Hunger >= 0.65))
             return true;
         if (Memory.Alerted && !IsIndoors && plan.Kind is not (HumanActionKind.Fight or HumanActionKind.Flee

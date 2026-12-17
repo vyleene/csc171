@@ -190,6 +190,7 @@ func _update_vitals(data: Dictionary) -> void:
 	var age := "%s / %d yr" % [data.stage, data.age]
 	var deceased: bool = data.get("dead", false)
 	_vitals.visible = not deceased
+	%HealthStatus.visible = not deceased
 	%Follow.visible = not deceased
 	_info.get_node("Age").text = age
 	if deceased:
@@ -212,23 +213,71 @@ func _update_vitals(data: Dictionary) -> void:
 	_vitals.get_node("HP/Value").text = "%d/%d" % [shown, _maximum]
 	hp_bar.value = 100.0 * health
 	hp_bar.self_modulate = Color("e26548") if health <= 0.25 else (Color("edb653") if health <= 0.5 else Color("9ac963"))
-	var details := "%s · %.1f/%d HP" % [data.condition, data.hp, _maximum]
+	var details := "%s · %.1f/%d HP" % ["Full HP" if health >= 1.0 else data.condition, data.hp, _maximum]
+	if data.illness_damage > 0:
+		details += "\nIllness damage: %.2f HP/s" % data.illness_damage
 	if health < 1.0:
 		if data.recovery_delay > 0:
 			details += "\nRecovery delay: %ds" % ceili(data.recovery_delay)
 		elif data.healing_rate > 0:
-			details += "\nRecovering %.2f HP/s" % data.healing_rate
+			details += "\nNatural healing: %.2f HP/s" % data.healing_rate
 		else:
 			details += "\nEat and get away from danger to recover."
-		if data.mobility < 1.0:
-			details += "\nMovement speed: %.0f%%" % (100 * data.mobility)
-	hp_bar.tooltip_text = details
+	if data.mobility < 1.0:
+		details += "\nMovement speed: %.0f%%" % (100 * data.mobility)
+	hp_bar.tooltip_text = details + "\n" + _health_status(data)
 	_vitals.get_node("Food/Bar").value = 100.0 * data.satiety
 	_vitals.get_node("Food/Value").text = "%d%%" % roundi(data.satiety * 100)
 	_vitals.get_node("Food/Bar").tooltip_text = "Fullness %d%%" % roundi(data.satiety * 100)
 	_vitals.get_node("Energy/Bar").value = 100.0 * data.energy
 	_vitals.get_node("Energy/Value").text = "%d%%" % roundi(data.energy * 100)
 	_vitals.get_node("Energy/Bar").tooltip_text = "Energy %d%%" % roundi(data.energy * 100)
+
+
+func _health_status(data: Dictionary) -> String:
+	var conditions: PackedStringArray = []
+	var immunity: PackedStringArray = []
+	var details := "Disease resistance: %.0f%% (Vitality, age, hunger and fatigue)" % (100 * data.resistance)
+	if data.thermal_stress > 0 or data.thermal_rate != 0:
+		var warning: String = data.thermal_condition
+		if warning.is_empty():
+			warning = "Recovering" if data.thermal_rate == 0 else ("Heat exposure" if data.thermal_rate > 0 else "Cold exposure")
+		conditions.append("%s %d%%" % [warning, mini(99, floori(data.thermal_stress * 100))])
+		if data.thermal_rate != 0:
+			details += "\nFatal in %.1fs at this temperature. Seek shelter or milder terrain." % data.thermal_seconds
+		else:
+			details += "\nRecovering from temperature exposure."
+	if data.cancer_years_left > 0:
+		conditions.append("Cancer")
+		details += "\nCancer · incurable · %.2f years remaining" % data.cancer_years_left
+		details += "\nMovement, work, attack damage and healing: %.0f%% of normal" % (100 * data.capacity)
+	if data.disease != "None":
+		if data.incubation > 0:
+			conditions.append("%s (incubating)" % data.disease)
+			details += "\nSymptoms begin in %ds" % ceili(data.incubation)
+		else:
+			conditions.append(data.disease)
+			details += "\nContagious · %ds of symptoms left at normal pace" % ceili(data.symptoms)
+	if data.infection > 0:
+		conditions.append("Infected wound")
+		details += "\nWound infection · %ds left at normal pace" % ceili(data.infection)
+	if data.starving:
+		conditions.append("Starving")
+	if data.exhausted:
+		conditions.append("Exhausted")
+	if data.cold_immunity > 0:
+		immunity.append("Cold %ds" % ceili(data.cold_immunity))
+	if data.fever_immunity > 0:
+		immunity.append("Fever %ds" % ceili(data.fever_immunity))
+	var status: String = data.condition if conditions.is_empty() else " · ".join(conditions)
+	if not immunity.is_empty():
+		status += "   /   Immune: " + ", ".join(immunity)
+	if data.symptoms > 0 or data.infection > 0:
+		details += "\nRest speeds recovery by 50%."
+	%HealthStatus.text = status
+	%HealthStatus.modulate = Color("ffbd80") if not conditions.is_empty() else Color("b9d9c1")
+	%HealthStatus.tooltip_text = status + "\n" + details
+	return %HealthStatus.tooltip_text
 
 
 static func gene_change(before: int, step: int, score: int) -> String:

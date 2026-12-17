@@ -56,6 +56,7 @@ public sealed partial class WorldChunks : RefCounted
     }
 
     public WorldAnimals GetAnimals() => _animals;
+    internal bool TundraColdSnap => _vegetation.TundraColdSnap;
     public WorldHumans GetHumans() => _humans;
     public string ClimateAt(Vector2I tile)
     {
@@ -64,7 +65,8 @@ public sealed partial class WorldChunks : RefCounted
         if (climate.ForagePercent == 0) return "";
         var region = (RegionType)_terrain.RegionTypeAt(tile);
         string name = region == RegionType.BirchWoods ? "Birch woods" : region.ToString();
-        string warning = climate.Drought ? "   ·   Drought" : climate.Famine ? "   ·   Famine" : "";
+        string warning = climate.ColdSnap ? "   ·   Cold snap" :
+            climate.Drought ? "   ·   Drought" : climate.Famine ? "   ·   Famine" : "";
         return $"{name}   ·   {climate.Season}   ·   {climate.Celsius} °C{warning}";
     }
     public string GetOreAt(Vector2I cell) => _vegetation.OreAt(cell);

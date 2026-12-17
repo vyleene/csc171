@@ -118,8 +118,29 @@ internal sealed partial class HumanAgent
 
     private void AddNormalOptions(List<Plan> options, HumanReachability search)
     {
+        if (Needs.SeekRelief && Needs.Hunger < Urgent)
+        {
+            if (ThermalRate == 0)
+            {
+                options.Add(new(Kind.Rest, Motion.Tile, 1, 2));
+                return;
+            }
+            if (Home is { Complete: true } shelter && Village != null && ResourceOpen(shelter.Access)
+                && search.Within(8).Contains(shelter.Access))
+            {
+                options.Add(new(Kind.ShelterRest, shelter.Access, 1) { Group = Village, Home = shelter });
+                return;
+            }
+            foreach (var cell in search.Within(10)[1..])
+            {
+                if (_world.ClimateAt(cell).ThermalRate != 0 || !RoamTargetOpen(cell)
+                    || !SafeDestination(cell) || _world.HasTraffic(cell, this)) continue;
+                options.Add(new(Kind.Roam, cell, 1));
+                return;
+            }
+        }
         // Recover before discretionary work. Hunger and threats always break this routine.
-        if (Needs.HP.SeriouslyInjured && Needs.Hunger < GatherAt)
+        if (Needs.NeedsRest && Needs.Hunger < GatherAt)
         {
             if (Home is { Complete: true } home && Village != null && ResourceOpen(home.Access)
                 && search.Within(8).Contains(home.Access))

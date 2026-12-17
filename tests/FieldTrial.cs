@@ -10,6 +10,59 @@ namespace Kinfield.People;
 // Observe the ordinary 60 Hz simulation without adding draws, placements or save fields.
 public sealed partial class FieldTrial : RefCounted
 {
+    // Death counts come from the permanent roster. Exposure counts are distinct
+    // people observed at least once, not diagnoses or attributed causes of death.
+    public void RunHealth(WorldChunks world, int years)
+    {
+        var env = world.GetHumans().Environment;
+        int founders = env.Humans.Count;
+        var coldSnaps = new List<int>();
+        var observed = new Dictionary<string, HashSet<int>>();
+        void Note(string condition, int id)
+        {
+            if (!observed.TryGetValue(condition, out var people))
+                observed[condition] = people = [];
+            people.Add(id);
+        }
+        var causes = System.Enum.GetValues<HumanDeath>().Where(c => c != HumanDeath.None).ToArray();
+        GD.Print("Year,Alive,Births,Deaths," + string.Join(",", causes));
+        for (int year = 1; year <= years; year++)
+        {
+            for (int sample = 0; sample < 72; sample++)
+            {
+                world.AdvanceSteps(1.0 / 60, sample == 71 ? 29 : sample == 0 && year > 1 ? 31 : 30);
+                foreach (var person in env.Living)
+                {
+                    if (person.Death != HumanDeath.None) continue;
+                    var needs = person.Needs;
+                    if (needs.Illness.Active == Disease.Cold) Note("Cold", person.Id);
+                    if (needs.Illness.Active == Disease.Fever) Note("Fever", person.Id);
+                    if (needs.Illness.WoundInfection > 0) Note("Infection", person.Id);
+                    if (needs.Illness.CancerRemaining > 0) Note("Cancer", person.Id);
+                    if (needs.SeekRelief) Note(needs.ThermalCondition, person.Id);
+                    if (needs.Starving) Note("Starving", person.Id);
+                    if (needs.Exhausted) Note("Exhausted", person.Id);
+                }
+            }
+            if (world.TundraColdSnap) coldSnaps.Add(year);
+            var counts = env.Humans.CountBy(h => h.Death).ToDictionary();
+            int alive = counts.GetValueOrDefault(HumanDeath.None);
+            GD.Print($"{year},{alive},{env.Humans.Count - founders},{env.Humans.Count - alive}," +
+                string.Join(",", causes.Select(c => counts.GetValueOrDefault(c))));
+        }
+        GD.Print("Tundra cold snap years: " + string.Join(", ", coldSnaps));
+        GD.Print("Distinct observed: " + string.Join(", ", observed.Select(p => $"{p.Key}={p.Value.Count}")));
+        foreach (var group in env.Humans.GroupBy(h => h.Death))
+        {
+            GD.Print($"{group.Key}: " + string.Join(", ", group.GroupBy(h => h.Life.Stage)
+                .Select(g => $"{g.Key}={g.Count()}")) + $" meanAge={group.Average(h => h.Life.Age / HumanLife.SecondsPerYear):F1}");
+            if (group.Key is HumanDeath.Heatstroke or HumanDeath.Hypothermia)
+                GD.Print("Regions: " + string.Join(", ", group.GroupBy(h => env.RegionAt(HumanMotion.Cell(h.DeathPosition)))
+                    .Select(g => $"{g.Key}={g.Count()}")));
+        }
+        GD.Print($"Population digest: {world.Population.Digest}");
+    }
+
     public void Run(WorldChunks world, int years)
     {
         var env = world.GetHumans().Environment;

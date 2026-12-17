@@ -60,7 +60,7 @@ internal sealed class VillageJobs
         if (_adults.Count == 0 || now < _nextReview) return;
         _nextReview = now + 3;
         foreach (var resident in members)
-            if (resident.Needs.Health < resident.TreatBelow)
+            if (resident.NeedsCare)
             {
                 // Keep the post through recovery and the next round of care.
                 _releaseMedicsAt = now + 60;

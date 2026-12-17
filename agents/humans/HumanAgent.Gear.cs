@@ -190,7 +190,7 @@ internal sealed partial class HumanAgent
                 ? Traits.Bias(T.Observant, T.Oblivious) : Traits.Bias(T.Brawny, T.Delicate);
             double modifier = 1 + 0.09 * technique + 0.05 * Traits.Bias(T.Nimble, T.Clumsy)
                 - 0.18 * Needs.Fatigue - 0.15 * (1 - Needs.Health);
-            return Math.Max(1, (int)Math.Round(power * modifier));
+            return Math.Max(1, (int)Math.Round(power * modifier * Needs.Illness.Capacity));
         }
     }
 

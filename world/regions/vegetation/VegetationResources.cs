@@ -42,6 +42,7 @@ internal sealed partial class VegetationKernel
     }
 
     internal Climate ClimateAt(Vector2I tile) => _climates[_climateTerrain.RegionTypeAt(tile)];
+    internal bool TundraColdSnap => _climates[(int)RegionType.Tundra].ColdSnap;
     private const double FallenWoodDelay = 8 * HumanLife.SecondsPerYear;
     private const double Maturation = 50 * HumanLife.SecondsPerYear;
     private const double SproutDelay = HumanLife.SecondsPerYear;

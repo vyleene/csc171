@@ -160,7 +160,7 @@ internal sealed partial class HumanAgent
         if (plan.Kind == Kind.ShelterRest)
         {
             Needs.Rest(0.32 * delta);
-            if (Needs.Fatigue > HomeRested || (Needs.HP.SeriouslyInjured && Needs.Hunger < GatherAt))
+            if (Needs.ThermalStress > 0 || Needs.Fatigue > HomeRested || (Needs.NeedsRest && Needs.Hunger < GatherAt))
                 return null;
             StoreSurplusAtHome(state);
             return Status.Success;
@@ -217,7 +217,7 @@ internal sealed partial class HumanAgent
             rate /= 1.25 - (Effective(Gene.Intelligence) + Attributes.Curiosity) / 1000;
         if (BusyVillage && action is Kind.FetchProvisions or Kind.StockPantry or Kind.TreatWounds)
             rate /= 1.20 - (Attributes.Sociability + Attributes.Empathy + Attributes.Discipline) / 1500.0;
-        return rate;
+        return rate * Needs.Illness.Capacity;
     }
 
     private void BeginWork(ActionState state)

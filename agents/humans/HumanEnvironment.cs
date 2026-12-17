@@ -45,6 +45,8 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     [NonSerialized] private RouteJob[] _jobs;
     private RouteJob _prepared;
     private double _time;
+    [Historical(27)] private Random _exposure = new SimulationRandom(seed ^ 0x37ac91);
+    [Historical(28)] private Random _cancer = new SimulationRandom(seed ^ 0x5b72f93);
 
     private sealed class RouteJob(HumanRouteGrid grid)
     {
@@ -215,7 +217,16 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     {
         if (delta <= 0)
             return;
+        double previous = _time;
         _time += delta;
+        // Check exposure on the simulation clock, independently of rendering and decision RNG.
+        if (Math.Floor(previous / 3) != Math.Floor(_time / 3))
+        {
+            _exposure ??= new SimulationRandom(0); // Pre-27 snapshot.
+            foreach (var human in _living)
+                if (human.Death == HumanDeath.None && !human.IsIndoors)
+                    human.CheckExposure(_exposure);
+        }
         Farms.Advance(_time);
         _jobs ??= new RouteJob[Math.Min(8, System.Environment.ProcessorCount)];
         if (Routes != null && _living.Count >= 128 && _jobs.Length > 1)
@@ -230,6 +241,16 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
         {
             _living.RemoveAll(static human => human.Death != HumanDeath.None);
             _hasDeaths = false;
+        }
+
+        // Roll after this tick's aging, before births. Include sheltered residents.
+        int firstYear = (int)((previous + 1e-7) / HumanLife.SecondsPerYear);
+        int lastYear = (int)((_time + 1e-7) / HumanLife.SecondsPerYear);
+        for (int year = firstYear; year < lastYear; year++)
+        {
+            _cancer ??= new SimulationRandom(0x5b72f93);
+            foreach (var human in _living)
+                human.Needs.Illness.CheckCancer(_cancer.NextDouble());
         }
 
         if (StockpileSiteOpen != null)

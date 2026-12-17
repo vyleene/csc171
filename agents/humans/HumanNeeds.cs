@@ -4,7 +4,7 @@ using Kinfield.Simulation;
 namespace Kinfield.People;
 
 internal enum HumanStage { Child, Adult, Elder }
-internal enum HumanDeath { None, OldAge, Deprivation, Predation }
+internal enum HumanDeath { None, OldAge, Deprivation, Predation, Disease, Infection, Cancer, Heatstroke, Hypothermia }
 
 internal sealed class HumanNeeds(int maximum = 100)
 {
@@ -12,6 +12,36 @@ internal sealed class HumanNeeds(int maximum = 100)
     internal double Fatigue { get; set; } = 0.04;
     internal HitPoints HP { get; } = new(maximum);
     internal double Health => HP.Fraction;
+    [Historical(27)] internal HumanIllness Illness;
+    internal bool NeedsRest => HP.SeriouslyInjured || Illness.NeedsRest;
+    internal double Mobility => HP.Mobility * Illness.Pace * (1 - 0.35 * ThermalStress);
+    [Historical(29)] private double _thermalLoad;
+    internal double ThermalStress => Math.Abs(_thermalLoad);
+    internal bool SeekRelief => ThermalStress >= 0.25;
+    internal string ThermalCondition => _thermalLoad switch
+    {
+        >= 0.6 => "Heatstroke",
+        >= 0.25 => "Heat exhaustion",
+        <= -0.6 => "Hypothermia",
+        <= -0.25 => "Chills",
+        _ => "",
+    };
+
+    internal HumanDeath AdvanceTemperature(double delta, double rate, bool indoors)
+    {
+        // Temperature, not distance travelled, determines whether exposure continues.
+        if (indoors || rate == 0)
+            _thermalLoad = Math.CopySign(Math.Max(0, ThermalStress - delta * (indoors ? 0.5 : 0.25)), _thermalLoad);
+        else
+            _thermalLoad += delta * rate;
+        if (ThermalStress < 1 - 1e-9) return HumanDeath.None;
+        return _thermalLoad > 0 ? HumanDeath.Heatstroke : HumanDeath.Hypothermia;
+    }
+
+    internal double SecondsToThermalDeath(double rate) =>
+        rate == 0 ? 0 : (Math.Sign(rate) - _thermalLoad) / rate;
+    internal bool Starving => Hunger >= 0.95;
+    internal bool Exhausted => Fatigue >= 0.8;
 
     internal void Advance(double delta, double distance, double endurance, HumanStage stage, HumanFood food,
         double hungerFactor, double healingRate)

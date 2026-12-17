@@ -10,6 +10,7 @@ internal sealed partial class HumanAgent
 {
     private bool BusyVillage => (_world.Pressures & Pressure.Village) != 0 && Village is { UseLocalPantries: true };
     internal double TreatBelow => BusyVillage ? 0.92 : 0.85;
+    internal bool NeedsCare => Needs.Health < TreatBelow || Needs.Illness.NeedsRest;
     internal int DeliveryLimit => BusyVillage ? 2 : 4;
     private HumanAgent _medic;
     private double _nextTreatment;
@@ -29,8 +30,8 @@ internal sealed partial class HumanAgent
         Vector2I stand = default;
         foreach (var other in _neighbors)
         {
-            if (other == this || other.Village != group || other.Needs.Health >= TreatBelow
-                || other.Needs.Health >= (patient?.Needs.Health ?? 1) || other.Memory.Now < other._nextTreatment
+            if (other == this || other.Village != group || !other.NeedsCare
+                || (patient != null && other.Needs.Health >= patient.Needs.Health) || other.Memory.Now < other._nextTreatment
                 || !other.CanPause || !other.Motion.AtAnchor || other.Needs.Hunger >= GatherAt
                 || other.Action is not (null or Kind.Idle or Kind.Roam or Kind.Rest or Kind.FollowGuardian))
                 continue;
@@ -58,6 +59,7 @@ internal sealed partial class HumanAgent
         if (!patient.CanReceiveCare(this) || !Motion.CanContact(Motion.Position, patient.Motion.Position, 1.5))
             return false;
         patient.Needs.HP.Heal(10 + Attributes.Aptitude(HumanWork.Medicine) / 10.0);
+        patient.Needs.Illness.Treat();
         patient._nextTreatment = patient.Memory.Now + 30;
         return true;
     }
