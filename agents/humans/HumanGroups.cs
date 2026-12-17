@@ -72,7 +72,7 @@ internal sealed class HumanGroups
                 continue;
             if (human.Village is { } own)
             {
-                if (own.DistanceToStorage(human) <= 24 || !_lastNearStockpile.ContainsKey(human))
+                if (human.Memory.Away || own.DistanceToStorage(human) <= 24 || !_lastNearStockpile.ContainsKey(human))
                     _lastNearStockpile[human] = now;
                 if (now - _lastNearStockpile[human] >= 45 && !HumanExchange.HasHousehold(human, humans))
                 {

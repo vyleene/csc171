@@ -24,10 +24,13 @@ public sealed class AnimalLife
             AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny or AnimalSpecies.Chicken => 20,
             AnimalSpecies.RedFox or AnimalSpecies.SnowFox or AnimalSpecies.Penguin => 40,
             AnimalSpecies.Sheep or AnimalSpecies.Gazelle or AnimalSpecies.Doe => 60,
-            AnimalSpecies.Wolf or AnimalSpecies.Pig or AnimalSpecies.Stag => 80,
+            AnimalSpecies.Pig or AnimalSpecies.Stag => 80,
+            AnimalSpecies.Wolf => 72,
             AnimalSpecies.Camel or AnimalSpecies.Cow => 110,
-            AnimalSpecies.Lion or AnimalSpecies.BlackBear => 140,
-            AnimalSpecies.BrownBear or AnimalSpecies.PolarBear => 180,
+            AnimalSpecies.Lion => 120,
+            AnimalSpecies.BlackBear => 132,
+            AnimalSpecies.BrownBear => 160,
+            AnimalSpecies.PolarBear => 176,
             _ => 60,
         });
         AgeSeconds = initialAgeSeconds;
@@ -58,7 +61,7 @@ public sealed class AnimalLife
 
     internal void MarkLivestockHarvest() => Die(AnimalDeathCause.LivestockHarvest);
 
-    internal void Advance(double delta, double hungerBefore, double hunger)
+    internal void Advance(double delta, double hungerBefore, double hunger, double recoveryFactor = 1)
     {
         if (DeathCause != null)
             return;
@@ -67,13 +70,15 @@ public sealed class AnimalLife
         _breedingRetry = Math.Max(0, _breedingRetry - delta);
         if (AgeSeconds >= _history.LifespanSeconds)
             Die(AnimalDeathCause.OldAge);
-        else if (hunger >= _history.StarvationHunger && hungerBefore >= _history.StarvationHunger)
+        else if (hunger >= _history.StarvationHunger)
         {
-            HP.Damage(HP.Maximum * delta / _history.StarvationSeconds, combat: false);
+            double starving = hungerBefore >= _history.StarvationHunger ? delta
+                : delta * (hunger - _history.StarvationHunger) / (hunger - hungerBefore);
+            HP.Damage(HP.Maximum * starving / _history.StarvationSeconds, combat: false);
             if (HP.Current == 0)
                 Die(AnimalDeathCause.Starvation);
         }
-        HP.Recover(delta, hunger < 0.5 ? HP.Maximum * 0.005 : 0);
+        HP.Recover(delta, hunger < 0.5 ? HP.Maximum * 0.005 * recoveryFactor : 0);
     }
 
     internal bool CanBreed(double hunger, double fatigue, double danger)

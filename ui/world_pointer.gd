@@ -38,8 +38,10 @@ func _process(delta: float) -> void:
 	_last_mouse = mouse
 	_until_check = 0.05
 	if not _hud.visible or viewport.gui_get_hovered_control() != null:
+		_hud.show_climate("")
 		_clear()
 		return
+	_hud.show_climate(_scene._world.ClimateAt(Vector2i(_tile_position(mouse).floor())))
 	_update_target(mouse)
 
 

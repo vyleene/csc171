@@ -87,6 +87,9 @@ func _refresh() -> void:
 	var action := String(data.action).capitalize()
 	$Follow/Action.text = "Indoors" if data.indoors else action
 	$Follow/Action.tooltip_text = "%s  /  %d yr\n%s" % [data.stage, data.age, action]
+	var defense := String(data.get("defense", ""))
+	if not defense.is_empty():
+		$Follow/Action.tooltip_text += "\n" + defense
 
 
 func is_following() -> bool:

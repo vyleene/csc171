@@ -91,16 +91,16 @@ internal sealed class HumanMotion
     internal HumanReachability SearchFrom(Vector2I tile, bool avoidDanger = true) =>
         new(tile, avoidDanger ? _safeTerrain : _terrain, avoidDanger && HasAvoidance ? null : _grid);
 
-    internal bool Travel(Vector2I destination, float pace, HumanReachability search)
+    internal bool Travel(Vector2I destination, float pace, HumanReachability search, int limit = 48)
     {
         if (IsMoving || !AtAnchor || search.Origin != Tile)
             return false;
         if (Tile == destination)
             return true;
 
-        var route = search.RouteTo(destination, 48);
+        var route = search.RouteTo(destination, limit);
         if (!Valid(route))
-            route = new HumanReachability(Tile, search.Navigation).RouteTo(destination, 48);
+            route = new HumanReachability(Tile, search.Navigation).RouteTo(destination, limit);
         if (route.Count == 0)
             return false;
 

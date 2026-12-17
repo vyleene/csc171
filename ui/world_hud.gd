@@ -361,6 +361,13 @@ func _toggle_population(open: bool) -> void:
 		_refresh_population()
 
 
+func show_climate(conditions: String) -> void:
+	$Climate.visible = not conditions.is_empty()
+	if $Climate/Conditions.text != conditions:
+		$Climate/Conditions.text = conditions
+		$Climate.reset_size()
+
+
 func update_time(year: int, seconds: int) -> void:
 	@warning_ignore("integer_division")
 	%Elapsed.text = "%02d:%02d:%02d" % [seconds / 3600, seconds / 60 % 60, seconds % 60]

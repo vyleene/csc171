@@ -17,11 +17,18 @@ internal sealed class HumanNeeds(int maximum = 100)
         double hungerFactor, double healingRate)
     {
         double rate = stage switch { HumanStage.Child => 0.73, HumanStage.Elder => 0.92, _ => 1 };
-        Hunger = Math.Min(1, Hunger + HungerGain(delta, food, rate * hungerFactor));
+        double gain = HungerGain(1, food, rate * hungerFactor);
+        // Split a tick at the hunger thresholds, even when it spans both.
+        double TimeBelow(double threshold) => Hunger >= threshold ? 0
+            : gain > 0 ? Math.Min(delta, (threshold - Hunger) / gain) : delta;
+        double fed = TimeBelow(0.40);
+        double starving = delta - TimeBelow(0.95);
+        Hunger = Math.Min(1, Hunger + gain * delta);
         Fatigue = Math.Min(1, Fatigue + TravelFatigue(distance, endurance));
-        if (Hunger >= 0.95)
-            HP.Damage(0.8 * delta, combat: false);
-        HP.Recover(delta, Hunger < 0.40 ? healingRate : 0);
+        if (fed > 0) HP.Recover(fed, healingRate);
+        if (fed < delta) HP.Recover(delta - fed, 0);
+        if (starving > 0)
+            HP.Damage(0.8 * starving, combat: false);
     }
 
     internal double HungerGain(double seconds, HumanFood food, double ageRate = 1) =>

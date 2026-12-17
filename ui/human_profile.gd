@@ -206,9 +206,23 @@ func _update_vitals(data: Dictionary) -> void:
 	var job := String(data.get("job", ""))
 	_info.get_node("Job").text = job
 	_info.get_node("Job").tooltip_text = String(data.get("job_detail", ""))
-	_vitals.get_node("HP/Value").text = "%d/%d" % [ceili(data.hp), _maximum]
-	_vitals.get_node("HP/Bar").value = 100.0 * data.hp / _maximum
-	_vitals.get_node("HP/Bar").tooltip_text = "Health"
+	var health: float = data.hp / _maximum
+	var hp_bar := _vitals.get_node("HP/Bar") as ProgressBar
+	var shown := _maximum if health >= 1.0 else clampi(ceili(data.hp), 1, _maximum - 1)
+	_vitals.get_node("HP/Value").text = "%d/%d" % [shown, _maximum]
+	hp_bar.value = 100.0 * health
+	hp_bar.self_modulate = Color("e26548") if health <= 0.25 else (Color("edb653") if health <= 0.5 else Color("9ac963"))
+	var details := "%s · %.1f/%d HP" % [data.condition, data.hp, _maximum]
+	if health < 1.0:
+		if data.recovery_delay > 0:
+			details += "\nRecovery delay: %ds" % ceili(data.recovery_delay)
+		elif data.healing_rate > 0:
+			details += "\nRecovering %.2f HP/s" % data.healing_rate
+		else:
+			details += "\nEat and get away from danger to recover."
+		if data.mobility < 1.0:
+			details += "\nMovement speed: %.0f%%" % (100 * data.mobility)
+	hp_bar.tooltip_text = details
 	_vitals.get_node("Food/Bar").value = 100.0 * data.satiety
 	_vitals.get_node("Food/Value").text = "%d%%" % roundi(data.satiety * 100)
 	_vitals.get_node("Food/Bar").tooltip_text = "Fullness %d%%" % roundi(data.satiety * 100)

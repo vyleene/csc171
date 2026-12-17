@@ -18,6 +18,13 @@ internal sealed class HumanMemory(double recallSeconds = 120)
 
     internal void SetRecall(double seconds) => recallSeconds = seconds;
 
+    [Historical(26)] internal bool Away;
+    [Historical(25)] internal double ShakenUntil;
+    [Historical(25)] internal double AlarmUntil;
+    [Historical(25)] internal double NextCall;
+    [Historical(25)] internal HumanSighting Alarm;
+    internal bool Shaken => Now < ShakenUntil;
+    internal bool Alerted => Now < AlarmUntil;
     internal double Now { get; set; }
     internal IReadOnlyCollection<HumanOutcome> Outcomes => _outcomes;
 

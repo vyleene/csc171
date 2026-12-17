@@ -37,6 +37,7 @@ internal sealed partial class VegetationKernel
             profile["GROUND_DECOR_CHANCE"].AsDouble(),
             profile["FALLEN_WOOD_CHANCE"].AsInt32()));
         _patchSeed = unchecked((int)TextSeed("vegetation:" + seed));
+        BindClimate(terrain);
         using var patches = new FastNoiseLite
         {
             Seed = _patchSeed,

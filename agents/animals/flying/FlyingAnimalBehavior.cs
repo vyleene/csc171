@@ -58,7 +58,7 @@ internal sealed class FlyingAnimalBehavior
         if (_ready)
             Decide();
         _machine.Tick(delta);
-        Life.Advance(delta, hungerBefore, Hunger);
+        Life.Advance(delta, hungerBefore, Hunger, _machine.Current is PerchedState { Activity: Action.Rest } ? 2 : 1);
     }
 
     private void Decide()

@@ -160,6 +160,7 @@ internal sealed class HumanVillage(Vector2I stockpile)
     internal int Radius { get; private set; } = VillageLayout.Radius;
     internal const double PlantingInterval = 3 * HumanLife.SecondsPerYear;
     [Historical(23)] internal double NextTreePlanting;
+    [Historical(26)] internal double NextSurvey;
     [Historical(23)] internal double NextTreeSearch;
 
     internal bool NearForestEdge(Vector2I tile)

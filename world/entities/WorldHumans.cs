@@ -90,6 +90,7 @@ public sealed partial class WorldHumans : RefCounted
     {
         var animals = _animals;
         _environment.RegionAt = tile => (RegionType)terrain.RegionTypeAt(tile);
+        _environment.ClimateAt = vegetation.ClimateAt;
         _environment.Walkable = animals.IsWalkable;
         // Until a group has a stockpile, leave founders free to meet and forage.
         _environment.OreAt = vegetation.OreAt;
@@ -573,12 +574,14 @@ public sealed partial class WorldHumans : RefCounted
                 HumanWork.Medicine => "Medic",
                 _ => "",
             },
-            ["job_detail"] = human.GearDescription + (human.Job switch
+            ["defense"] = human.DefenseDescription.TrimEnd(),
+            ["weapon_damage"] = human.WeaponDamage,
+            ["job_detail"] = human.DefenseDescription + human.GearDescription + (human.Job switch
             {
-                HumanWork.Foraging => "Gathers wild food and hunts to replenish village stores.",
+                HumanWork.Foraging => "Gathers food, tracks wild game and can lead hunting parties.",
                 HumanWork.Farming => "Plants, tends and harvests village crops.",
                 HumanWork.Livestock => "Cares for livestock and collects milk and eggs.",
-                HumanWork.Materials => "Gathers wood and stone, mines ore and replants trees.",
+                HumanWork.Materials => "Gathers wood and stone, mines ore and recovers abandoned supplies.",
                 HumanWork.Construction => "Builds and upgrades homes and town halls.",
                 HumanWork.Provisioning => "Brings surplus food to empty home pantries.",
                 HumanWork.Blacksmith => "Forges pickaxes and swords from delivered ore.",
@@ -599,6 +602,10 @@ public sealed partial class WorldHumans : RefCounted
             ["efficiency"] = HumanGenetics.Efficiency(human),
             ["net_value"] = human.NetValue,
             ["hp"] = human.Needs.HP.Current,
+            ["condition"] = human.Needs.HP.Condition.ToString(),
+            ["recovery_delay"] = human.Needs.HP.RecoveryDelay,
+            ["healing_rate"] = human.NaturalHealingRate,
+            ["mobility"] = human.Needs.HP.Mobility,
             ["satiety"] = 1 - human.Needs.Hunger,
             ["energy"] = 1 - human.Needs.Fatigue,
         };
@@ -669,10 +676,11 @@ public sealed partial class WorldHumans : RefCounted
 
     private static HumanClip Clip(HumanAgent human, HumanStage stage)
     {
+        if (human.Camping) return HumanClip.Rest;
         if (human.Motion.IsMoving)
             return human.Action switch
             {
-                Kind.Flee => HumanClip.Flee,
+                Kind.Flee or Kind.Assist => HumanClip.Flee,
                 Kind.Hunt when human.IsPursuing => HumanClip.Flee,
                 Kind.StockpileDeposit or Kind.HomeDeposit or Kind.StockPantry when stage == HumanStage.Adult => HumanClip.Carry,
                 _ => HumanClip.Move,
@@ -690,7 +698,7 @@ public sealed partial class WorldHumans : RefCounted
             Kind.Mine when human.IsWorking => human.MiningClip,
             Kind.Forge when human.IsWorking => HumanClip.Forge,
             Kind.CraftGear when human.IsWorking => HumanClip.CraftAxe,
-            Kind.DeliverOre or Kind.CollectGear when human.IsWorking => HumanClip.Stockpile,
+            Kind.DeliverOre or Kind.CollectGear or Kind.Salvage when human.IsWorking => HumanClip.Stockpile,
             Kind.Fight => human.ArmedClip,
             Kind.Weed when human.IsWorking => HumanClip.Weed,
             Kind.GatherStone when human.IsWorking => HumanClip.GatherStone,
@@ -809,7 +817,7 @@ public sealed partial class WorldHumans : RefCounted
                     }
                     bucket.Add(_threats.Count);
                 }
-                _threats.Add(new(id, position, animal.PursuingHuman));
+                _threats.Add(new(id, position, animal.PursuingHuman) { PursuedId = animal.PackTarget?.Human?.Id });
                 _predators.Add(id, animal);
             }
             else

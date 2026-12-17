@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Kinfield.Simulation;
 using Kind = Kinfield.People.HumanActionKind;
 using T = Kinfield.People.HumanTrait;
 
@@ -46,9 +47,7 @@ internal sealed partial class HumanAgent
 
     private HumanSighting? FightTarget()
     {
-        if (Inventory.Weapon == Weapon.None || _world.RepelPredator == null || Life.Stage != HumanStage.Adult || Memory.Now < _fightRetryAt
-            || Traits.Has(T.Fearful) || Needs.Health < DefenseThreshold()
-            || Needs.Fatigue >= Urgent || Needs.Hunger >= Urgent)
+        if (!CanDefend)
             return null;
 
         HumanSighting? nearest = null;
@@ -56,6 +55,9 @@ internal sealed partial class HumanAgent
         foreach (var threat in _threats)
         {
             float candidate = Motion.Position.DistanceSquaredTo(threat.Position);
+            // Don't turn a passing animal into a ranged kill. Hold fire until
+            // it commits to a pursuit or enters immediate striking distance.
+            if (!threat.PursuingHuman && candidate > 1.5 * 1.5) continue;
             if (candidate < distance && Motion.CanContact(Motion.Position, threat.Position, FightReach))
             {
                 nearest = threat;
@@ -73,12 +75,14 @@ internal sealed partial class HumanAgent
             return;
         }
 
+        if (TryAssist(options, search)) return;
+
         var best = Motion.Tile;
         double clearance = Clearance(Motion.Position);
         // Maximizing distance alone can send a tired resident back and forth
         // between predators. Prefer a clear landing closer to shelter.
         bool seekShelter = Village != null
-            && (Needs.Hunger >= GatherAt || Needs.Fatigue >= RestAt);
+            && (Memory.Shaken || Life.Stage != HumanStage.Adult || Needs.Hunger >= GatherAt || Needs.Fatigue >= RestAt);
         var shelter = Motion.Tile;
         int homeDistance = seekShelter ? Village.DistanceSquaredToCenter(shelter) : 0;
         foreach (var tile in search.Within(6)[1..])
@@ -114,6 +118,18 @@ internal sealed partial class HumanAgent
 
     private void AddNormalOptions(List<Plan> options, HumanReachability search)
     {
+        // Recover before discretionary work. Hunger and threats always break this routine.
+        if (Needs.HP.SeriouslyInjured && Needs.Hunger < GatherAt)
+        {
+            if (Home is { Complete: true } home && Village != null && ResourceOpen(home.Access)
+                && search.Within(8).Contains(home.Access))
+                options.Add(new(Kind.ShelterRest, home.Access, 1) { Group = Village, Home = home });
+            else
+                options.Add(new(Kind.Rest, Motion.Tile, 1, 3));
+            return;
+        }
+        if (Memory.Away && Village != null && Life.Stage == HumanStage.Adult && TryReturnFromJourney(options, search))
+            return;
         var guardian = FindGuardian();
         AddRoutine(options, search, guardian);
         var group = Village;
@@ -133,7 +149,6 @@ internal sealed partial class HumanAgent
         var shortage = group != null && (work || !group.Specialization) ? group.Shortfall : Vector2I.Zero;
         int firstTask = options.Count;
         AddResources(options, search, guardian, forage, shortage);
-        AddHunt(options, search, forage);
         bool caring = group != null && HasHungryDependent();
         if (group != null)
         {
@@ -146,6 +161,7 @@ internal sealed partial class HumanAgent
             AddLivestock(options, search, group, volunteerFood && livestock, livestock);
             if (!caring) PreferNearbyFood(options, group, members);
         }
+        AddHunt(options, search, forage);
         if (work)
         {
             WeighWork(options, group, demand, members, firstTask);
@@ -159,6 +175,7 @@ internal sealed partial class HumanAgent
         if (group != null && Life.Stage == HumanStage.Adult && Needs.Hunger < GatherAt && Needs.Fatigue < RestAt)
             AddGear(options, search, group);
 
+        AddFieldPreferences(options, search, firstTask);
         int endTask = options.Count;
         bool priorityHandoff = AddFoodOffers(options, search);
         // Apply preferences once to both personal and village motivation. Keep
@@ -250,7 +267,7 @@ internal sealed partial class HumanAgent
                 if (kind == successful && Traits.Has(T.Conventional)) bias += 0.20;
             }
             bias += 0.015 * Math.Min(12, Motion.Tile.DistanceTo(plan.Target)) * Traits.Bias(T.Patient, T.Impatient);
-            if (company != 0)
+            if (company != 0 && !IsFieldWork(kind))
             {
                 _world.FindNearby(HumanMotion.Anchor(plan.Target), 3, _neighbors, ordered: false);
                 bool shared = _neighbors.Count > 1 || (_neighbors.Count == 1 && _neighbors[0] != this);
@@ -439,6 +456,7 @@ internal sealed partial class HumanAgent
         }
         if (seekTree)
         {
+            int trees = 0;
             foreach (var stand in search.Within(ResourceRange))
             {
                 if (_world.HasTraffic(stand, this) || Memory.IsBlocked(stand))
@@ -449,7 +467,8 @@ internal sealed partial class HumanAgent
                     if (!ResourceOpen(tree) || !_world.HasResource(HumanResource.Tree, tree))
                         continue;
                     options.Add(new(Kind.Chop, stand, 0.42, 16.0 / 12) { Site = tree });
-                    return;
+                    if (++trees >= 3 || !ChooseCompany) return;
+                    break;
                 }
             }
         }
@@ -474,12 +493,14 @@ internal sealed partial class HumanAgent
                 }
                 local = search.Within(range);
             }
+            int alternatives = 0;
             foreach (var cell in local)
             {
                 if (ResourceOpen(cell) && ObserveResource(resource, cell))
                 {
                     Add(cell, cell);
-                    return;
+                    if (++alternatives >= 3 || !ChooseCompany) return;
+                    continue;
                 }
                 if (resource != HumanResource.Stone)
                     continue;
@@ -489,10 +510,12 @@ internal sealed partial class HumanAgent
                     if (!_world.Walkable(rock) && ResourceOpen(rock) && ObserveResource(resource, rock))
                     {
                         Add(cell, rock);
-                        return;
+                        if (++alternatives >= 3 || !ChooseCompany) return;
+                        break;
                     }
                 }
             }
+            if (alternatives != 0) return;
             var remembered = Memory.Remembered(resource, Motion.Tile, 26).Where(ResourceOpen).ToHashSet();
             if (remembered.Count == 0)
                 return;
@@ -560,21 +583,46 @@ internal sealed partial class HumanAgent
 
     private void AddHunt(List<Plan> options, HumanReachability search, bool volunteerFood)
     {
-        if (Life.Stage != HumanStage.Adult || Memory.Now < _huntRetryAt || Needs.Fatigue >= RestAt || !Inventory.HasFoodSpace
+        if (Life.Stage != HumanStage.Adult || (Needs.HP.SeriouslyInjured && Needs.Hunger < Urgent)
+            || Memory.Shaken || Memory.Now < _huntRetryAt || Needs.Fatigue >= RestAt || !Inventory.HasFoodSpace
             || (!volunteerFood && (Needs.Hunger < 0.62 || Inventory.Food > 0)))
             return;
         bool forage = options.Exists(option => option.Kind == Kind.Gather);
+        bool preserveHerd = Needs.Hunger < Urgent
+            && options.Exists(option => option.Kind is Kind.TameLivestock or Kind.BuildPasture);
+        // Rank only reachable, unclaimed prey that fit in the hunter's inventory.
+        // Keep every candidate in the best class for distance and company scoring.
+        int firstHunt = options.Count, bestRank = 0;
         double range = (InForest ? 4 : 6) + (Effective(Gene.Perception) - 50) / 50.0
             + Traits.Bias(T.Observant, T.Oblivious);
+        bool tracker = Job == HumanWork.Foraging && Inventory.Weapon != Weapon.None && Needs.Hunger < 0.65;
         foreach (var prey in _world.Prey(Motion.Position))
         {
             double distance = Motion.Position.DistanceTo(prey.Position);
-            if (distance > range || !Inventory.CanStoreFood(prey.FoodUnits)
-                || !_world.PreyOpen(prey.Id) || (!Motion.CanContact(Motion.Position, prey.Position, FightReach) && Approach(prey.Position, search) == null))
+            bool tracks = tracker && prey.Species is AnimalSpecies.Doe or AnimalSpecies.Stag or AnimalSpecies.Gazelle;
+            double sight = tracks ? range + 14 + Attributes.Memory / 12.0 : range;
+            if (distance > sight || !Inventory.CanStoreFood(prey.FoodUnits)) continue;
+            int rank = prey.Species switch
+            {
+                AnimalSpecies.Doe or AnimalSpecies.Stag or AnimalSpecies.Gazelle => 3,
+                { } species when LivestockPasture.Supports(species) => 1,
+                _ => 2,
+            };
+            if (rank < bestRank || (rank == 1 && preserveHerd)
+                || !_world.PreyOpen(prey.Id) || (!Motion.CanContact(Motion.Position, prey.Position, FightReach) && Approach(prey.Position, search, FightReach, tracks ? 32 : 7) == null))
                 continue;
-            double effort = Math.Clamp(0.55 * distance / range + 0.25 * Needs.Fatigue, 0, 1);
+            if (rank > bestRank)
+            {
+                options.RemoveRange(firstHunt, options.Count - firstHunt);
+                bestRank = rank;
+            }
+            double effort = Math.Clamp(0.55 * distance / sight + 0.25 * Needs.Fatigue, 0, 1);
             double motivation = volunteerFood ? Math.Max(Needs.Hunger, 0.25) : Needs.Hunger;
             double preference = forage && prey.FoodUnits <= _world.Food.Forage ? 0.30 : 1;
+            if (rank == 1 && Needs.Hunger < Urgent) preference *= 0.4;
+            // A full deer can supply most of a pack. Give a tracked herd a
+            // meaningful advantage over a nearby two-meal forage patch.
+            if (tracks) motivation = Math.Max(motivation, 0.52);
             double value = 1 + (prey.FoodUnits - 1) * 0.10;
             options.Add(new(Kind.Hunt, HumanMotion.Cell(prey.Position), 0.85 * motivation * (1 - effort) * preference * value)
             {
@@ -583,10 +631,10 @@ internal sealed partial class HumanAgent
         }
     }
 
-    private Vector2I? Approach(Vector2 prey, HumanReachability search)
+    private Vector2I? Approach(Vector2 prey, HumanReachability search, double reach = 1.5, int limit = 7)
     {
-        foreach (var cell in search.Within(7))
-            if (Motion.CanContact(HumanMotion.Anchor(cell), prey, 1.5))
+        foreach (var cell in search.Within(limit))
+            if (Motion.CanContact(HumanMotion.Anchor(cell), prey, reach))
                 return cell;
         return null;
     }

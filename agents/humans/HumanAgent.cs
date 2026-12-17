@@ -13,7 +13,7 @@ internal enum HumanActionKind
     Idle, Roam, Rest, Flee, Gather, Eat, GatherWood, OfferFood, ReceiveFood, Hunt,
     GatherStone, CraftAxe, Chop, StockpileDeposit, StockpileWithdraw, BuildStructure, ShelterRest, FollowGuardian,
     Till, Plant, Harvest, HomeDeposit, HomeWithdraw, BuildPasture, TameLivestock, FeedLivestock, HarvestLivestock, Water, Weed, Fight,
-    CollectEggs, MilkCow, FetchProvisions, StockPantry, TreatWounds, ReceiveCare, PlantTree, CraftGear, Mine, DeliverOre, Forge, CollectGear,
+    CollectEggs, MilkCow, FetchProvisions, StockPantry, TreatWounds, ReceiveCare, PlantTree, CraftGear, Mine, DeliverOre, Forge, CollectGear, Assist, Regroup, Accompany, ProvisionTrip, Salvage, ReturnHome,
 }
 
 // Only these fields belong to a historical profile in a world snapshot.
@@ -153,7 +153,10 @@ internal sealed partial class HumanAgent
                 rate *= 0.85;
             if (IsIndoors) return rate;
             int climate = Traits.Bias(T.ColdAdapted, T.HeatAdapted);
-            return LocalPressure switch
+            var pressure = LocalPressure;
+            if (pressure != Pressure.None)
+                rate *= 1 + _world.ClimateAt(Motion.Tile).Exposure;
+            return pressure switch
             {
                 Pressure.Tundra => rate * (1.25 - (Effective(Gene.Vitality) + Effective(Gene.Endurance)) / 1000)
                     * (1 - 0.15 * climate),
@@ -219,6 +222,7 @@ internal sealed partial class HumanAgent
                 value?.AddResident(this);
             }
             _village = value;
+            if (value == null && Memory != null) Memory.Away = false;
             if (Life.Stage == HumanStage.Adult && Death == HumanDeath.None)
                 _village?.Jobs.Join(this);
             Home = null;
@@ -260,7 +264,10 @@ internal sealed partial class HumanAgent
             if (Life.Stage == HumanStage.Adult)
                 Village?.Jobs.Join(this);
             else
+            {
+                Memory.Away = false;
                 Village?.Jobs.Leave(this);
+            }
         }
 
         if (!IsIndoors)
@@ -268,21 +275,35 @@ internal sealed partial class HumanAgent
 
         ChooseAndAct(delta);
 
-        double distance = Motion.Advance(delta);
+        double distance = RestOnJourney(delta) ? 0 : Motion.Advance(delta * Needs.HP.Mobility);
         if (_active != null)
             _active.Distance += distance;
         Needs.Advance(delta, distance, distance > 0 ? TravelStamina : 1, Life.Stage, _world.Food,
-            HungerFactor, Attributes.HealingRate(Life.Stage) * (1 + 0.35 * Traits.Bias(T.FastHealer, T.SlowHealer)));
+            HungerFactor, NaturalHealingRate);
         if (Needs.Health == 0)
             Die(HumanDeath.Deprivation);
         else if (!IsIndoors)
             ScanSocial();
     }
 
+    internal double NaturalHealingRate
+    {
+        get
+        {
+            if (HasThreat || Action is HumanActionKind.Fight or HumanActionKind.Flee or HumanActionKind.Assist
+                or HumanActionKind.Hunt || Needs.Hunger >= GatherAt) return 0;
+            double rate = Attributes.HealingRate(Life.Stage) * (1 + 0.35 * Traits.Bias(T.FastHealer, T.SlowHealer));
+            if (IsIndoors && Action == HumanActionKind.ShelterRest) return rate * 3;
+            if (Action == HumanActionKind.Rest) return rate * 2;
+            return Motion.IsMoving ? rate * 0.5 : rate;
+        }
+    }
+
     internal bool TryTakePredatorHit(int damage)
     {
         if (!CanBeHunted)
             return false;
+        RememberAttack(wounded: true);
         Needs.HP.Damage(damage * (1 - 0.10 * Traits.Bias(T.Robust, T.Fragile)));
         if (Needs.Health == 0)
             Die(HumanDeath.Predation);
@@ -299,6 +320,7 @@ internal sealed partial class HumanAgent
             Partner.Partner = null;
             Partner = null;
         }
+        ReturnEquipment();
         Village?.RemoveResident(this);
         _world.RecordDeath();
         Village?.Jobs.Leave(this);
@@ -376,8 +398,12 @@ internal sealed partial class HumanAgent
                     _threats.RemoveAt(i);
         }
         foreach (var threat in _threats)
+        {
             Memory.ObserveThreat(threat.Id, threat.Position);
-        if (HasThreat || Motion.HasAvoidance)
+            if (threat.PursuingHuman || Motion.Position.DistanceSquaredTo(threat.Position) <= 2.5f * 2.5f)
+                SoundAlarm(threat);
+        }
+        if (HasThreat || Memory.Alerted || Motion.HasAvoidance)
         {
             Memory.UpdateActiveThreats(_avoidance);
             Motion.Avoid(_avoidance);
@@ -398,8 +424,15 @@ internal sealed partial class HumanAgent
             _incomingFood = null;
         }
 
-        if (HasThreat && _active?.Plan.Kind != HumanActionKind.Fight
-            && (_active?.Plan.Kind != HumanActionKind.Flee || (Motion.AtAnchor && FightTarget() != null)))
+        if (_active?.Plan.Kind == HumanActionKind.Assist)
+        {
+            if (Motion.AtAnchor && FightTarget() is { } enemy)
+                Finish(enemy.Id == _active.Plan.Opponent ? HumanActionStatus.Success : HumanActionStatus.Cancelled);
+            else if (!CanAssist || Memory.Alarm.Id != _active.Plan.Opponent)
+                Finish(HumanActionStatus.Cancelled);
+        }
+        else if (HasThreat && _active?.Plan.Kind != HumanActionKind.Fight
+            && (_active?.Plan.Kind != HumanActionKind.Flee || (Motion.AtAnchor && (FightTarget() != null || CanAssist))))
         {
             if (!Motion.AtAnchor)
             {
@@ -422,15 +455,23 @@ internal sealed partial class HumanAgent
 
     private void ChooseAction()
     {
-        var search = _world.RentDecisionSearch(Motion, !HasThreat);
+        var search = _world.RentDecisionSearch(Motion, !HasThreat && !CanAssist);
         try
         {
             var idle = new Plan(HumanActionKind.Idle, Motion.Tile, 0.06, HasThreat ? 0.4 : 0.9);
             List<Plan> options = [idle];
             if (HasThreat)
                 AddEscape(options, search);
-            else
+            else if (!TryAssist(options, search))
+            {
+                if (CanAssist)
+                {
+                    // No reachable intercept. Keep the danger memory but stop retrying this report.
+                    Memory.AlarmUntil = Memory.Now;
+                    Motion.Search(avoidDanger: true, reuse: search);
+                }
                 AddNormalOptions(options, search);
+            }
             var selected = UtilitySelector.SelectBest(options, option => Math.Clamp(option.Score, 0, 1), idle, Compare);
             if (selected.Kind is not (HumanActionKind.Idle or HumanActionKind.Rest or HumanActionKind.Flee or HumanActionKind.Fight))
                 _resume = null;
@@ -446,11 +487,20 @@ internal sealed partial class HumanAgent
     private bool ShouldInterrupt(ActionState action)
     {
         var plan = action.Plan;
+        if (plan.Kind == HumanActionKind.Accompany && (Needs.Fatigue >= Urgent || Needs.Hunger >= 0.65))
+            return true;
+        if (Memory.Alerted && !IsIndoors && plan.Kind is not (HumanActionKind.Fight or HumanActionKind.Flee
+            or HumanActionKind.Eat or HumanActionKind.TreatWounds or HumanActionKind.Assist)
+            && (CanAssist || (IsFieldWork(plan.Kind) && !Motion.IsSafe(plan.Target))))
+            return true;
         if (plan.Kind == HumanActionKind.TreatWounds && !plan.Recipient.CanReceiveCare(this))
             return true;
         if (plan.Visit is { } contact && (!FreeToVisit || contact.Death != HumanDeath.None
             || contact.HasThreat || contact.Life.Stage != HumanStage.Adult))
             return true;
+        if (plan.Expedition)
+            return plan.Group != Village || Life.Stage != HumanStage.Adult || Needs.HP.SeriouslyInjured
+                || (Needs.Hunger >= Urgent && Inventory.Food == 0);
         if (plan.Work != null && (plan.Group != Village || !Village.Specialization
             || Life.Stage != HumanStage.Adult || Math.Max(Needs.Hunger, Needs.Fatigue) >= Urgent
             || (Village.WorkRadius < 14 && Village.DistanceToStorage(this) > Village.WorkRadius)))
@@ -509,6 +559,8 @@ internal sealed partial class HumanAgent
     {
         // Each decision owns its plans. Adjust scores in place without cloning candidates.
         public double Score { get; set; } = Score;
+        [field: Historical(26)] internal bool Expedition { get; init; }
+        [field: Historical(26)] internal HumanVillage Cache { get; init; }
         internal Vector2I? Site { get; init; }
         internal HumanVillage Group { get; init; }
         internal Kinfield.Simulation.LivestockPasture Pasture { get; init; }

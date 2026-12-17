@@ -42,6 +42,9 @@ internal sealed partial class HumanAgent
         internal bool ClaimedPrey;
         internal bool Inside;
         internal bool FacingLeft;
+        [Historical(26)] internal HumanAgent Escort;
+        [Historical(26)] internal bool Joined;
+        [Historical(26)] internal bool Camping;
         internal bool Repelled;
         internal double WorkRate = 1;
         internal double Elapsed;
@@ -64,6 +67,16 @@ internal sealed partial class HumanAgent
         {
             state.Phase = Phase.Wait;
             Finish(Status.Failure);
+            return;
+        }
+        if (plan.Kind == Kind.Accompany)
+        {
+            if (plan.Recipient._active is not { Escort: null } lead)
+            {
+                Finish(Status.Failure);
+                return;
+            }
+            lead.Escort = this;
             return;
         }
         if (plan.Kind == Kind.OfferFood)
@@ -90,6 +103,8 @@ internal sealed partial class HumanAgent
             state.ClaimedPrey = _world.ClaimPrey(plan.Prey, this);
             if (!state.ClaimedPrey)
                 Finish(Status.Failure);
+            else if (plan.Kind == Kind.Hunt)
+                InviteHunter();
             return;
         }
         if (plan.Target == Motion.Tile)
@@ -104,8 +119,17 @@ internal sealed partial class HumanAgent
             return;
         }
         state.Phase = Phase.Move;
-        float pace = Pace * (plan.Kind == Kind.Flee ? 1.6f : 1);
-        if (!Motion.Travel(plan.Target, pace, search))
+        float pace = Pace * (plan.Kind is Kind.Flee or Kind.Assist ? 1.6f : 1);
+        if (plan.Expedition && plan.Kind is Kind.Mine or Kind.Salvage)
+        {
+            if (!PrepareJourney(plan, search))
+            {
+                Finish(Status.Failure);
+                return;
+            }
+            Memory.Away = true;
+        }
+        if (!Motion.Travel(plan.Target, pace, search, plan.Expedition ? ReturnRange : 48))
             Finish(Status.Failure);
     }
 
@@ -114,6 +138,8 @@ internal sealed partial class HumanAgent
         state.Elapsed += delta;
         state.PhaseTime += delta;
         var plan = state.Plan;
+        if (plan.Kind == Kind.Accompany) return TickEscort(state);
+        if (plan.Kind == Kind.Assist) return TickAssist(state);
         if (PursuesPrey(plan.Kind))
             return TickPursuit(state);
         if (plan.Kind == Kind.OfferFood)
@@ -134,7 +160,7 @@ internal sealed partial class HumanAgent
         if (plan.Kind == Kind.ShelterRest)
         {
             Needs.Rest(0.32 * delta);
-            if (Needs.Fatigue > HomeRested)
+            if (Needs.Fatigue > HomeRested || (Needs.HP.SeriouslyInjured && Needs.Hunger < GatherAt))
                 return null;
             StoreSurplusAtHome(state);
             return Status.Success;
@@ -166,7 +192,8 @@ internal sealed partial class HumanAgent
                 state.Repelled = true;
                 state.AttemptFatigue = 0.12 / Stamina;
                 Needs.Fatigue = Math.Min(1, Needs.Fatigue + state.AttemptFatigue);
-                _fightRetryAt = Memory.Now + 4;
+                _fightRetryAt = Memory.Now + (Inventory.Weapon == Weapon.Bow ? 2.8 : 2.2)
+                    - 0.5 * Attributes.Agility / 100.0;
             }
         }
         return state.Elapsed >= state.Plan.Duration ? Status.Success : null;
@@ -245,7 +272,7 @@ internal sealed partial class HumanAgent
                 Needs.Eat(_world.Food, 1 + 0.20 * Traits.Bias(T.LightEater, T.Gluttonous));
                 state.InventoryDelta = -1;
                 return true;
-            case Kind.CraftGear or Kind.Mine or Kind.DeliverOre or Kind.Forge or Kind.CollectGear:
+            case Kind.Salvage or Kind.CraftGear or Kind.Mine or Kind.DeliverOre or Kind.Forge or Kind.CollectGear:
                 return CompleteGear(state);
             case Kind.CraftAxe:
                 return Inventory.Craft();
@@ -297,7 +324,8 @@ internal sealed partial class HumanAgent
             case Kind.Weed:
                 return _world.Farms.Tend(plan.Target, plan.Group, plan.Kind);
             case Kind.Harvest:
-                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory, _world.Food);
+                state.InventoryDelta = _world.Farms.Harvest(plan.Target, plan.Group, Inventory, _world.Food,
+                    _world.ClimateAt(plan.Target));
                 return state.InventoryDelta > 0;
             case Kind.BuildPasture:
                 return _world.TryBuildPasture(plan.Target, plan.Group, this);
@@ -350,8 +378,10 @@ internal sealed partial class HumanAgent
             return state.PhaseTime >= clip ? Status.Success : null;
         bool tame = state.Plan.Kind == Kind.TameLivestock;
         var pasture = state.Plan.Pasture;
-        if (state.Elapsed >= 10 || Needs.Fatigue >= Urgent || _world.ResolvePrey(state.Plan.Prey) is not { } target
-            || Motion.Position.DistanceSquaredTo(target.Position) > 64)
+        bool tracking = !tame && Job == HumanWork.Foraging && Inventory.Weapon != Weapon.None;
+        if (state.Elapsed >= (tracking ? 32 : 10) || Needs.Fatigue >= Urgent || Needs.Hunger >= 0.95
+            || _world.ResolvePrey(state.Plan.Prey) is not { } target
+            || Motion.Position.DistanceSquaredTo(target.Position) > (tracking ? 1156 : 64))
             return Status.Failure;
         if (tame ? pasture == null || target.Species is not { } species || !pasture.Wants(species, target.Female)
             : !Inventory.CanStoreFood(target.FoodUnits))
@@ -363,10 +393,15 @@ internal sealed partial class HumanAgent
             if (state.PhaseTime * state.WorkRate < 8.0 / 12)
                 return null;
             if (!Motion.CanContact(Motion.Position, prey, tame ? 1.5 : FightReach))
-                return Status.Failure;
+            {
+                if (!tracking) return Status.Failure;
+                state.Phase = Phase.Move;
+                state.Approach = null;
+                return null;
+            }
             if (tame)
                 return _world.AdoptPrey(state.Plan.Prey, pasture) ? Status.Success : Status.Failure;
-            switch (_world.StrikePrey(state.Plan.Prey, Motion.Position, WeaponDamage))
+            switch (_world.StrikePrey(state.Plan.Prey, Motion.Position, WeaponDamage + EscortStrike(state, prey)))
             {
                 case HuntResult.Miss:
                     return Status.Failure;
@@ -397,7 +432,7 @@ internal sealed partial class HumanAgent
             return null;
         Motion.Cancel();
         var search = Motion.Search();
-        if (Approach(prey, search) is not { } destination || !Motion.Travel(destination, Pace * (pursuing ? 2.3f : 1), search))
+        if (Approach(prey, search, tame ? 1.5 : FightReach, tracking ? 34 : 7) is not { } destination || !Motion.Travel(destination, Pace * (pursuing ? 2.3f : 1), search))
             return Status.Failure;
         state.Approach = approach;
         return null;
@@ -458,6 +493,8 @@ internal sealed partial class HumanAgent
         }
         if (plan.Kind == Kind.TreatWounds && plan.Recipient._medic == this)
             plan.Recipient._medic = null;
+        if (plan.Kind == Kind.Accompany && plan.Recipient._active is { } leader && leader.Escort == this)
+            leader.Escort = null;
         if (state.ClaimedSite)
             _world.ReleaseSite(plan.Site.Value);
         if (plan.Kind == Kind.BuildStructure && status != Status.Success

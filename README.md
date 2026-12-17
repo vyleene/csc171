@@ -14,9 +14,9 @@ At 128 living humans, groups of pending route searches can use up to eight worke
 
 For a read-only benchmark of the saved world, run `dotnet build` and then `godot --fixed-fps 60 --disable-vsync --script tests/frametime.gd`. Append `-- "path/to/save"` to use another snapshot. The benchmark restores the saved camera and speed, unpauses in memory, streams the view, warms up for 120 frames and times 900 frames of the world scene without the HUD. It waits for each simulation batch before the next physics callback so slower runs cannot skip presentations. Compare wall-clock percentiles and frames over 16.67 ms on the same machine, and check that tick counts and state hashes match. Add `--headless` before `--script` to exclude GPU rendering.
 
-Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. New saves use version 24 to preserve equipment, ore cargo, smithies and forge stock. Versions 19–23 still load. Existing births keep their original inheritance records; future births use SBX. For versions 19 and 20, traits are recalculated from genes and yearly counts are reconstructed from available lifetimes. Version 19 lacks some historical dates, so those counts can be incomplete. Versions before 19 lack exclusive partnerships and are incompatible. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
+Save writes a single checksummed world snapshot to `user://world.kinfield`. Continue restores terrain, resources, populations, relationships, current activities, random streams and playback settings directly, without simulating past ticks. New saves use version 26 to preserve expeditions, escorts, recovered gear and territorial behavior. Versions 19–25 still load. Existing births keep their original inheritance records; future births use SBX. For versions 19 and 20, traits are recalculated from genes and yearly counts are reconstructed from available lifetimes. Version 19 lacks some historical dates, so those counts can be incomplete. Versions before 19 lack exclusive partnerships and are incompatible. Run `godot --headless --script tests/snapshot.gd` to check snapshot restoration and subsequent simulation.
 
-After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and snapshot consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks positions against the serial baseline after 750 frames. It then times the batch containing the first roads (batch ending at tick 6,584) and checks roads and farm gates against the serial layout.
+After `dotnet build`, run `godot --headless --script tests/threading.gd` to check speed changes, pause, camera tracking, terrain and snapshot consistency. Run `godot --headless --script tests/population_perf.gd` for a 350-person benchmark at 4× speed. It measures simulation time without rendering and checks positions against the serial baseline after 750 frames. It then times the batch containing the first roads (batch ending at tick 8,104) and checks roads and farm gates against the serial layout.
 
 After a Debug build, run `godot --headless --script tests/genetics.gd`. The [genetics checks](tests/GeneticsChecks.cs) exercise trait thresholds and attribute effects, sample 100,000 founder/child pairs and compare tournament outcomes across 5,000 seeds per scenario. The [simulation test](tests/genetics.gd) checks displayed rules, fitness, births, placement and snapshot restoration in a seeded world.
 
@@ -47,21 +47,55 @@ The [age multipliers](docs/archived/genetics-roadmap.md#age-dependent-performanc
 | Tundra | Outdoors, hunger rises 5–25% faster depending on Vitality and Endurance. |
 | Mountain | On walkable tiles sharing an edge with a peak, travel costs 10–35% more fatigue depending on Strength, Agility and Endurance. Peaks remain blocked. |
 | Forest and birch woods | Resource searches lose four tiles and prey detection loses two. Remembered sites remain available. |
-| Savanna | Only half the tile positions can supply human forage. Wildlife still grazes normally. |
+| Savanna | Only half the tile positions can supply human forage. Wildlife ignores this restriction. |
 | Beach | Trees yield three wood instead of four. Gathering materials takes 5–25% longer depending on Intelligence and Curiosity. |
 | Large village (13+ residents) | Pantry runs target two meals instead of up to four. Care starts below 92% health rather than 85%. Sociability, Empathy and Discipline reduce the extra coordination time. |
 
-Run `godot --headless --script tests/adaptation.gd -- kinfield valley` after a Debug build for matched 20-year simulations. To isolate one pressure, put e.g. `--pressure=Forest` before the seeds (choices: Tundra, Mountain, Forest, Savanna, Beach, Village, All). The control disables environmental effects only. Both arms use identical starting populations and age effects.
+Hover over forest, birch woods, savanna or tundra to see the season, temperature and any active drought or famine. Each season lasts nine simulation seconds, starting in spring. Forest and birch woods share a temperate climate. Savanna is hotter and tundra colder. Outside the 6–26 °C comfort range, outdoor hunger rises another 0.5% per degree. Cold also limits wild forage.
+
+Summer drought risk is 45% in savanna, 22% in woodlands and 12% in tundra. Drought adds 5 °C, leaves about 45% of forage patches usable and costs one meal per unwatered harvest. Half of droughts lead to autumn famine: about 20% of patches remain usable and harvests lose two meals, even when watered. Wild food limits affect humans and grazing animals alike. Stored meals are safe. The world seed and year determine events, including after loading.
+
+Run `godot --headless --script tests/adaptation.gd -- kinfield valley` after a Debug build for matched 20-year simulations. To isolate one pressure, put e.g. `--pressure=Forest` before the seeds (choices: Tundra, Mountain, Forest, Savanna, Beach, Village, All). Both arms share seasonal food availability and start with identical populations and age effects.
 
 The [experiment](tests/AdaptationChecks.cs) reports exposure time, founder outcomes by trait and starting gene score, and cohort means. Work counts successful positive-value actions. Distinct tiles, time near threats, time visiting and HP lost are proxies for exploration, risk, social commitments and injury. Travel ratios use total distance; home distance uses time with a completed home. Groups overlap. Check exposure and cohort sizes before interpreting differences; a single pair cannot establish adaptation.
 
+### Injury and recovery
+
+Humans and animals are healthy at full HP, hurt above 50%, wounded at 50% or less, and critical at 25% or less. Zero HP is fatal. Below half health, humans and ground animals gradually slow down, to 85% speed at quarter health and approaching 70% near zero. Hover over the HP bar in a human profile to see injury status, movement penalties and recovery.
+
+Combat pauses natural healing for 4–12 seconds based on the fraction of maximum HP lost. A hit worth 25% of maximum HP pauses healing for 8 seconds. A later hit cannot shorten the remaining pause. Medics can still treat living patients during this period.
+
+Humans need hunger below 40% and safety to heal. Moving halves recovery, outdoor rest doubles it, and resting inside a home triples it. At half HP or less, fed humans seek nearby shelter or rest in place. Hunger and danger take priority. Animals recover below 50% hunger and heal twice as fast at rest. Starvation damages HP without restarting the combat delay.
+
 ### Wolves, weapons and mining
 
-Wolves inhabit woodland and tundra. Mature wolves consider humans at 58% hunger even when wildlife is available. Nearby wolves can join a hunt. Wolves prefer isolated, unarmed prey, avoid groups until 85% hunger and stay outside a four-tile refuge around each inhabited center. Buildings still protect anyone indoors. New worlds seed wolves; existing saves can add them through animal placement.
+Run `godot --headless --script tests/field_trial.gd -- 2282445362 150` after a Debug build for a repeatable 256×256 world with 22 founders and no placements. The last step is just before the next displayed year. The trial samples every half-second, reports cumulative successful/resolved actions and equipment changes, and never overwrites a save. A resolved action is not necessarily a hit or kill: an escort can reach a colleague without attacking. Short-lived events between observations or at death can be missed.
 
-Only hunter/foragers and resource gatherers make personal combat gear. Hunters with Perception at least as high as Strength make bows (2 wood, unlimited arrows); others and gatherers make spears (1 wood, 1 stone). Unarmed people flee predators. Equipped adults still consider health, fatigue, hunger and fear. Spears reach 2.5 tiles (+14 damage), swords 1.5 (+28), bows 4 (+8). Ranged attacks check the intervening terrain. Hover over the job in the human profile for equipment and cargo.
+Hunters prefer wild stags (7 meals), does (6) and gazelles (5), then rabbits (2). Free-roaming chickens, cattle, sheep and pigs are fallback prey. When taming or pasture construction is available, workers favor that over hunting livestock unless hunger is urgent. Penned animals are managed separately and predators are never hunted for food.
+
+Wolves inhabit woodland and tundra. Mature wolves consider humans at 58% hunger even when wildlife is available. Nearby wolves can join a hunt. Only hungry, healthy wolves approach the outer fields; even then they avoid the four-tile core. Wolves retreat from armed groups before contact. Repelled packs withdraw and respect the larger settlement boundary for 45 seconds. Wolves prefer isolated, unarmed prey and avoid groups until 85% hunger. Buildings still protect anyone indoors. New worlds seed wolves; existing saves can add them through animal placement.
+
+Wolves and lions follow distant game trails in short legs, share kills with nearby packmates and can seek distant mates. Well-fed wolves and black bears may have two young if the habitat has space. Wolves can eat forage during shortages. Black bears start near forage where available. Fed predators patrol a home range and defend it at close quarters. Extinction is still possible; there are no automatic respawns.
+
+Only hunter/foragers and resource gatherers make personal combat gear. Hunters with Perception at least as high as Strength make bows (2 wood, unlimited arrows); others and gatherers make spears (1 wood, 1 stone). Unarmed people flee predators. Equipped adults still consider health, fatigue, hunger and fear. Ranged attacks check the intervening terrain. Hover over a job or the followed person's action to see warnings and recovery.
+
+| Weapon | Reach (tiles) | Damage at neutral scores, rested and healthy | Main attributes |
+|---|---:|---:|---|
+| Sword | 1.5 | 53 | Strength, Agility, Courage |
+| Spear | 2.5 | 43 | Strength, Agility, Courage |
+| Bow | 4 | 38 | Perception, Agility, Discipline |
+
+Brawny/Delicate adjust melee damage, Observant/Oblivious adjust bow damage, and Nimble/Clumsy affect both. Injury and fatigue reduce damage. Newly spawned wolves have 72 HP, lions 120, black bears 132, brown bears 160 and polar bears 176.
+
+**Before contact:** Sociability and Cooperative/Independent influence which prey and work sites people prefer. Armed foragers can track wild game beyond normal sight using Perception and Memory. A willing hunter can recruit one nearby partner. Escorts follow moving colleagues and can contribute a strike within their own weapon range at a fatigue cost, with one prey claim and one food award. Urgent needs override company preferences.
+
+**During contact:** Lions consider exposed people at 66% hunger; bears prefer wildlife unless desperate. Healthy adult bears can make a short defensive charge at close range; wolves and lions can do so once hungry enough to hunt. A warning charge ends after one strike or four seconds. Manually placed predators enter as adults. Within a village buffer they flee or make one short charge at an exposed resident, depending on nearby defenders. Normal hunts cannot enter protected areas. Humans hold fire against passing predators beyond 1.5 tiles, but can engage a pursuit at full weapon range.
+
+**Warnings and recovery:** Witnesses can warn nearby people. Protective or courageous, empathetic armed adults can follow a call, update their intercept on new sightings and switch to combat on arrival. They must see the predator to strike. A pursued or wounded person may regroup near shelter, avoids hunting temporarily and favors company. Wounds take longer to recover from than close calls; courage, fear and anxiety affect the delay.
 
 Gatherers make a stone pickaxe (1 wood, 2 stone) and work from a neighboring tile. Stone mines copper and iron, copper also mines gold, iron also mines diamond, and diamond is fastest. Each higher tier adds 35% of the base mining rate. Each depleted deposit yields one load, delivered to storage or the smithy.
+
+When local deposits run out, a fed village with a hall can send a gatherer from a depot. Surveys search 34–54 steps according to Perception. An empty settlement's ore can be retrieved from up to 112 steps away; the carrier rechecks that it is still unoccupied before taking one load. Expeditions draw round-trip meals from storage, leave at least four meals behind, rest along the way and physically return their cargo. Death returns equipment to village stock, and upgrades return the replaced tool or weapon for another eligible worker.
 
 A Tier 3 town hall unlocks the Tier 1 blacksmith. Builders need 12 stone, 4 wood and 2 loads of copper or iron in any combination. The village waits for the ore before reserving a lot and spends it when installing the forge, using copper first. Houses and town halls still cost only wood and stone.
 

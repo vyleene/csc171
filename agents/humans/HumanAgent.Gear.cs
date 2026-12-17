@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Kinfield.Entities;
 using Kind = Kinfield.People.HumanActionKind;
+using T = Kinfield.People.HumanTrait;
 
 namespace Kinfield.People;
 
@@ -14,6 +16,35 @@ internal sealed class ForgeStock
 {
     internal int Copper, Iron, Gold, Diamond;
     internal int CopperPicks, IronPicks, DiamondPicks, Swords;
+    [Historical(26)] internal int StonePicks;
+    [Historical(26)] internal int Spears;
+    [Historical(26)] internal int Bows;
+
+    internal void Reclaim(Pickaxe pick, Weapon weapon)
+    {
+        switch (pick)
+        {
+            case Pickaxe.Stone: StonePicks++; break;
+            case Pickaxe.Copper: CopperPicks++; break;
+            case Pickaxe.Iron: IronPicks++; break;
+            case Pickaxe.Diamond: DiamondPicks++; break;
+        }
+        switch (weapon)
+        {
+            case Weapon.Spear: Spears++; break;
+            case Weapon.Bow: Bows++; break;
+            case Weapon.Sword: Swords++; break;
+        }
+    }
+
+    internal string RecoverOre()
+    {
+        if (Iron > 0) { Iron--; return "Iron"; }
+        if (Copper > 0) { Copper--; return "Copper"; }
+        if (Diamond > 0) { Diamond--; return "Diamond"; }
+        if (Gold > 0) { Gold--; return "Gold"; }
+        return null;
+    }
     internal int Raw => Copper + Iron + Gold + Diamond;
     internal int StarterOre => Copper + Iron;
 
@@ -28,6 +59,9 @@ internal sealed class ForgeStock
 
     internal void Merge(ForgeStock other)
     {
+        Spears += other.Spears;
+        Bows += other.Bows;
+        StonePicks += other.StonePicks;
         Copper += other.Copper;
         Iron += other.Iron;
         Gold += other.Gold;
@@ -80,21 +114,33 @@ internal sealed class ForgeStock
 
     internal bool Equip(HumanInventory bag, bool miner, bool commit)
     {
-        if (miner && bag.Pick >= Pickaxe.Iron && bag.Pick < Pickaxe.Diamond && DiamondPicks > 0)
+        if (miner && bag.Pick < Pickaxe.Diamond && DiamondPicks > 0)
         {
-            if (commit) { DiamondPicks--; bag.Pick = Pickaxe.Diamond; }
+            if (commit) { Reclaim(bag.Pick, Weapon.None); DiamondPicks--; bag.Pick = Pickaxe.Diamond; }
         }
-        else if (miner && bag.Pick >= Pickaxe.Stone && bag.Pick < Pickaxe.Iron && IronPicks > 0)
+        else if (miner && bag.Pick < Pickaxe.Iron && IronPicks > 0)
         {
-            if (commit) { IronPicks--; bag.Pick = Pickaxe.Iron; }
+            if (commit) { Reclaim(bag.Pick, Weapon.None); IronPicks--; bag.Pick = Pickaxe.Iron; }
         }
-        else if (miner && bag.Pick == Pickaxe.Stone && CopperPicks > 0)
+        else if (miner && bag.Pick < Pickaxe.Copper && CopperPicks > 0)
         {
-            if (commit) { CopperPicks--; bag.Pick = Pickaxe.Copper; }
+            if (commit) { Reclaim(bag.Pick, Weapon.None); CopperPicks--; bag.Pick = Pickaxe.Copper; }
         }
-        else if (Swords > 0 && bag.Weapon == Weapon.Spear)
+        else if (miner && bag.Pick == Pickaxe.None && StonePicks > 0)
         {
-            if (commit) { Swords--; bag.Weapon = Weapon.Sword; }
+            if (commit) { StonePicks--; bag.Pick = Pickaxe.Stone; }
+        }
+        else if (Swords > 0 && bag.Weapon is Weapon.Spear or Weapon.None)
+        {
+            if (commit) { Reclaim(Pickaxe.None, bag.Weapon); Swords--; bag.Weapon = Weapon.Sword; }
+        }
+        else if (bag.Weapon == Weapon.None && Bows > 0 && (!miner || Spears == 0))
+        {
+            if (commit) { Bows--; bag.Weapon = Weapon.Bow; }
+        }
+        else if (bag.Weapon == Weapon.None && Spears > 0)
+        {
+            if (commit) { Spears--; bag.Weapon = Weapon.Spear; }
         }
         else return false;
         return true;
@@ -103,6 +149,15 @@ internal sealed class ForgeStock
 
 internal sealed partial class HumanAgent
 {
+    private void ReturnEquipment()
+    {
+        if (Village == null || (Inventory.Pick == Pickaxe.None && Inventory.Weapon == Weapon.None
+            && Inventory.Cargo == null)) return;
+        var stock = Village.Shared.Forge ??= new();
+        stock.Reclaim(Inventory.Pick, Inventory.Weapon);
+        if (Inventory.Cargo != null) stock.Deposit(Inventory.Cargo);
+    }
+
     internal Vector2I? MiningSite => _active is { Plan.Kind: Kind.Mine } mine ? mine.Plan.Site : null;
     internal HumanClip ArmedClip => Inventory.Weapon switch
     {
@@ -119,10 +174,25 @@ internal sealed partial class HumanAgent
         (Inventory.Pick == Pickaxe.None ? "" : $"{Inventory.Pick} pickaxe. ") +
         (Inventory.Cargo == null ? "" : $"Carrying {Inventory.Cargo} ore. ");
 
-    private int WeaponDamage => Attributes.StrikeDamage + (Inventory.Weapon switch
+    internal int WeaponDamage
     {
-        Weapon.Sword => 28, Weapon.Spear => 14, Weapon.Bow => 8, _ => 0,
-    });
+        get
+        {
+            var a = Attributes;
+            double power = Inventory.Weapon switch
+            {
+                Weapon.Bow => 20 + 0.22 * a.Perception + 0.10 * a.Agility + 0.04 * a.Discipline,
+                Weapon.Spear => 25 + 0.16 * a.Strength + 0.12 * a.Agility + 0.06 * a.Courage,
+                Weapon.Sword => 31 + 0.24 * a.Strength + 0.14 * a.Agility + 0.06 * a.Courage,
+                _ => a.StrikeDamage,
+            };
+            int technique = Inventory.Weapon == Weapon.Bow
+                ? Traits.Bias(T.Observant, T.Oblivious) : Traits.Bias(T.Brawny, T.Delicate);
+            double modifier = 1 + 0.09 * technique + 0.05 * Traits.Bias(T.Nimble, T.Clumsy)
+                - 0.18 * Needs.Fatigue - 0.15 * (1 - Needs.Health);
+            return Math.Max(1, (int)Math.Round(power * modifier));
+        }
+    }
 
     internal static bool CanMine(Pickaxe pick, string ore) => ore switch
     {
@@ -175,14 +245,16 @@ internal sealed partial class HumanAgent
 
         if (Job is not (HumanWork.Materials or HumanWork.Foraging)) return;
         bool miner = Job == HumanWork.Materials;
-        if (MakeGear(false))
+        var pickup = ready ? forge.Access : group.NearestStorage(this);
+        if (stock?.Equip(Inventory, miner, false) == true && ResourceOpen(pickup) && search.Within(48).Contains(pickup))
+            options.Add(new(Kind.CollectGear, pickup, 0.94, 0.5) { Group = group, Site = pickup });
+        else if (MakeGear(false))
             options.Add(new(Kind.CraftGear, Motion.Tile, 0.88, 1.4) { Group = group });
-        if (ready && stock?.Equip(Inventory, miner, false) == true && search.Within(48).Contains(forge.Access))
-            options.Add(new(Kind.CollectGear, forge.Access, 0.94, 0.5) { Group = group });
         if (!group.Specialization || !miner || Inventory.Pick == Pickaxe.None || _world.OreAt == null
             || (stock?.Raw ?? 0) >= (ready ? 32 : 4) || !group.WorkOpen(HumanWork.Materials)
             || group.DistanceToStorage(this) > group.WorkRadius) return;
 
+        int deposits = 0;
         foreach (var stand in search.Within(18))
         {
             if (Memory.IsBlocked(stand)) continue;
@@ -193,9 +265,11 @@ internal sealed partial class HumanAgent
                 options.Add(new(Kind.Mine, stand, group.Shortfall == Vector2I.Zero ? 0.58 : 0.24,
                     4.0 / (1 + 0.35 * ((int)Inventory.Pick - 1)))
                     { Site = site, Group = group, Work = HumanWork.Materials });
-                return;
+                if (++deposits >= 3 || !ChooseCompany) return;
+                break;
             }
         }
+        if (deposits == 0) AddExpedition(options, search, group);
     }
 
     private bool CompleteGear(ActionState state)
@@ -207,6 +281,11 @@ internal sealed partial class HumanAgent
         bool atForge = Village.Smithy is { Complete: true } shop && shop.Access == Motion.Tile;
         switch (plan.Kind)
         {
+            case Kind.Salvage:
+                if (Inventory.Cargo != null || plan.Cache == Village || plan.Cache.Residents.Length != 0
+                    || plan.Cache.Stockpile != Motion.Tile || !_world.Villages.Contains(plan.Cache)) return false;
+                Inventory.Cargo = plan.Cache.Shared.Forge?.RecoverOre();
+                return Inventory.Cargo != null;
             case Kind.CraftGear: return MakeGear(true);
             case Kind.Mine:
                 if (Job != HumanWork.Materials || Inventory.Cargo != null || plan.Site is not { } site
@@ -224,7 +303,8 @@ internal sealed partial class HumanAgent
             case Kind.Forge:
                 return atForge && Job == HumanWork.Blacksmith && stock?.Produce(true) == true;
             case Kind.CollectGear:
-                return atForge && (Job is HumanWork.Materials or HumanWork.Foraging)
+                return (atForge || (Village.Smithy is not { Complete: true } && Village.IsStorage(Motion.Tile)))
+                    && (Job is HumanWork.Materials or HumanWork.Foraging)
                     && stock?.Equip(Inventory, Job == HumanWork.Materials, true) == true;
             default: return false;
         }

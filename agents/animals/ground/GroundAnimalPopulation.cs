@@ -135,8 +135,34 @@ internal sealed class GroundAnimalPopulation
             profile.Hunt.Prey.Contains(member.Agent.Species) && habitat.Navigation.IsInHabitat(member.Agent.Tile));
         for (int pair = 0; pair < pairs; pair++)
         {
-            if (staggerAges && preySites.Count > 0)
-                colony = preySites[_random.Next(preySites.Count)].Agent.Tile;
+            if (staggerAges && profile.Species == AnimalSpecies.BlackBear)
+            {
+                // Woodland omnivores need food in reach even before prey populations grow.
+                int start = habitat.Tiles.Count == 0 ? 0 : _random.Next(habitat.Tiles.Count);
+                colony = null;
+                for (int i = 0; i < habitat.Tiles.Count; i++)
+                {
+                    var patch = habitat.Tiles[(start + i) % habitat.Tiles.Count];
+                    if (!_hasForage(patch)) continue;
+                    colony = patch;
+                    break;
+                }
+            }
+            else if (staggerAges && preySites.Count > 0)
+            {
+                int start = _random.Next(preySites.Count);
+                colony = preySites[start].Agent.Tile;
+                // Avoid placing every founding pair at the same prey colony.
+                if (profile.Species == AnimalSpecies.Wolf && pair > 0)
+                    for (int i = 0; i < preySites.Count; i++)
+                    {
+                        var candidate = preySites[(start + i) % preySites.Count].Agent.Tile;
+                        if (_members.Exists(m => m.Agent.Species == profile.Species
+                            && (m.Agent.Tile - candidate).LengthSquared() < 36 * 36)) continue;
+                        colony = candidate;
+                        break;
+                    }
+            }
             else if (pair % 2 == 0)
                 colony = null;
 
@@ -307,7 +333,16 @@ internal sealed class GroundAnimalPopulation
                 : _capacities.TryGetValue(group, out int capacity) && _residents[group] + _pending.GetValueOrDefault(group) >= capacity)
                 continue;
             if (mother.TryBeginBreedingAttempt(member.IsFemale) && FindMate(mother) is { } mate)
-                TryBreed(member, mate);
+            {
+                // Small litters only when habitat capacity, food and free birth tiles allow it.
+                int litter = mother.Species is AnimalSpecies.Wolf or AnimalSpecies.BlackBear
+                    && mother.Hunger < 0.5 && mate.Agent.Hunger < 0.5 ? 2 : 1;
+                for (int pup = 0; pup < litter; pup++)
+                {
+                    if (pup > 0 && _capacities.TryGetValue(group, out int cap) && _residents[group] >= cap) break;
+                    if (!TryBreed(member, mate)) break;
+                }
+            }
         }
     }
 
@@ -324,16 +359,22 @@ internal sealed class GroundAnimalPopulation
             if (member.IsFemale || mate.Species != mateSpecies || mate.Pasture != mother.Pasture || !mate.CanBreed)
                 continue;
             double distance = mother.Position.DistanceSquaredTo(mate.Position);
-            if (distance <= radiusSquared && distance < nearestDistance)
+            if (distance < nearestDistance)
             {
                 nearest = member;
                 nearestDistance = distance;
             }
         }
-        return nearest;
+        if (nearestDistance <= radiusSquared) return nearest;
+        // Dispersed packs can seek each other, but still have to arrive and
+        // meet all breeding conditions on a later attempt.
+        if (nearest != null && nearestDistance <= 64 * 64
+            && mother.Species is AnimalSpecies.Wolf or AnimalSpecies.Lion)
+            mother.SeekMate(nearest.Agent.Tile);
+        return null;
     }
 
-    private void TryBreed(AnimalMember<GroundAnimalBehavior> motherMember, AnimalMember<GroundAnimalBehavior> mateMember)
+    private bool TryBreed(AnimalMember<GroundAnimalBehavior> motherMember, AnimalMember<GroundAnimalBehavior> mateMember)
     {
         var mother = motherMember.Agent;
         var mate = mateMember.Agent;
@@ -345,8 +386,8 @@ internal sealed class GroundAnimalPopulation
                 continue;
             if (mother.Life.EggIncubationSeconds is { } incubation)
             {
-                _eggs.Add(new(tile, _elapsed + incubation, new(mother.Species, mother.SpawnNavigation),
-                    new(mate.Species, mate.SpawnNavigation), motherMember.Id, mateMember.Id, mother.Pasture));
+                _eggs.Add(new(tile, _elapsed + incubation, new(mother.Species, mother.UnrestrictedTerrain),
+                    new(mate.Species, mate.UnrestrictedTerrain), motherMember.Id, mateMember.Id, mother.Pasture));
                 if (mother.Pasture is { } pasture)
                     pasture.Pending++;
                 else
@@ -357,26 +398,30 @@ internal sealed class GroundAnimalPopulation
             }
             else
             {
-                female ??= OffspringIsFemale(mother.Species, mother.Pasture);
+                female ??= OffspringIsFemale(mother.Species, mother.Pasture, mother);
                 var parent = female.Value ? mother : mate;
                 if (!parent.Navigation.IsInHabitat(tile))
                     continue;
-                Spawn(parent.Species, tile, female.Value, parent.SpawnNavigation, EntryOrigin.Birth, motherMember.Id, mateMember.Id,
+                Spawn(parent.Species, tile, female.Value, parent.UnrestrictedTerrain, EntryOrigin.Birth, motherMember.Id, mateMember.Id,
                     pasture: mother.Pasture);
             }
             mother.Life.StartBreedingCooldown();
             mate.Life.StartBreedingCooldown();
-            return;
+            return true;
         }
+        return false;
     }
 
-    private bool OffspringIsFemale(AnimalSpecies species, LivestockPasture? pasture)
+    private bool OffspringIsFemale(AnimalSpecies species, LivestockPasture? pasture, GroundAnimalBehavior? mother = null)
     {
         var group = BreedingGroup(EntityProfiles.Get(species));
         int balance = 0;
+        bool local = mother != null && species is AnimalSpecies.Wolf or AnimalSpecies.Lion;
         foreach (var member in _members)
-            if (member.Agent.Pasture == pasture && BreedingGroup(member.Agent.Profile) == group)
+            if (member.Agent.Pasture == pasture && BreedingGroup(member.Agent.Profile) == group
+                && (!local || member.Agent.Position.DistanceSquaredTo(mother!.Position) <= 24 * 24))
                 balance += member.IsFemale ? 1 : -1;
+        if (local && balance != 0) return balance < 0;
         // Favor the less common sex after a skew develops; balanced populations still vary.
         return balance <= -2 || (balance < 2 && _random.Next(2) == 0);
     }
@@ -388,7 +433,10 @@ internal sealed class GroundAnimalPopulation
         var profile = EntityProfiles.Get(species);
         var random = new SimulationRandom(_random.Next());
         double age = staggerAges ? profile.Life.MaturitySeconds + random.NextDouble() * profile.Life.LifespanSeconds * 0.40 : 0;
-        var animal = new GroundAnimalBehavior(profile, tile, navigation, random, age);
+        bool placedPredator = origin == EntryOrigin.Placement && profile.Hunt != null;
+        if (placedPredator) age = profile.Life.MaturitySeconds;
+        var animal = new GroundAnimalBehavior(profile, tile, navigation, random, age)
+            { PlacementReaction = placedPredator };
         if (staggerAges)
             animal.Life.DelayBreeding(8 + random.NextDouble() * 40);
         long id = _ledger?.Enter(animal.DisplayName, origin, _elapsed, tile, animal.Life.AgeSeconds, isFemale, mother, father) ?? 0;

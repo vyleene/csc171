@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Kinfield.People;
+using Kinfield.Terrain;
 using Rng = Godot.RandomNumberGenerator;
 using static Kinfield.Terrain.TerrainGrid;
 using static Kinfield.Terrain.TerrainMath;
@@ -19,6 +20,28 @@ internal sealed partial class VegetationKernel
     private readonly HashSet<Vector2I> _changedChunks = [];
     private readonly Dictionary<int, double> _fallStartedAt = [];
     private double _treeTime;
+    [NonSerialized] private TerrainKernel _climateTerrain;
+    [NonSerialized] private Climate[] _climates;
+    [NonSerialized] private int _quarter;
+
+    internal void BindClimate(TerrainKernel terrain)
+    {
+        _climateTerrain = terrain;
+        _climates = new Climate[Enum.GetValues<RegionType>().Length];
+        _quarter = -1;
+        UpdateClimate();
+    }
+
+    private void UpdateClimate()
+    {
+        int quarter = Climate.Quarter(_treeTime);
+        if (_quarter == quarter) return;
+        _quarter = quarter;
+        for (int i = 0; i < _climates.Length; i++)
+            _climates[i] = Climate.For((RegionType)i, _patchSeed, quarter);
+    }
+
+    internal Climate ClimateAt(Vector2I tile) => _climates[_climateTerrain.RegionTypeAt(tile)];
     private const double FallenWoodDelay = 8 * HumanLife.SecondsPerYear;
     private const double Maturation = 50 * HumanLife.SecondsPerYear;
     private const double SproutDelay = HumanLife.SecondsPerYear;
@@ -85,6 +108,7 @@ internal sealed partial class VegetationKernel
     internal void AdvanceTreeFalls(double delta)
     {
         _treeTime += delta;
+        UpdateClimate();
         foreach (var (index, startedAt) in _fallStartedAt)
         {
             if ((_treeTime - startedAt) * FallFps < FallFrameCount - FirstFallFrame)
@@ -222,7 +246,10 @@ internal sealed partial class VegetationKernel
         if (!_grid.Bounds.HasPoint(cell))
             return false;
         int index = _grid.Index(cell);
-        return _grazingRegrowth[index] != 0 && now >= _grazingReadyAt[index];
+        if (_grazingRegrowth[index] == 0 || now < _grazingReadyAt[index]) return false;
+        int percent = _climates[_climateTerrain.RegionTypes[index]].ForagePercent;
+        // Stable subset: a patch cannot flicker between scouting and collection.
+        return percent is 0 or 100 || unchecked((uint)(index ^ _patchSeed) * 2654435761u) % 100 < percent;
     }
 
     internal bool TryTakeForage(Vector2I cell, double now)

@@ -35,7 +35,8 @@ internal sealed class HumanFarms
         internal bool Watered { get; set; }
         internal bool Weeded { get; set; }
         internal double ReadyAt { get; set; }
-        internal int Yield(HumanFood food) => Weeded ? food.WeededCrop : food.Crop;
+        internal int Yield(HumanFood food, Climate climate = default) =>
+            Math.Max(1, (Weeded ? food.WeededCrop : food.Crop) - climate.CropLoss(Watered));
         internal int Gate { get; set; }
     }
 
@@ -146,11 +147,12 @@ internal sealed class HumanFarms
         return true;
     }
 
-    internal int Harvest(Vector2I tile, HumanVillage village, HumanInventory inventory, HumanFood food)
+    internal int Harvest(Vector2I tile, HumanVillage village, HumanInventory inventory, HumanFood food,
+        Climate climate = default)
     {
         if (!_plots.TryGetValue(tile, out var plot) || plot.Village != village || plot.Stage != FarmStage.Ripe)
             return 0;
-        int yieldCount = plot.Yield(food);
+        int yieldCount = plot.Yield(food, climate);
         if (!inventory.StoreFood(yieldCount))
             return 0;
         plot.Stage = FarmStage.Tilled;

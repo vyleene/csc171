@@ -11,7 +11,7 @@ namespace Kinfield.Chunks;
 
 public sealed partial class WorldChunks
 {
-    private const int SaveVersion = 24;
+    private const int SaveVersion = 26;
     private const int HashSize = SHA256.HashSizeInBytes;
     private sealed record Snapshot(TerrainKernel Terrain, VegetationKernel Vegetation,
         WorldAnimals Animals, WorldHumans Humans, PopulationLedger Ledger, bool Started);
@@ -139,6 +139,7 @@ public sealed partial class WorldChunks
             // Only reconnect runtime services. Never seed populations or advance time here.
             var tiles = new RegionTilePlanner(snapshot.Terrain, save.Seed, _profiles);
             snapshot.Vegetation.ConfigurePalettes(_palettes, _profiles.Count);
+            snapshot.Vegetation.BindClimate(snapshot.Terrain);
             snapshot.Animals.Bind();
             snapshot.Humans.Bind(snapshot.Terrain, snapshot.Vegetation);
             if (snapshot.Started)

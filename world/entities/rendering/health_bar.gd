@@ -1,6 +1,7 @@
 extends Node2D
 
 var _fill := 0
+var _color: Color
 
 
 # Only injured sprites allocate a bar. Invert the sprite scale to keep bars uniform.
@@ -25,14 +26,15 @@ static func sync(sprite: AnimatedSprite2D, fraction: float, tile_size: float) ->
 
 
 func set_fraction(fraction: float) -> void:
-	var pixels := clampi(roundi(24 * fraction), 1, 24)
-	if pixels != _fill:
+	var pixels := clampi(roundi(24 * fraction), 1, 23)
+	var color := Color("9ac963") if fraction > 0.5 else Color("edb653") if fraction > 0.25 else Color("e26548")
+	if pixels != _fill or color != _color:
 		_fill = pixels
+		_color = color
 		queue_redraw()
 
 
 func _draw() -> void:
 	draw_rect(Rect2(-13, -2, 26, 5), Color("241b19"))
 	draw_rect(Rect2(-12, -1, 24, 3), Color("654139"))
-	var color := Color("9ac963") if _fill > 12 else Color("edb653") if _fill > 6 else Color("e26548")
-	draw_rect(Rect2(-12, -1, _fill, 3), color)
+	draw_rect(Rect2(-12, -1, _fill, 3), _color)

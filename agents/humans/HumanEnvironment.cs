@@ -9,7 +9,10 @@ using Kinfield.Structures;
 
 namespace Kinfield.People;
 
-internal readonly record struct HumanSighting(int Id, Vector2 Position, bool PursuingHuman = true);
+internal readonly record struct HumanSighting(int Id, Vector2 Position, bool PursuingHuman = true)
+{
+    [field: Historical(25)] internal int? PursuedId { get; init; }
+}
 internal readonly record struct HumanPrey(int Id, Vector2 Position, int FoodUnits, AnimalSpecies? Species = null, bool Female = false);
 internal enum HuntResult { Miss, Wounded, Captured }
 
@@ -70,6 +73,7 @@ internal sealed class HumanEnvironment(Func<Vector2I, bool> walkable, int seed =
     internal Func<Vector2I, bool> Walkable { get; set; } = walkable;
     internal Pressure Pressures { get; set; } = Pressure.All;
     internal Func<Vector2I, RegionType> RegionAt { get; set; } = _ => RegionType.Coast;
+    internal Func<Vector2I, Climate> ClimateAt { get; set; } = _ => default;
 
     internal Pressure PressureAt(Vector2I tile) => Pressures & (RegionAt(tile) switch
     {

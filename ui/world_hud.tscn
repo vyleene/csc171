@@ -32,6 +32,18 @@ script = ExtResource("pointer")
 [node name="Navigation" parent="." instance=ExtResource("nav")]
 layout_mode = 1
 
+[node name="Climate" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 0
+offset_left = 14.0
+offset_top = 14.0
+mouse_filter = 2
+
+[node name="Conditions" type="Label" parent="Climate"]
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"Heading"
+
 [node name="Toolbar" type="Control" parent="."]
 layout_mode = 1
 anchor_left = 0.5

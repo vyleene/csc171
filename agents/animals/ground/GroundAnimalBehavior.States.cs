@@ -123,7 +123,7 @@ public sealed partial class GroundAnimalBehavior
             }
 
             var previous = agent.Position;
-            if (!agent._motion.Advance(delta, SpeedMultiplier(agent)))
+            if (!agent._motion.Advance(delta * agent.Life.HP.Mobility, SpeedMultiplier(agent)))
                 return;
             OnStep(agent, previous);
             if (++_step == route.Count)
@@ -161,7 +161,8 @@ public sealed partial class GroundAnimalBehavior
     private sealed class FleeState(Choice choice) : RouteState(choice)
     {
         internal override double FatigueRate(GroundAnimalBehavior agent) => agent.Rates.FleeFatiguePerSecond;
-        protected override float SpeedMultiplier(GroundAnimalBehavior agent) => agent.Rates.FleeSpeedMultiplier;
+        protected override float SpeedMultiplier(GroundAnimalBehavior agent) =>
+            agent.Rates.FleeSpeedMultiplier * (1 - 0.35f * Mathf.SmoothStep(0.65f, 1f, (float)agent.Fatigue));
 
         protected override void OnArrival(GroundAnimalBehavior agent)
         {

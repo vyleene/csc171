@@ -29,10 +29,14 @@ public sealed partial class GeneticsChecks : RefCounted
             CheckEffects();
             CheckTraitBehavior();
             CheckAdaptation();
+            CheckClimate();
             CheckLineages();
             if (includeCandidates) CheckCandidates();
             CheckFarming();
             CheckArmament();
+            CheckHealth();
+            CheckPredatorResponses();
+            CheckFieldWork();
             CheckFitness();
             CheckSelection();
             CheckPartnerships();
@@ -394,6 +398,41 @@ public sealed partial class GeneticsChecks : RefCounted
         Expect(persistent.TestPreference(Kind.Chop), 1, "No optional bias when hungry");
         var neglectful = Make((Gene.Empathy, 20), (Gene.Discipline, 30));
         Require(neglectful.Traits.Has(T.Neglectful) && (ulong)T.Neglectful == 1UL << 63, "High trait bit");
+    }
+
+    private static void CheckClimate()
+    {
+        const int seed = 123;
+        for (int q = 0; q < 8; q++)
+        {
+            double boundary = q * HumanLife.SecondsPerYear / 4;
+            Require(Climate.Quarter(boundary - 1e-9) == q, "Season boundary");
+            var woods = Climate.For(RegionType.Forest, seed, q);
+            Require((int)woods.Season == q % 4 && woods == Climate.For(RegionType.BirchWoods, seed, q),
+                "Woodland seasons");
+            Require(Climate.For(RegionType.Tundra, seed, q).Celsius < woods.Celsius
+                && Climate.For(RegionType.Savanna, seed, q).Celsius > woods.Celsius, "Temperature order");
+            foreach (var region in new[] { RegionType.Beach, RegionType.Mountain, RegionType.Coast,
+                         RegionType.Ocean, RegionType.DeepOcean })
+                Require(Climate.For(region, seed, q) == default, "Climate outside supported land");
+        }
+        foreach (var region in new[] { RegionType.Forest, RegionType.Tundra, RegionType.Savanna })
+        {
+            bool seenFamine = false;
+            for (int year = 0; year < 200; year++)
+            {
+                var summer = Climate.For(region, seed, 4 * year + 1);
+                var autumn = Climate.For(region, seed, 4 * year + 2);
+                if (!autumn.Famine) continue;
+                Require(summer.Drought && summer.CropLoss(true) == 0 && summer.CropLoss(false) == 1,
+                    "Water protects drought crops");
+                Require(autumn.ForagePercent < summer.ForagePercent && autumn.CropLoss(true) == 2,
+                    "Famine reduces grazing and harvests");
+                seenFamine = true;
+                break;
+            }
+            Require(seenFamine, $"No famine in {region}");
+        }
     }
 
     private static void CheckFarming()

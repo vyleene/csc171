@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using System.Linq;
 using Kinfield.AI.Utility;
 using Kinfield.People;
 
@@ -23,14 +24,34 @@ public sealed partial class GroundAnimalBehavior
         }
         if (Current is { BlocksUtility: true })
             return;
-        if (Danger == 0 && TryReturnHome())
+        if (Danger == 0 && _repelledFor <= 0 && humans != null
+            && _hunt?.CloseEncounter(this, humans) is { } warning)
+        {
+            Start(new(GroundAnimalAction.Hunt, warning.PreyTile, 1, [], warning));
+            return;
+        }
+        // Patrol a bounded range when fed, but follow food outside it when hungry.
+        if (Danger == 0 && _repelledFor <= 0 && _returnRetry <= 0 && Action == GroundAnimalAction.Idle
+            && _territory is { } den && Profile.Hunt?.HumanHungerThreshold != null
+            && Hunger < Profile.Hunt.HungerThreshold && Fatigue < Rates.RestFatigue
+            && (Tile - den).LengthSquared() > 100)
+        {
+            if (NearVillage(den)) _territory = Tile;
+            else if (_navigation.FindRoute(Tile, t => (t - den).LengthSquared() <= 16, 36) is { Count: > 0 } back)
+            {
+                Start(new(GroundAnimalAction.Roam, back[^1], 0.5, back));
+                return;
+            }
+            _returnRetry = 8;
+        }
+        if (Danger == 0 && (Profile.Hunt == null || Hunger < Profile.Hunt.HungerThreshold) && TryReturnHome())
             return;
 
         _choices.Clear();
         _choices.Add(new(GroundAnimalAction.Idle, Tile, Score(GroundAnimalAction.Idle, Hunger), []));
         if (Danger < EmergencyDanger)
         {
-            if (Fatigue >= Rates.RestFatigue)
+            if (Fatigue >= Rates.RestFatigue || (Life.HP.SeriouslyInjured && Hunger < 0.5))
                 _choices.Add(new(GroundAnimalAction.Rest, Tile, Score(GroundAnimalAction.Rest, Hunger), []));
 
             bool foundFood = false;
@@ -49,6 +70,10 @@ public sealed partial class GroundAnimalBehavior
                     _foodRetry = 4;
             }
 
+            if (!foundFood && _repelledFor <= 0 && Species is AnimalSpecies.Wolf or AnimalSpecies.Lion
+                && Hunger >= 0.58 && _trailRetry <= 0 && Action == GroundAnimalAction.Idle
+                && Fatigue < Rates.RestFatigue && FollowGameTrail(animals)) return;
+
             if (_roamPause <= 0 && Action != GroundAnimalAction.Roam)
             {
                 var roam = _navigation.FindRoamRoute(Tile, _roamHeading, _recentRoamTiles, _random);
@@ -61,7 +86,8 @@ public sealed partial class GroundAnimalBehavior
                 else
                     _roamPause = StallPause;
             }
-            if (_hunt?.FindPlan(this, animals, humans) is { } hunt)
+            if (_repelledFor <= 0 && !(foundFood && Species == AnimalSpecies.Wolf && Hunger >= 0.9)
+                && _hunt?.FindPlan(this, animals, humans) is { } hunt)
                 _choices.Add(new(GroundAnimalAction.Hunt, hunt.PreyTile, Score(GroundAnimalAction.Hunt, Hunger), [], hunt));
         }
         if (Danger > 0 && Escape(threats, nearestThreatSquared) is { } escape)
@@ -82,7 +108,7 @@ public sealed partial class GroundAnimalBehavior
         GroundAnimalAction.Roam => 0.30 * (1 - hunger) * (1 - Fatigue) * (1 - Danger),
         GroundAnimalAction.Graze => hunger * (1 - Danger),
         GroundAnimalAction.Hunt => (hunger + 0.08) * (1 - Danger),
-        GroundAnimalAction.Rest => Fatigue * (1 - Danger),
+        GroundAnimalAction.Rest => Math.Max(Fatigue, Life.HP.SeriouslyInjured && hunger < 0.5 ? 0.65 : 0) * (1 - Danger),
         GroundAnimalAction.Flee => Danger,
         _ => 0.01,
     };
@@ -117,6 +143,39 @@ public sealed partial class GroundAnimalBehavior
             }
         }
         return best;
+    }
+
+    internal void SeekMate(Vector2I destination)
+    {
+        if (!IsAtTile || Action != GroundAnimalAction.Idle || _repelledFor > 0 || NearVillage(Tile)
+            || Hunger >= 0.58 || _returnRetry > 0) return;
+        _returnRetry = 12;
+        var route = _navigation.FindRoute(Tile, t => (t - destination).LengthSquared() <= 36, 68);
+        if (route is not { Count: > 0 }) return;
+        _territory = route[^1];
+        Start(new(GroundAnimalAction.Roam, route[^1], 0.55, route));
+    }
+
+    private bool FollowGameTrail(IReadOnlyList<GroundAnimalBehavior> animals)
+    {
+        // Follow a distant herd's last location in short legs. Live hunts still
+        // require the normal search, reserve, range and contact checks.
+        _trailRetry = 12;
+        var tracks = new HashSet<Vector2I>();
+        var hunt = Profile.Hunt!;
+        foreach (var game in animals)
+        {
+            if (game.Life.DeathCause != null || game.Pasture != null || !hunt.Prey.Contains(game.Species)
+                || !CanHunt(game.Species) || NearVillage(game.Tile)) continue;
+            float distance = Position.DistanceSquaredTo(game.Position);
+            if (distance <= hunt.SearchRadius * hunt.SearchRadius) return false;
+            if (distance <= 52 * 52) tracks.Add(game.Tile);
+        }
+        if (tracks.Count == 0 || _navigation.FindRoute(Tile, tracks.Contains, 56) is not { Count: > 0 } route)
+            return false;
+        if (route.Count > 12) route.RemoveRange(12, route.Count - 12);
+        Start(new(GroundAnimalAction.Roam, route[^1], Hunger, route));
+        return true;
     }
 
     private bool TryReturnHome()

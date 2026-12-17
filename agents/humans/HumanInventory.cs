@@ -13,6 +13,9 @@ internal sealed record HumanFood(int Forage, int Crop, int Rabbit, int Chicken, 
 
     internal int Meat(AnimalSpecies species) => species switch
     {
+        AnimalSpecies.Stag => 7,
+        AnimalSpecies.Doe => 6,
+        AnimalSpecies.Gazelle => 5,
         AnimalSpecies.Chicken => Chicken,
         AnimalSpecies.Cow or AnimalSpecies.Sheep or AnimalSpecies.Pig => 8,
         AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny => Rabbit,

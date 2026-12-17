@@ -57,6 +57,16 @@ public sealed partial class WorldChunks : RefCounted
 
     public WorldAnimals GetAnimals() => _animals;
     public WorldHumans GetHumans() => _humans;
+    public string ClimateAt(Vector2I tile)
+    {
+        if (_terrain == null) return "";
+        var climate = _vegetation.ClimateAt(tile);
+        if (climate.ForagePercent == 0) return "";
+        var region = (RegionType)_terrain.RegionTypeAt(tile);
+        string name = region == RegionType.BirchWoods ? "Birch woods" : region.ToString();
+        string warning = climate.Drought ? "   ·   Drought" : climate.Famine ? "   ·   Famine" : "";
+        return $"{name}   ·   {climate.Season}   ·   {climate.Celsius} °C{warning}";
+    }
     public string GetOreAt(Vector2I cell) => _vegetation.OreAt(cell);
     public string TakeOre(Vector2I cell) => _vegetation.TakeOre(cell);
     public Godot.Collections.Array<Profile> GetPopulationCensus() => Population?.Snapshot() ?? [];

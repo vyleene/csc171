@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Kinfield.AI.Fsm;
 using Kinfield.Entities;
 using Kinfield.People;
@@ -25,6 +26,25 @@ public sealed partial class GroundAnimalBehavior
     private readonly Random _random;
     private readonly Random _routeRandom;
     private readonly PredatorHunt? _hunt;
+    [Historical(26)] private Vector2I? _territory;
+    [Historical(26)] private double _avoidSettlements;
+    [Historical(26)] private double _trailRetry;
+    internal bool NearDen => _territory is { } den && (den - Tile).LengthSquared() <= 36;
+    [NonSerialized] private IReadOnlyList<GroundAnimalBehavior>? _wildlife;
+
+    internal void ShareKill(AnimalSpecies prey)
+    {
+        if (_wildlife == null || Species is not (AnimalSpecies.Wolf or AnimalSpecies.Lion)) return;
+        if (_territory is { } den && (Tile - den).LengthSquared() > 24 * 24 && _navigation.IsInHabitat(Tile))
+            _territory = Tile;
+        // Larger carcasses support more than one member. Pups and the hungriest eat first.
+        int portions = prey is AnimalSpecies.MeadowBunny or AnimalSpecies.SnowBunny or AnimalSpecies.Chicken ? 1 : 3;
+        foreach (var neighbor in _wildlife.Where(a => a != this && a.Species == Species
+            && a.Life.DeathCause == null && a.Hunger > 0.20 && Position.DistanceSquaredTo(a.Position) <= 16
+            && (a.Tile == Tile || _navigation.FindRoute(Tile, t => t == a.Tile, 4) != null))
+            .OrderBy(a => a.Life.IsMature).ThenByDescending(a => a.Hunger).Take(portions))
+            neighbor.Feed(portions == 1 ? 0.20 : 0.55);
+    }
     private readonly List<Vector2I> _recentRoamTiles = [];
     private readonly StateMachine<GroundAnimalBehavior> _machine;
     private ActiveState? Current => _machine.Current as ActiveState;
@@ -78,6 +98,8 @@ public sealed partial class GroundAnimalBehavior
         _machine = new(this, WaitingState.Instance);
     }
 
+    [field: Historical(25)] internal bool PlacementReaction { get; set; }
+    [Historical(25)] private bool _leavingSettlement;
     internal int WildlifeId { get; set; }
 
     internal void BindNavigation() => _terrain?.BindExclusion(_navigation, NearVillage);
@@ -89,7 +111,7 @@ public sealed partial class GroundAnimalBehavior
     public AnimalLife Life { get; }
     internal GroundAnimalNavigation Navigation => _navigation;
     // Each newborn gets its own village filter, never a chain of its parents' filters.
-    internal GroundAnimalNavigation SpawnNavigation => _terrain ?? _navigation;
+    internal GroundAnimalNavigation UnrestrictedTerrain => _terrain ?? _navigation;
     internal LivestockPasture? Pasture { get; private set; }
     public Vector2 Position => _motion.Position;
     public Vector2I Tile => _motion.Tile;
@@ -118,6 +140,21 @@ public sealed partial class GroundAnimalBehavior
     {
         _defender = defender;
         _repelledFor = 5;
+        if (Species == AnimalSpecies.Wolf && _wildlife != null)
+        {
+            _avoidSettlements = 45;
+            _leavingSettlement = true;
+            // Packmates near a repelled scout withdraw together, not one at a time.
+            foreach (var wolf in _wildlife)
+            {
+                if (wolf.Species != Species || wolf.Life.DeathCause != null
+                    || wolf.Position.DistanceSquaredTo(Position) > 64) continue;
+                wolf._defender = defender;
+                wolf._repelledFor = 7;
+                wolf._avoidSettlements = 45;
+                wolf._leavingSettlement = true;
+            }
+        }
     }
 
     internal void SetPasture(LivestockPasture pasture, Vector2I tile)
@@ -143,12 +180,24 @@ public sealed partial class GroundAnimalBehavior
         if (Life.DeathCause != null)
             return;
         _canHunt = canHunt;
+        if (_hunt != null)
+        {
+            _wildlife = animals;
+            _territory ??= Tile;
+        }
         _humans = humans;
         if (_herdTarget != herdTarget)
         {
             _herdTarget = herdTarget;
             _decisionRemaining = 0;
         }
+
+        // Assess armed people before committing to another step. The manual
+        // placement decision has its own attack-or-flee rules inside settlements.
+        if (Species == AnimalSpecies.Wolf && humans != null && IsAtTile && !PlacementReaction
+            && _repelledFor <= 0 && !NearVillage(Tile) && (_decisionRemaining <= 0 || Action == GroundAnimalAction.Hunt)
+            && _hunt!.ThreateningGroup(humans, Hunger) is { } danger)
+            RepelFrom(danger);
 
         double hungerBefore = Hunger;
         float nearestThreatSquared = ThreatDistanceSquared(Position, threats);
@@ -169,25 +218,43 @@ public sealed partial class GroundAnimalBehavior
                 _outsideSeconds = 0;
             if (Current is GrazeState graze && !hasForage(graze.Choice.Target))
                 Finish();
+            bool placed = PlacementReaction;
+            PlacementReaction = false;
+            if (placed || _leavingSettlement)
+                _leavingSettlement = humans?.NearVillage(Tile) == true;
             if (_terrain != null && NearVillage(Tile))
-                LeaveVillage(_terrain);
+            {
+                if (placed && humans != null && _hunt!.PlacementPlan(this, humans) is { } attack)
+                    Start(new(GroundAnimalAction.Hunt, attack.PreyTile, 1, [], attack));
+                else if (Action != GroundAnimalAction.Hunt || !_hunt!.Incursion || _repelledFor > 0)
+                    LeaveVillage(_terrain);
+            }
             else
             {
-                if (Danger >= EmergencyDanger && Action != GroundAnimalAction.Flee && Escape(threats, nearestThreatSquared) is { } escape)
+                if ((Danger >= EmergencyDanger || _repelledFor > 0) && Action != GroundAnimalAction.Flee && Escape(threats, nearestThreatSquared) is { } escape)
                     Start(new(GroundAnimalAction.Flee, escape, Danger, [escape]));
-                if (_decisionRemaining <= 0)
+                else if (_decisionRemaining <= 0)
                     Decide(threats, nearestThreatSquared, hasForage, animals, foragePenalty, humans);
             }
         }
 
         _consumeForage = tryConsumeForage;
         _machine.Tick(delta);
-        Life.Advance(delta, hungerBefore, Hunger);
+        double recovery = Action switch
+        {
+            GroundAnimalAction.Hunt or GroundAnimalAction.Flee => 0,
+            GroundAnimalAction.Rest => 2,
+            _ => 1,
+        };
+        Life.Advance(delta, hungerBefore, Hunger, Danger > 0 ? 0 : recovery);
     }
 
     internal bool CanHunt(AnimalSpecies species) => _canHunt?.Invoke(species) != false;
 
-    internal bool NearVillage(Vector2I tile) => _humans?.NearVillage(tile, coreOnly: Species == AnimalSpecies.Wolf) == true;
+    // Only a hungry, healthy wolf ventures beyond the normal village buffer.
+    internal bool NearVillage(Vector2I tile) => _humans?.NearVillage(tile,
+        coreOnly: Species == AnimalSpecies.Wolf && !_leavingSettlement && Hunger >= 0.58
+            && Life.HP.Fraction >= 0.75 && _avoidSettlements <= 0 && _repelledFor <= 0) == true;
 
     private void LeaveVillage(GroundAnimalNavigation terrain)
     {
@@ -200,7 +267,13 @@ public sealed partial class GroundAnimalBehavior
             Start(new(GroundAnimalAction.Flee, exit[^1], 1, exit));
         else
         {
-            // A small island can be entirely inside the buffer.
+            // On a small island there may be no path outside the buffer.
+            // Still break contact rather than standing beside a resident.
+            if (_humans != null && _hunt!.EscapeStep(terrain, _humans) is { } step)
+            {
+                Start(new(GroundAnimalAction.Flee, step, 1, [step]));
+                return;
+            }
             _returnRetry = StallPause;
             Start(new(GroundAnimalAction.Idle, Tile, 1, []));
         }
@@ -220,6 +293,8 @@ public sealed partial class GroundAnimalBehavior
         _outsideSeconds += delta;
         _decisionRemaining -= delta;
         _repelledFor = Math.Max(0, _repelledFor - delta);
+        _avoidSettlements = Math.Max(0, _avoidSettlements - delta);
+        _trailRetry = Math.Max(0, _trailRetry - delta);
         _hunt?.AdvanceRetry(delta);
     }
 
